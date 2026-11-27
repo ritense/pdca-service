@@ -51,7 +51,8 @@ class DocumentGegevensService(
 
     /**
      * The evaluatieverslag of a completed evaluation [session] with its
-     * [changes]: plan, the evaluation itself, the plan changes made during
+     * [changes]: plan, the evaluation itself (date, deelnemers, the
+     * gespreksverslag or why there is none), the plan changes made during
      * it per onderdeel (in the order the onderdelen were first changed;
      * internal notes excluded) and the actiepunten of its contactmoment.
      */
@@ -62,9 +63,9 @@ class DocumentGegevensService(
         "plan" to plan(session.planUuid, session.dossierId),
         "evaluatie" to linkedMapOf(
             "datum" to datum(session.startedAt.toLocalDate()),
-            "uitgevoerdDoor" to session.userLogin,
             "deelnemers" to session.deelnemers.orEmpty(),
-            "verslag" to session.verslag.orEmpty()
+            "verslag" to session.verslag.orEmpty(),
+            "geenVerslagToelichting" to if (session.geenVerslag) session.geenVerslagToelichting.orEmpty() else ""
         ),
         "wijzigingen" to wijzigingen(changes),
         "actiepunten" to actiepunten(session.contactmomentUuid).map { mapOf("tekst" to it) }
@@ -123,7 +124,8 @@ class DocumentGegevensService(
     }
 
     companion object {
-        const val SCHEMA_VERSIE = 1
+        /** Version of the snapshot's structure; 2 dropped `evaluatie.uitgevoerdDoor` and added `evaluatie.geenVerslagToelichting`. */
+        const val SCHEMA_VERSIE = 2
         /** Changes for colleagues only: the internal note or toelichting never goes into a document. */
         val INTERN = setOf("INTERNE_NOTITIE", "INTERNE_TOELICHTING")
 

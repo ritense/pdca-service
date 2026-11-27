@@ -23,9 +23,13 @@ import com.ritense.pdca.registers.openplan.Plan
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
+import org.springframework.http.HttpStatus
+import org.springframework.web.server.ResponseStatusException
 import java.time.LocalDate
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import com.ritense.pdca.registers.openklant.Klantcontact as OpenKlantKlantcontact
 
 class KlantcontactServiceTest {
@@ -44,8 +48,38 @@ class KlantcontactServiceTest {
             OpenKlantKlantcontact(uuid = UUID.randomUUID())
         }
 
-        service.create(NewContactmoment(planUuid, ContactmomentService.plaatsgevondenOp(LocalDate.now()), afgerond = false, verslag = null))
+        service.create(NewContactmoment(planUuid, ContactmomentService.plaatsgevondenOp(LocalDate.now()), afgerond = false, inhoud = null))
 
         assertEquals(listOf("Evaluatie: Plan: Erika"), onderwerpen)
+    }
+
+    @Test
+    fun `a gespreksverslag that fits is the klantbeeld entry as it is`() {
+        assertEquals("Het gaat goed.", service.klantbeeldInhoud("  Het gaat goed. \n"))
+    }
+
+    @Test
+    fun `a longer gespreksverslag is cut at a word boundary and points to the evaluation`() {
+        val lang = (1..400).joinToString(" ") { "woord$it" }
+
+        val inhoud = service.klantbeeldInhoud(lang)
+
+        assertTrue(inhoud.length <= KlantcontactService.INHOUD_MAX_LENGTH, "fits a klantcontact: ${inhoud.length}")
+        assertTrue(inhoud.endsWith(KlantcontactService.INGEKORT_VERWIJZING))
+        val begin = inhoud.removeSuffix(KlantcontactService.INGEKORT_VERWIJZING)
+        assertTrue(lang.startsWith("$begin "), "cut at a word boundary: '${begin.takeLast(12)}'")
+    }
+
+    @Test
+    fun `a text without a word boundary to cut at is cut to the limit`() {
+        assertEquals(KlantcontactService.INHOUD_MAX_LENGTH, service.klantbeeldInhoud("x".repeat(5000)).length)
+    }
+
+    @Test
+    fun `a text whose only home is the klantcontact is refused over the limit`() {
+        val fout = assertFailsWith<ResponseStatusException> { service.checkedInhoud("x".repeat(1001)) }
+
+        assertEquals(HttpStatus.BAD_REQUEST, fout.statusCode)
+        assertEquals("De tekst is te lang: maximaal 1000 tekens (1001 ingevuld)", fout.reason)
     }
 }

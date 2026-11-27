@@ -13,9 +13,13 @@ export interface EvaluationSession {
   status: 'RUNNING' | 'COMPLETED' | 'CANCELLED';
   startedAt: string;
   endedAt: string | null;
+  /** Who took part in the conversation, free text; filled in by the backend at the start. */
   deelnemers: string | null;
-  /** Gespreksverslag; becomes the contactmoment's notitie on completion. */
+  /** Gespreksverslag, of any length; on completion the klantcontact in Open Klant gets its klantbeeld entry. */
   verslag: string | null;
+  /** The evaluation has no gespreksverslag; `geenVerslagToelichting` says why. */
+  geenVerslag: boolean;
+  geenVerslagToelichting: string | null;
   contactmomentUuid: string | null;
   /** The planned contactmoment this evaluation carries out; completing turns it into the afgerond one. */
   geplandContactmomentUuid: string | null;
@@ -132,8 +136,16 @@ export async function startEvaluationSession(geplandContactmomentUuid?: string):
   }
 }
 
+/** The contactmoment fields of a running evaluation; a field left out stays as it is. */
+export interface EvaluationDraft {
+  deelnemers?: string;
+  verslag?: string;
+  geenVerslag?: boolean;
+  geenVerslagToelichting?: string;
+}
+
 /** Saves the contactmoment fields of the running evaluation. */
-export const updateEvaluationDraft = (draft: { deelnemers?: string; verslag?: string }) =>
+export const updateEvaluationDraft = (draft: EvaluationDraft) =>
   send<EvaluationSession>('POST', `${SESSIONS}/current/draft`, draft);
 
 /** Completes the running evaluation: it becomes an afgerond contactmoment, visible to colleagues. */

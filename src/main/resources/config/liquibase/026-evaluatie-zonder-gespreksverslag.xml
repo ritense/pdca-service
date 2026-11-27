@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  An evaluation can be completed without a gespreksverslag when it says why
+  (geen_verslag with its toelichting). The gespreksverslag itself has no
+  length limit any more: the session holds the full text and the klantcontact
+  in Open Klant gets its klantbeeld entry.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <changeSet id="026-01-evaluation-session-geen-verslag" author="pdca">
+        <addColumn tableName="evaluation_session">
+            <column name="geen_verslag" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="geen_verslag_toelichting" type="TEXT"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

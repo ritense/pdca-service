@@ -27,10 +27,11 @@ import java.util.UUID
 /**
  * PDCA evaluation overlay for a contactmoment (pk = uuid of the klantcontact
  * in Open Klant). The klantcontact carries the moment, whether it took place
- * and the verslag; the structured check-fase data (deelnemers, actiepunten)
- * lives here.
+ * and its inhoud, the klantbeeld entry; the structured data (deelnemers,
+ * actiepunten) lives here.
  * A contactmoment that is the result of a completed evaluation session
- * points to it through [evaluationSessionId] (its plan changes).
+ * points to it through [evaluationSessionId]: the session holds its plan
+ * changes and the full gespreksverslag (or why there is none).
  */
 @Entity
 @Table(name = "contactmoment_details")

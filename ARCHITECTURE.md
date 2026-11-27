@@ -507,7 +507,7 @@ signature or GZAC's answers about a user.
 | Instruments: titel, status, startdatum, `product` URN, `zaak` (instrument dossier URN), instrumenttype | Open Plan | managed by the instrument dossier (§6.2) |
 | Reference data: doeltypen (category `Hoofddoel` marks hoofddoel types, other categories are themas), plantypen, instrumenttypen, relatietypen | Open Plan | seeded in the dev stack |
 | Producttypen, their themas and doelgroep, the `StartInstrument` actie and parameters `startStatus`/`instrumenttype` | Open Product | decide what can be requested and how (§6.2) |
-| Contactmomenten (planned and taken place) with onderwerpobject and betrokkene partij | Open Klant | klantcontacten (§6.4) |
+| Contactmomenten (planned and taken place) with onderwerpobject and betrokkene partij; their `inhoud` is the klantbeeld entry | Open Klant | klantcontacten (§6.4) |
 | Verzoeken (product requests) | Objecten API | the app keeps no record of them (§6.2) |
 | Ingeplande instrumenten: a product chosen for a subdoel, not requested yet, with its startdatum | overlay `IngeplandInstrument` | deleted once its verzoek is filed (§6.2) |
 | Plan ↔ plan dossier, plan ↔ intake, case type, persoon, display status, positie, subdoelgroep, streefdatum | overlay `PlanDetails` | |
@@ -517,7 +517,7 @@ signature or GZAC's answers about a user.
 | Planned date, deelnemers, actiepunten, originating evaluation of a contactmoment | overlay `ContactmomentDetails` | keyed by klantcontact uuid |
 | Betrokkenen and which one is procesbegeleider | overlay `InvolvedParty` | procesbegeleider mirrored to Open Plan `plan.medewerker` |
 | Acties | overlay `Action` | each one a task of the building block `pdca-taak` on the plan dossier, which ends it (§6.8) |
-| Evaluation sessions and the plan changes recorded in them | overlay `EvaluationSession`, `EvaluationChange` | |
+| Evaluation sessions with their deelnemers and gespreksverslag (of any length, or why there is none), and the plan changes recorded in them | overlay `EvaluationSession`, `EvaluationChange` | the klantcontact gets only the klantbeeld entry made from the gespreksverslag (§6.4) |
 | Generated documents (the evaluatieverslag PDF) and their requests | overlay `DocumentAanvraag` | the data snapshot only while the request is open (§6.6) |
 | Document templates (catalog `pdca-documenten`, template `evaluatieverslag`) | Epistola Suite | authored in `gzac/epistola/` (§12) |
 | Case configuration per case type | overlay `PhaseConfig` (§10.2) | |
@@ -938,16 +938,26 @@ the PDCA side. `KlantcontactService` writes one in a single
 `POST /maak-klantcontact`:
 
 - the klantcontact — kanaal `gesprek`, onderwerp `Evaluatie: <plan titel>`
-  (every contactmoment of a plan is an evaluation), the
-  verslag as `inhoud` (at most 1000 characters, Open Klant's limit; longer
-  is a 400), `vertrouwelijk` true, `taal` `nld`, `plaatsgevondenOp` the
-  moment of the conversation;
+  (every contactmoment of a plan is an evaluation), its `inhoud` (the
+  klantbeeld entry, below), `vertrouwelijk` true, `taal` `nld`,
+  `plaatsgevondenOp` the moment of the conversation;
 - an onderwerpobject pointing at the plan (`codeRegister` `open-plan`,
   `codeObjecttype` `plan`, `codeSoortObjectId` `uuid`, `objectId` the plan
   uuid);
 - for a persoon plan, the inwoner as betrokkene (rol `klant`): the partij
   with that bsn, created with only its identificator when Open Klant does
   not know it. Object plans get no betrokkene.
+
+**The `inhoud` is the klantbeeld entry** of the contactmoment, at most 1000
+characters (Open Klant's limit). For a planned contactmoment it is the
+agenda, for one recorded by the intake its notitie; those texts have no
+other home, so a longer one is refused (400 *"De tekst is te lang: …"*).
+For a completed evaluation it is made from the gespreksverslag, which lives
+in the overlay and has no limit (§6.5): the text itself when it fits,
+otherwise its beginning, cut at a word boundary, followed by *"[…] Het
+volledige gespreksverslag staat bij de evaluatie van het plan."*
+(`KlantcontactService.klantbeeldInhoud`); an evaluation without
+gespreksverslag writes *"Geen gespreksverslag: <toelichting>"*.
 
 Contactmomenten are created by plan creation (§6.1), by completing an
 evaluation (§6.5) and by planning one (`POST /contactmomenten` with
@@ -995,10 +1005,16 @@ navigation; closing the panel only hides it.
   message each other; they poll the backend every 3 seconds while a session
   runs, and every plan tab re-offers the panel on load when the user's
   running session belongs to its dossier.
-- **Complete** (`…/current/complete`, needs a gespreksverslag ≤ 1000
-  characters) records the contactmoment as taken place at the session's
-  start — the planned klantcontact it carries out, or a new one (§6.4) —
-  with deelnemers and `evaluationSessionId` in its overlay row. Once
+- **Complete** (`…/current/complete`) needs the gespreksverslag, of any
+  length, or `geenVerslag` with the toelichting why there is none (400
+  otherwise: *"Vul het gespreksverslag in, of geef aan dat er geen
+  gespreksverslag is"* / *"Geef aan waarom er geen gespreksverslag is"*);
+  the field that does not apply is cleared, so a text typed before the box
+  was ticked is dropped and the record is unambiguous. It records the
+  contactmoment as taken place at the session's start — the planned
+  klantcontact it carries out, or a new one — with the klantbeeld entry of
+  the gespreksverslag as `inhoud` (§6.4) and deelnemers and
+  `evaluationSessionId` in its overlay row. Once
   the session is completed — the evaluation is final then — the app
   requests its **evaluatieverslag** (§6.6); the panel shows it as it is
   being made. Document generation never fails the completion.
@@ -1011,7 +1027,8 @@ navigation; closing the panel only hides it.
   why, following the flag with its poll.
 - **History** — `GET /evaluaties?planUuid=` lists completed evaluations with
   their changes and reasons; running ones never appear there. The Evaluaties
-  tab shows each one's evaluatieverslag with it.
+  tab shows each one's gespreksverslag from the session (the full text, or
+  why there is none) and its evaluatieverslag with it.
 
 ### 6.6 Document generation
 
@@ -1074,12 +1091,18 @@ sequenceDiagram
   `pdcaAanvraagId`, `pdcaBestandsnaam` and `pdcaGegevens` (the `variables`
   channel of the action answer, §7.4); a retry gets the same request.
 - **The data snapshot** (`DocumentGegevensService`, `pdcaGegevens`) is the
-  template's data model: `schemaVersie`, `titel`, `gemaaktOp`, `plan`
-  (titel, inwoner, procesbegeleider), `evaluatie` (datum, uitgevoerdDoor,
-  deelnemers, verslag), `wijzigingen` (onderdeel,
-  omschrijving, toelichting, grouped per onderdeel, worded as the panel
-  words them) and `actiepunten`. Every key is always present and every text
-  a string; a register lookup that fails leaves its field empty. The
+  template's data model: `schemaVersie` (2), `titel`, `gemaaktOp`, `plan`
+  (titel, inwoner, procesbegeleider), `evaluatie` (datum, deelnemers,
+  verslag — the gespreksverslag, of any length — and
+  `geenVerslagToelichting`, why there is none, empty otherwise; the GZAC
+  login of the user is not in it, as it means nothing to the inwoner),
+  `wijzigingen` (onderdeel, omschrijving, toelichting, grouped per
+  onderdeel, worded as the panel words them) and `actiepunten`. The
+  template prints the gespreksverslag as paragraphs, or *"Er is geen
+  gespreksverslag gemaakt: <toelichting>"*, or *"Geen gespreksverslag
+  vastgelegd."* for an older evaluation with neither. Every key is always
+  present and every text a string; a register lookup that fails leaves its
+  field empty. The
   inwoner is the display stub's name of the plan subject (with
   `pdca.display-stubs.enabled`, §5.1), or else the `naam` the plan dossier
   carries from the intake (`PlanNamenService`, which also names the
@@ -1560,7 +1583,7 @@ the demo case types.
 | `ContactmomentDetails` (`contactmoment_details`) | `contactmomentUuid` (= klantcontact uuid) | `planUuid`, `geplandeDatum`, `deelnemers`, `actiepunten`, `evaluationSessionId` |
 | `InvolvedParty` (`involved_party`) | id | `planUuid`, name, role, contact details, `isPrimary` (the procesbegeleider; at most one per plan, partial unique index) |
 | `Action` (`action`) | id | `doelUuid`, optional `instrumentUuid` and `contactmomentUuid`, title, description, `ActionStatus` (PLANNED → IN_PROGRESS → PENDING_REVIEW → COMPLETED/REJECTED; with a task only → COMPLETED or CANCELLED by the task), assignee name, priority, dates, result, `taakProcessInstanceId` (the GZAC process of its task, §6.8; unique) |
-| `EvaluationSession` (`evaluation_session`) | id | `dossierId`, `planUuid`, `caseDefinitionKey`, `userLogin`, `EvaluationSessionStatus` (RUNNING → COMPLETED/CANCELLED; at most one RUNNING per user), start/end, `deelnemers`, `verslag`, `geplandContactmomentUuid`, `contactmomentUuid`, `vastgesteldGewijzigd` (a locked part of the plan was changed in it, §6.7; never written by a save) |
+| `EvaluationSession` (`evaluation_session`) | id | `dossierId`, `planUuid`, `caseDefinitionKey`, `userLogin`, `EvaluationSessionStatus` (RUNNING → COMPLETED/CANCELLED; at most one RUNNING per user), start/end, `deelnemers` (filled in at the start, §6.5), `verslag` (the gespreksverslag, of any length), `geenVerslag` and `geenVerslagToelichting` (no gespreksverslag, and why), `geplandContactmomentUuid`, `contactmomentUuid`, `vastgesteldGewijzigd` (a locked part of the plan was changed in it, §6.7; never written by a save) |
 | `EvaluationChange` (`evaluation_change`) | id | `sessionId`, `subjectType` (PLAN, HOOFDDOEL, SUBDOEL, INSTRUMENT, ACTIE), `subjectUuid`, `subjectTitel`, `soort`, `vanWaarde`, `naarWaarde`, `toelichting` |
 | `DocumentAanvraag` (`document_aanvraag`) | id | a document made by the document process (§6.6): `planUuid`, `dossierId` (the plan dossier the process runs on), `soort` (EVALUATIEVERSLAG), `bronUuid` (the evaluation session), `status` (AANGEVRAAGD → BEZIG → GEREED/MISLUKT), `processInstanceId` (its GZAC process; unique), `gegevens` (JSON data snapshot, cleared when the request ends), `bestandsnaam`, `mediatype`, `inhoud` (the PDF, GEREED only), `foutmelding` (MISLUKT only), `aangevraagdDoor`, `aangevraagdOp`, `bijgewerktOp`; at most one open request per (`soort`, `bronUuid`) |
 | `PhaseConfig` (`phase_config`) | id, unique `caseDefinitionKey` | the case configuration (§10.2) |
@@ -1838,17 +1861,32 @@ bundles, so nothing is loaded from third parties.
 - **Evaluation** — while the user's own session runs on the plan, the
   Planoverzicht and Doelen tabs show an "Evaluatie loopt" banner;
   the Evaluaties tab shows the running evaluation on top (owner only). The
-  panel's *Deelnemers* field opens filled in by the backend (§6.5) and is
-  edited like the gespreksverslag. Completing writes a pending draft first,
-  so the latest texts are the ones recorded.
+  panel's *Deelnemers* field opens filled in by the backend (§6.5); the
+  *Gespreksverslag* has no counter or limit; the box *Er is geen
+  gespreksverslag* hides it and asks *Waarom is er geen gespreksverslag?*
+  instead (a text typed before stays in the draft but is not recorded, and
+  the panel says so). *Evaluatie afronden* is enabled with a gespreksverslag
+  or with that toelichting, and the confirmation names what is recorded.
+  The agenda of the planned evaluation the session carries out is shown in
+  the panel. Autosave sends a partial draft 700 ms after the last edit; the
+  box travels as an explicit boolean, since the backend leaves a field it
+  does not receive unchanged. Completing writes a pending draft first, so
+  the latest texts are the ones recorded. The Evaluaties tab shows a
+  completed evaluation's gespreksverslag from the session (the full text),
+  or why there is none; the klantcontact's `inhoud` is shown only for a
+  contactmoment without an evaluation (*Notitie*) and for a planned one
+  (*Agenda*).
+- **One word for each thing** — the text the behandelaar writes is the
+  *gespreksverslag*, the generated PDF the *evaluatieverslag*; "verslag" on
+  its own appears in no UI text, so the two cannot be confused.
 - **Evaluatieverslag** (`shared/Evaluatieverslag.tsx`) — after completing,
   the side panel shows the verslag of the evaluation (nothing when document
   generation is off); the Evaluaties tab shows it on every completed
-  evaluation's card, behind "Verslag bekijken", and "Downloaden" saves the
+  evaluation's card, behind "Evaluatieverslag bekijken", and "Downloaden" saves the
   PDF under its file name (a blob link clicked from the button; the PDF
   already read for the viewer is reused). While it is being made the
   component says so, a failure shows the reason with "Opnieuw maken", an
-  evaluation without verslag offers "Verslag maken" when documents can be
+  evaluation without one offers "Evaluatieverslag maken" when documents can be
   made (`…/documenten/instellingen`) and shows nothing otherwise.
   `useDocumenten` reads the plan's documents again every 3 seconds while
   one of them is open (one read at a time; a failed read keeps the last list

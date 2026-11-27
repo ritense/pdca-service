@@ -38,7 +38,7 @@ describe('Evaluatieverslag', () => {
   it('offers to make a verslag for an evaluation without one, and says so when that fails', async () => {
     const onMaak = vi.fn(() => Promise.reject(new HttpError(422, 'Documentgeneratie staat uit', null)));
     render(<Evaluatieverslag aanvraag={null} onMaak={onMaak} inklapbaar />);
-    fireEvent.click(screen.getByRole('button', { name: 'Verslag maken' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluatieverslag maken' }));
     expect(await screen.findByText('Documentgeneratie staat uit')).toBeTruthy();
   });
 
@@ -55,10 +55,10 @@ describe('Evaluatieverslag', () => {
     expect(screen.queryByTestId('pdf')).toBeNull();
     expect(inhoudVan).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Verslag bekijken' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluatieverslag bekijken' }));
     expect(await screen.findByTestId('pdf')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Verslag verbergen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluatieverslag verbergen' }));
     expect(screen.queryByTestId('pdf')).toBeNull();
   });
 });
