@@ -48,10 +48,8 @@ class DocumentGegevensServiceTest {
     private val gzac = mock(GzacClient::class.java)
     private val service = DocumentGegevensService(
         openPlanGateway = openPlan,
-        stubRegisterService = stubs,
-        involvedPartyRepository = betrokkenen.proxy(InvolvedPartyRepository::class),
+        planNamenService = PlanNamenService(openPlan, stubs, betrokkenen.proxy(InvolvedPartyRepository::class), gzac),
         contactmomentDetailsRepository = contactmomenten.proxy(ContactmomentDetailsRepository::class),
-        gzacClient = gzac,
         objectMapper = jacksonObjectMapper()
     )
 

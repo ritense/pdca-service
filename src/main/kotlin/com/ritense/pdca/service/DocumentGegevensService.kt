@@ -20,11 +20,8 @@ import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.ritense.pdca.domain.EvaluationChange
 import com.ritense.pdca.domain.EvaluationSession
-import com.ritense.pdca.domain.PdcaUrn
-import com.ritense.pdca.registers.StubRegisterService
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
-import com.ritense.pdca.repository.InvolvedPartyRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.LocalDate
@@ -45,10 +42,8 @@ import java.util.UUID
 @Service
 class DocumentGegevensService(
     private val openPlanGateway: OpenPlanGateway,
-    private val stubRegisterService: StubRegisterService,
-    private val involvedPartyRepository: InvolvedPartyRepository,
+    private val planNamenService: PlanNamenService,
     private val contactmomentDetailsRepository: ContactmomentDetailsRepository,
-    private val gzacClient: GzacClient,
     private val objectMapper: ObjectMapper
 ) {
 
@@ -79,37 +74,15 @@ class DocumentGegevensService(
     fun bestandsnaam(session: EvaluationSession): String =
         "evaluatieverslag-${session.startedAt.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)}.pdf"
 
+    /** The plan's titel, and its subject and procesbegeleider by name ([PlanNamenService]). */
     private fun plan(planUuid: UUID, dossierId: String): Map<String, String> {
         val plan = bestEffort("plan $planUuid") { openPlanGateway.findPlan(planUuid) }
         return linkedMapOf(
             "titel" to plan?.titel.orEmpty(),
-            "inwoner" to (plan?.domeinregister?.let { subject(it) } ?: dossierNaam(dossierId)).orEmpty(),
-            "procesbegeleider" to bestEffort("the procesbegeleider of plan $planUuid") {
-                involvedPartyRepository.findByPlanUuid(planUuid).firstOrNull { it.isPrimary }?.name
-            }.orEmpty()
+            "inwoner" to planNamenService.subjectNaam(plan, dossierId).orEmpty(),
+            "procesbegeleider" to planNamenService.procesbegeleiderNaam(planUuid).orEmpty()
         )
     }
-
-    /** Name of the plan subject (persoon or object) behind its domeinregister URN. */
-    private fun subject(domeinregister: String): String? {
-        val urn = PdcaUrn.parse(domeinregister) ?: return null
-        return bestEffort("plan subject $domeinregister") {
-            when (urn.kind) {
-                PdcaUrn.Kind.PERSOON -> stubRegisterService.persoon(urn.id)?.naam
-                PdcaUrn.Kind.OBJECT -> stubRegisterService.registerObject(urn.id)?.naam
-                else -> null
-            }
-        }
-    }
-
-    /**
-     * The subject's name as the plan dossier holds it (`naam`, set from the
-     * intake when the plan was created), for a subject the registers have no
-     * display record of.
-     */
-    private fun dossierNaam(dossierId: String): String? = bestEffort("the name in plan dossier $dossierId") {
-        (gzacClient.getDocument(dossierId)["content"] as? Map<*, *>)?.get("naam") as? String
-    }?.takeIf { it.isNotBlank() }
 
     private fun wijzigingen(changes: List<EvaluationChange>): List<Map<String, String>> =
         changes.filter { it.soort !in INTERN }

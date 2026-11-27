@@ -147,7 +147,7 @@ flowchart LR
 | `registers/` | The register descriptions (`Register`), the contract transport (`RegisterContractRequestFactory`) with its limiter (`ContractCallLimiter`), the pager (`RegisterPager`), the error mapping (`RegisterException`), the typed gateways per register (`openplan/`, `openproduct/`, `openklant/`, `objecten/` on `RegisterGateway`), the register proxy (`RegisterProxyController`) and the display-only stubs (`RegisterStubController`, `StubRegisterService`) |
 | `repository/` | Spring Data repositories, including the atomic reserve/claim of `PlanIntakeRepository` |
 | `security/` | The trust boundary (§4): `HostSignatureVerifier`/`HostSignatureFilter`, `GzacInstances`, `UserVerifier`, `PdcaUser`, `DataRateLimiter`, `DataAccessPolicy`, `PlanScope`, `PlanSlot` (the plan lock, §6.7), `DataDispatch` |
-| `service/` | The use cases: `PlanIntakeService` (plan from intake) and `IntakeService` (prefill), `DossierLinkService`, `InstrumentAanvraagService` (verzoeken), `IngeplandInstrumentService` (ingeplande instrumenten and the job that requests them) and `InstrumentActionService` (plugin actions), `PlanConcept` (whether a plan is in concept), `PlanLifecycleService`, `DoelLifecycleService`, `InstrumentLifecycleService`, `PlanOverlayService`, `ContactmomentService` and `KlantcontactService`, `EvaluationSessionService`, `DocumentAanvraagService` (document requests and their plugin actions) and `DocumentGegevensService` (the data snapshot of a document), `BetrokkeneService`, `ActionService` and `ActieTaakService` (an actie as GZAC task), `PhaseConfigService`, and `GzacClient` (all GZAC calls) |
+| `service/` | The use cases: `PlanIntakeService` (plan from intake) and `IntakeService` (prefill), `DossierLinkService`, `InstrumentAanvraagService` (verzoeken), `IngeplandInstrumentService` (ingeplande instrumenten and the job that requests them) and `InstrumentActionService` (plugin actions), `PlanConcept` (whether a plan is in concept), `PlanLifecycleService`, `DoelLifecycleService`, `InstrumentLifecycleService`, `PlanOverlayService`, `ContactmomentService` and `KlantcontactService`, `EvaluationSessionService`, `DocumentAanvraagService` (document requests and their plugin actions) and `DocumentGegevensService` (the data snapshot of a document), `PlanNamenService` (the inwoner and procesbegeleider of a plan by name), `BetrokkeneService`, `ActionService` and `ActieTaakService` (an actie as GZAC task), `PhaseConfigService`, and `GzacClient` (all GZAC calls) |
 | `web/rest/` | REST resources under `/api/v1/pdca/*` and `/api/v1/admin/*` (§9) and `ErrorResponseAdvice` (§7) |
 
 Controllers only map HTTP to service calls; the rules live in the services.
@@ -977,7 +977,13 @@ navigation; closing the panel only hides it.
 - **Start** (`POST /evaluation-sessions`, the tab's dossier must be
   readable) — the session carries out the planned contactmoment passed as
   `geplandContactmomentUuid`, else the plan's earliest due one not taken by
-  another running session, if any.
+  another running session, if any. It starts with its **deelnemers** filled
+  in: those the intake recorded on the planned contactmoment it carries
+  out, else the plan's inwoner (the subject of a persoon plan; an object
+  takes part in no conversation) and its procesbegeleider, named as the
+  evaluatieverslag names them (`PlanNamenService`, best effort: a name the
+  registers cannot give is left out, and the start never fails on it). The
+  user edits them like any other draft field.
 - **Recording changes** — after every successful plan change a tab posts it
   to `…/current/changes` (a no-op without a running session on that plan; a
   failure never blocks the change): subject, `soort`,
@@ -1076,7 +1082,8 @@ sequenceDiagram
   a string; a register lookup that fails leaves its field empty. The
   inwoner is the display stub's name of the plan subject (with
   `pdca.display-stubs.enabled`, §5.1), or else the `naam` the plan dossier
-  carries from the intake. It is taken
+  carries from the intake (`PlanNamenService`, which also names the
+  deelnemers a new evaluation starts with, §6.5). It is taken
   when the evaluation is completed, so the document shows the evaluation as
   it was then. The verslag is shared with the inwoner, so data marked
   internal never enters it: changes of soort `INTERNE_NOTITIE` and
@@ -1830,9 +1837,10 @@ bundles, so nothing is loaded from third parties.
   `BEOOGDE_EINDDATUM`.
 - **Evaluation** — while the user's own session runs on the plan, the
   Planoverzicht and Doelen tabs show an "Evaluatie loopt" banner;
-  the Evaluaties tab shows the running evaluation on top (owner only).
-  Completing writes a pending draft first, so the latest verslag is the one
-  recorded.
+  the Evaluaties tab shows the running evaluation on top (owner only). The
+  panel's *Deelnemers* field opens filled in by the backend (§6.5) and is
+  edited like the gespreksverslag. Completing writes a pending draft first,
+  so the latest texts are the ones recorded.
 - **Evaluatieverslag** (`shared/Evaluatieverslag.tsx`) — after completing,
   the side panel shows the verslag of the evaluation (nothing when document
   generation is off); the Evaluaties tab shows it on every completed

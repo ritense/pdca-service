@@ -46,7 +46,8 @@ class EvaluationSessionCancelTest {
     private val service = EvaluationSessionService(
         sessions, mock(EvaluationChangeRepository::class.java), mock(PlanDetailsRepository::class.java),
         mock(ContactmomentDetailsRepository::class.java),
-        mock(KlantcontactService::class.java), mock(DocumentAanvraagService::class.java), mock(TransactionTemplate::class.java)
+        mock(KlantcontactService::class.java), mock(DocumentAanvraagService::class.java), mock(PlanNamenService::class.java),
+        mock(TransactionTemplate::class.java)
     )
 
     private fun sessie(vastgesteldGewijzigd: Boolean = false, status: EvaluationSessionStatus = EvaluationSessionStatus.RUNNING) =

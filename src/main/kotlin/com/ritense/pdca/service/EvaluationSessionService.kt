@@ -90,6 +90,7 @@ class EvaluationSessionService(
     private val contactmomentDetailsRepository: ContactmomentDetailsRepository,
     private val klantcontactService: KlantcontactService,
     private val documentAanvraagService: DocumentAanvraagService,
+    private val planNamenService: PlanNamenService,
     private val transactionTemplate: TransactionTemplate
 ) {
 
@@ -102,7 +103,8 @@ class EvaluationSessionService(
      * Starts an evaluation of the dossier's plan. With
      * [geplandContactmomentUuid] it carries out that planned contactmoment
      * of the plan; without it, it carries out the plan's earliest planned
-     * contactmoment that is due (today or earlier), if any.
+     * contactmoment that is due (today or earlier), if any. The session
+     * starts with its deelnemers filled in ([standaardDeelnemers]).
      */
     fun start(
         userLogin: String,
@@ -116,6 +118,7 @@ class EvaluationSessionService(
         val gepland = geplandContactmomentUuid
             ?.let { checkedPlannedContactmoment(plan.planUuid, it) }
             ?: duePlannedContactmoment(plan.planUuid)
+        val deelnemers = standaardDeelnemers(plan.planUuid, dossierId, gepland)
         return try {
             transactionTemplate.execute {
                 repository.saveAndFlush(
@@ -124,6 +127,7 @@ class EvaluationSessionService(
                         caseDefinitionKey = caseDefinitionKey,
                         planUuid = plan.planUuid,
                         userLogin = userLogin,
+                        deelnemers = deelnemers,
                         geplandContactmomentUuid = gepland
                     )
                 )
@@ -336,6 +340,18 @@ class EvaluationSessionService(
             null
         }
     }
+
+    /**
+     * The deelnemers a new evaluation starts with: those the intake recorded
+     * on the planned contactmoment it carries out, else the plan's inwoner
+     * and procesbegeleider ([PlanNamenService.standaardDeelnemers]); null
+     * when none is known. The user edits them in the panel like any other
+     * draft field.
+     */
+    private fun standaardDeelnemers(planUuid: UUID, dossierId: String, geplandContactmomentUuid: UUID?): String? =
+        geplandContactmomentUuid
+            ?.let { contactmomentDetailsRepository.findById(it).orElse(null)?.deelnemers?.takeIf { d -> d.isNotBlank() } }
+            ?: planNamenService.standaardDeelnemers(planUuid, dossierId)
 
     private fun running(userLogin: String): EvaluationSession =
         current(userLogin) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Er loopt geen evaluatie")

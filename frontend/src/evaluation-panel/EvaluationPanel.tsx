@@ -28,8 +28,9 @@ const VOLGENDE_EVALUATIE_WEKEN = 6;
 /**
  * Side-panel content of a running evaluation. Stays open while the user moves
  * through GZAC. The plan itself is changed in the plan tabs; the panel polls
- * those changes and holds the contactmoment fields (deelnemers,
- * gespreksverslag). The evaluation ends explicitly: completing records it as
+ * those changes and holds the contactmoment fields (the deelnemers, filled
+ * in by the backend at the start, and the gespreksverslag). The evaluation
+ * ends explicitly: completing records it as
  * a contactmoment (the planned one it carries out, if any), after which the
  * panel shows its evaluatieverslag as it is being made and the next
  * evaluation can be planned; cancelling records nothing and leaves the plan
@@ -276,6 +277,7 @@ export function EvaluationPanel() {
       )}
 
       <TextInput id="eval-deelnemers" size="sm" labelText="Deelnemers" placeholder="Komma-gescheiden"
+        helperText="Pas aan wie er bij het gesprek waren."
         value={draft.deelnemers} onChange={e => updateField('deelnemers', e.target.value)} />
       <TextArea id="eval-verslag" labelText="Gespreksverslag" rows={6} enableCounter maxCount={VERSLAG_MAX_LENGTH}
         helperText="Hoe gaat het met de inwoner, wat is besproken en waarom wordt het plan aangepast."
