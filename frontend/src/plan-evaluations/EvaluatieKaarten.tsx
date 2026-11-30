@@ -17,18 +17,35 @@ function Chevron({ open }: { open: boolean }) {
   return <ChevronRight size={16} className={`pdca-chevron${open ? ' pdca-chevron--open' : ''}`} />;
 }
 
-function InfoBlok({ label, waarde, leeg }: { label: string; waarde: string | null | undefined; leeg?: string }) {
+/** A labelled value; `tekst` keeps the line breaks of a longer text. */
+function InfoBlok({ label, waarde, leeg, tekst = false }: {
+  label: string; waarde: string | null | undefined; leeg?: string; tekst?: boolean;
+}) {
   return (
     <div className="pdca-info-block pdca-info-block--ruim">
       <div className="pdca-info-label">{label}</div>
-      <div className={`pdca-info-value${waarde ? '' : ' empty'}`}>{waarde || leeg}</div>
+      <div className={`pdca-info-value${tekst ? ' pdca-info-value--tekst' : ''}${waarde ? '' : ' empty'}`}>{waarde || leeg}</div>
     </div>
   );
 }
 
 /**
+ * The gespreksverslag of a contactmoment that took place: the evaluation's
+ * own text, of any length (the klantcontact holds only its klantbeeld
+ * entry), or why there is none; for a contactmoment without an evaluation
+ * the klantcontact's notitie.
+ */
+function Gespreksverslag({ cm, evaluatie }: { cm: Klantcontact; evaluatie: CompletedEvaluation | undefined }) {
+  if (!evaluatie) return cm.inhoud ? <InfoBlok label="Notitie" waarde={cm.inhoud} tekst /> : null;
+  if (evaluatie.sessie.geenVerslag) {
+    return <InfoBlok label="Geen gespreksverslag" waarde={evaluatie.sessie.geenVerslagToelichting} leeg="Zonder toelichting" tekst />;
+  }
+  return <InfoBlok label="Gespreksverslag" waarde={evaluatie.sessie.verslag} leeg="Geen gespreksverslag" tekst />;
+}
+
+/**
  * The user's own running evaluation of this plan (only they see it); the
- * verslag and the changes are refreshed when it is opened.
+ * gespreksverslag and the changes are refreshed when it is opened.
  */
 export function LopendeEvaluatieKaart({ session, uitgevoerd, uitgevoerdOp, onSession }: {
   session: EvaluationSession;
@@ -68,8 +85,10 @@ export function LopendeEvaluatieKaart({ session, uitgevoerd, uitgevoerdOp, onSes
         <div className="pdca-eval-body">
           <p className="pdca-eval-meta">Alleen jij ziet deze evaluatie tot je hem afrondt in het zijpaneel.</p>
           {session.deelnemers && <p className="pdca-eval-meta">Deelnemers: {session.deelnemers}</p>}
-          {uitgevoerd?.inhoud && <InfoBlok label="Agenda" waarde={uitgevoerd.inhoud} />}
-          <InfoBlok label="Gespreksverslag (concept)" waarde={session.verslag} leeg="Nog geen verslag" />
+          {uitgevoerd?.inhoud && <InfoBlok label="Agenda" waarde={uitgevoerd.inhoud} tekst />}
+          {session.geenVerslag
+            ? <InfoBlok label="Geen gespreksverslag" waarde={session.geenVerslagToelichting} leeg="Nog geen toelichting" tekst />
+            : <InfoBlok label="Gespreksverslag (concept)" waarde={session.verslag} leeg="Nog geen gespreksverslag" tekst />}
           {fout != null && <NietGeladen wat="De stand van de evaluatie" error={fout} onRetry={laad} />}
           {wijzigingen && (
             <div className="pdca-section-block">
@@ -87,7 +106,7 @@ export function LopendeEvaluatieKaart({ session, uitgevoerd, uitgevoerdOp, onSes
 
 /**
  * One contactmoment: planned (with Starten/Verzetten) or taken place (with
- * its verslag, changes, evaluatieverslag and actiepunten).
+ * its gespreksverslag, changes, evaluatieverslag and actiepunten).
  */
 export function ContactmomentKaart({
   cm, details, datum, evaluatie, verslag, verslagMaken, onMaakVerslag, subdoelen, startenUit, onStart, onVerzet,
@@ -135,8 +154,8 @@ export function ContactmomentKaart({
           {evaluatie && <p className="pdca-eval-meta">Uitgevoerd door: {evaluatie.sessie.userLogin}</p>}
           {details?.deelnemers && <p className="pdca-eval-meta">Deelnemers: {details.deelnemers}</p>}
           {gepland
-            ? <InfoBlok label="Agenda" waarde={cm.inhoud} leeg="Geen agenda" />
-            : cm.inhoud && <InfoBlok label={evaluatie ? 'Gespreksverslag' : 'Notitie'} waarde={cm.inhoud} />}
+            ? <InfoBlok label="Agenda" waarde={cm.inhoud} leeg="Geen agenda" tekst />
+            : <Gespreksverslag cm={cm} evaluatie={evaluatie} />}
           {evaluatie && (
             <div className="pdca-section-block">
               <div className="pdca-section-title">Wijzigingen in het plan ({evaluatie.wijzigingen.length})</div>

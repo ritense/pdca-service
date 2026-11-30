@@ -20,11 +20,8 @@ import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.ritense.pdca.domain.EvaluationChange
 import com.ritense.pdca.domain.EvaluationSession
-import com.ritense.pdca.domain.PdcaUrn
-import com.ritense.pdca.registers.StubRegisterService
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
-import com.ritense.pdca.repository.InvolvedPartyRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.time.LocalDate
@@ -45,10 +42,8 @@ import java.util.UUID
 @Service
 class DocumentGegevensService(
     private val openPlanGateway: OpenPlanGateway,
-    private val stubRegisterService: StubRegisterService,
-    private val involvedPartyRepository: InvolvedPartyRepository,
+    private val planNamenService: PlanNamenService,
     private val contactmomentDetailsRepository: ContactmomentDetailsRepository,
-    private val gzacClient: GzacClient,
     private val objectMapper: ObjectMapper
 ) {
 
@@ -56,7 +51,8 @@ class DocumentGegevensService(
 
     /**
      * The evaluatieverslag of a completed evaluation [session] with its
-     * [changes]: plan, the evaluation itself, the plan changes made during
+     * [changes]: plan, the evaluation itself (date, deelnemers, the
+     * gespreksverslag or why there is none), the plan changes made during
      * it per onderdeel (in the order the onderdelen were first changed;
      * internal notes excluded) and the actiepunten of its contactmoment.
      */
@@ -67,9 +63,9 @@ class DocumentGegevensService(
         "plan" to plan(session.planUuid, session.dossierId),
         "evaluatie" to linkedMapOf(
             "datum" to datum(session.startedAt.toLocalDate()),
-            "uitgevoerdDoor" to session.userLogin,
             "deelnemers" to session.deelnemers.orEmpty(),
-            "verslag" to session.verslag.orEmpty()
+            "verslag" to session.verslag.orEmpty(),
+            "geenVerslagToelichting" to if (session.geenVerslag) session.geenVerslagToelichting.orEmpty() else ""
         ),
         "wijzigingen" to wijzigingen(changes),
         "actiepunten" to actiepunten(session.contactmomentUuid).map { mapOf("tekst" to it) }
@@ -79,37 +75,15 @@ class DocumentGegevensService(
     fun bestandsnaam(session: EvaluationSession): String =
         "evaluatieverslag-${session.startedAt.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)}.pdf"
 
+    /** The plan's titel, and its subject and procesbegeleider by name ([PlanNamenService]). */
     private fun plan(planUuid: UUID, dossierId: String): Map<String, String> {
         val plan = bestEffort("plan $planUuid") { openPlanGateway.findPlan(planUuid) }
         return linkedMapOf(
             "titel" to plan?.titel.orEmpty(),
-            "inwoner" to (plan?.domeinregister?.let { subject(it) } ?: dossierNaam(dossierId)).orEmpty(),
-            "procesbegeleider" to bestEffort("the procesbegeleider of plan $planUuid") {
-                involvedPartyRepository.findByPlanUuid(planUuid).firstOrNull { it.isPrimary }?.name
-            }.orEmpty()
+            "inwoner" to planNamenService.subjectNaam(plan, dossierId).orEmpty(),
+            "procesbegeleider" to planNamenService.procesbegeleiderNaam(planUuid).orEmpty()
         )
     }
-
-    /** Name of the plan subject (persoon or object) behind its domeinregister URN. */
-    private fun subject(domeinregister: String): String? {
-        val urn = PdcaUrn.parse(domeinregister) ?: return null
-        return bestEffort("plan subject $domeinregister") {
-            when (urn.kind) {
-                PdcaUrn.Kind.PERSOON -> stubRegisterService.persoon(urn.id)?.naam
-                PdcaUrn.Kind.OBJECT -> stubRegisterService.registerObject(urn.id)?.naam
-                else -> null
-            }
-        }
-    }
-
-    /**
-     * The subject's name as the plan dossier holds it (`naam`, set from the
-     * intake when the plan was created), for a subject the registers have no
-     * display record of.
-     */
-    private fun dossierNaam(dossierId: String): String? = bestEffort("the name in plan dossier $dossierId") {
-        (gzacClient.getDocument(dossierId)["content"] as? Map<*, *>)?.get("naam") as? String
-    }?.takeIf { it.isNotBlank() }
 
     private fun wijzigingen(changes: List<EvaluationChange>): List<Map<String, String>> =
         changes.filter { it.soort !in INTERN }
@@ -150,7 +124,8 @@ class DocumentGegevensService(
     }
 
     companion object {
-        const val SCHEMA_VERSIE = 1
+        /** Version of the snapshot's structure; 2 dropped `evaluatie.uitgevoerdDoor` and added `evaluatie.geenVerslagToelichting`. */
+        const val SCHEMA_VERSIE = 2
         /** Changes for colleagues only: the internal note or toelichting never goes into a document. */
         val INTERN = setOf("INTERNE_NOTITIE", "INTERNE_TOELICHTING")
 

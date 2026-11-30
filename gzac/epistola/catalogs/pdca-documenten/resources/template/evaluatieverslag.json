@@ -46,17 +46,17 @@
               "type": "string",
               "description": "Datum van de evaluatie"
             },
-            "uitgevoerdDoor": {
-              "type": "string",
-              "description": "Wie de evaluatie heeft uitgevoerd"
-            },
             "deelnemers": {
               "type": "string",
               "description": "Deelnemers aan de evaluatie"
             },
             "verslag": {
               "type": "string",
-              "description": "Verslag van de evaluatie; regels worden als alinea's weergegeven"
+              "description": "Gespreksverslag; regels worden als alinea's weergegeven"
+            },
+            "geenVerslagToelichting": {
+              "type": "string",
+              "description": "Waarom er geen gespreksverslag is; leeg als er een gespreksverslag is"
             }
           }
         },
@@ -105,7 +105,7 @@
       {
         "name": "Tussentijdse evaluatie",
         "data": {
-          "schemaVersie": 1,
+          "schemaVersie": 2,
           "titel": "Evaluatieverslag",
           "gemaaktOp": "11 november 2026",
           "plan": {
@@ -115,9 +115,9 @@
           },
           "evaluatie": {
             "datum": "4 november 2026",
-            "uitgevoerdDoor": "Mark Jansen",
             "deelnemers": "Sanne de Vries, Mark Jansen, Fatima El Amrani (jobcoach)",
-            "verslag": "Sanne heeft de afgelopen drie maanden vier dagdelen per week vrijwilligerswerk gedaan bij de kringloopwinkel. Dit gaat goed: zij is er elke afgesproken dag geweest en krijgt positieve feedback van de coördinator.\n\nDe schulden zijn in beeld gebracht en het traject bij de schuldhulpverlening is gestart. Sanne geeft aan dat de rust die dit oplevert haar helpt om zich op werk te richten.\n\nHet doel om in het eerste kwartaal betaald werk te vinden blijkt nog te ambitieus. Samen is afgesproken eerst een werkervaringsplaats van zes maanden te zoeken."
+            "verslag": "Sanne heeft de afgelopen drie maanden vier dagdelen per week vrijwilligerswerk gedaan bij de kringloopwinkel. Dit gaat goed: zij is er elke afgesproken dag geweest en krijgt positieve feedback van de coördinator.\n\nDe schulden zijn in beeld gebracht en het traject bij de schuldhulpverlening is gestart. Sanne geeft aan dat de rust die dit oplevert haar helpt om zich op werk te richten.\n\nHet doel om in het eerste kwartaal betaald werk te vinden blijkt nog te ambitieus. Samen is afgesproken eerst een werkervaringsplaats van zes maanden te zoeken.",
+            "geenVerslagToelichting": ""
           },
           "wijzigingen": [
             {
@@ -149,7 +149,7 @@
       {
         "name": "Lege evaluatie",
         "data": {
-          "schemaVersie": 1,
+          "schemaVersie": 2,
           "titel": "Evaluatieverslag",
           "gemaaktOp": "",
           "plan": {
@@ -159,11 +159,38 @@
           },
           "evaluatie": {
             "datum": "",
-            "uitgevoerdDoor": "",
             "deelnemers": "",
-            "verslag": ""
+            "verslag": "",
+            "geenVerslagToelichting": ""
           },
           "wijzigingen": [],
+          "actiepunten": []
+        }
+      },
+      {
+        "name": "Zonder gespreksverslag",
+        "data": {
+          "schemaVersie": 2,
+          "titel": "Evaluatieverslag",
+          "gemaaktOp": "27 november 2026",
+          "plan": {
+            "titel": "Werk en inkomen",
+            "inwoner": "Sanne de Vries",
+            "procesbegeleider": "Mark Jansen"
+          },
+          "evaluatie": {
+            "datum": "26 november 2026",
+            "deelnemers": "Sanne de Vries, Mark Jansen",
+            "verslag": "",
+            "geenVerslagToelichting": "Kort telefonisch contact; Sanne wilde geen verslag van dit gesprek."
+          },
+          "wijzigingen": [
+            {
+              "onderdeel": "Subdoel: betaald werk",
+              "omschrijving": "Beoogde einddatum: 1 juli 2027",
+              "toelichting": "Sollicitaties lopen nog"
+            }
+          ],
           "actiepunten": []
         }
       }
@@ -538,7 +565,7 @@
                   "content": [
                     {
                       "type": "text",
-                      "text": "Uitgevoerd door"
+                      "text": "Deelnemers"
                     }
                   ]
                 }
@@ -555,62 +582,6 @@
         },
         "n-evaluatie-tabel-v1": {
           "id": "n-evaluatie-tabel-v1",
-          "type": "text",
-          "slots": [],
-          "props": {
-            "content": {
-              "type": "doc",
-              "content": [
-                {
-                  "type": "paragraph",
-                  "content": [
-                    {
-                      "type": "expression",
-                      "attrs": {
-                        "expression": "evaluatie.uitgevoerdDoor"
-                      }
-                    }
-                  ]
-                }
-              ]
-            }
-          },
-          "styles": {
-            "paddingTop": "2pt",
-            "paddingBottom": "2pt",
-            "marginBottom": "0pt"
-          }
-        },
-        "n-evaluatie-tabel-l2": {
-          "id": "n-evaluatie-tabel-l2",
-          "type": "text",
-          "slots": [],
-          "props": {
-            "content": {
-              "type": "doc",
-              "content": [
-                {
-                  "type": "paragraph",
-                  "content": [
-                    {
-                      "type": "text",
-                      "text": "Deelnemers"
-                    }
-                  ]
-                }
-              ]
-            }
-          },
-          "styles": {
-            "fontWeight": "700",
-            "color": "#5f6b7a",
-            "paddingTop": "2pt",
-            "paddingBottom": "2pt",
-            "marginBottom": "0pt"
-          }
-        },
-        "n-evaluatie-tabel-v2": {
-          "id": "n-evaluatie-tabel-v2",
           "type": "text",
           "slots": [],
           "props": {
@@ -644,9 +615,7 @@
             "s-evaluatie-tabel-cell-0-0",
             "s-evaluatie-tabel-cell-0-1",
             "s-evaluatie-tabel-cell-1-0",
-            "s-evaluatie-tabel-cell-1-1",
-            "s-evaluatie-tabel-cell-2-0",
-            "s-evaluatie-tabel-cell-2-1"
+            "s-evaluatie-tabel-cell-1-1"
           ],
           "styles": {
             "marginBottom": "0pt"
@@ -656,7 +625,7 @@
               30,
               70
             ],
-            "rows": 3,
+            "rows": 2,
             "columns": 2,
             "headerRows": 0,
             "merges": []
@@ -675,7 +644,7 @@
                   "content": [
                     {
                       "type": "text",
-                      "text": "Verslag"
+                      "text": "Gespreksverslag"
                     }
                   ]
                 }
@@ -734,6 +703,51 @@
             "itemAlias": "alinea"
           }
         },
+        "n-geen-verslag-text": {
+          "id": "n-geen-verslag-text",
+          "type": "text",
+          "slots": [],
+          "props": {
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Er is geen gespreksverslag gemaakt: "
+                    },
+                    {
+                      "type": "expression",
+                      "attrs": {
+                        "expression": "evaluatie.geenVerslagToelichting"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "styles": {
+            "marginBottom": "6pt",
+            "textAlign": "left"
+          }
+        },
+        "n-geen-verslag": {
+          "id": "n-geen-verslag",
+          "type": "conditional",
+          "slots": [
+            "s-geen-verslag-body"
+          ],
+          "props": {
+            "condition": {
+              "raw": "$exists(evaluatie.geenVerslagToelichting) and $trim(evaluatie.geenVerslagToelichting) != \"\"",
+              "language": "jsonata"
+            },
+            "inverse": false
+          }
+        },
         "n-verslag-leeg-text": {
           "id": "n-verslag-leeg-text",
           "type": "text",
@@ -747,7 +761,7 @@
                   "content": [
                     {
                       "type": "text",
-                      "text": "Geen verslag vastgelegd."
+                      "text": "Geen gespreksverslag vastgelegd."
                     }
                   ]
                 }
@@ -767,7 +781,7 @@
           ],
           "props": {
             "condition": {
-              "raw": "$not($exists(evaluatie.verslag)) or $trim(evaluatie.verslag) = \"\"",
+              "raw": "($not($exists(evaluatie.verslag)) or $trim(evaluatie.verslag) = \"\") and ($not($exists(evaluatie.geenVerslagToelichting)) or $trim(evaluatie.geenVerslagToelichting) = \"\")",
               "language": "jsonata"
             },
             "inverse": false
@@ -1265,28 +1279,20 @@
             "n-evaluatie-tabel-v1"
           ]
         },
-        "s-evaluatie-tabel-cell-2-0": {
-          "id": "s-evaluatie-tabel-cell-2-0",
-          "nodeId": "n-evaluatie-tabel",
-          "name": "cell-2-0",
-          "children": [
-            "n-evaluatie-tabel-l2"
-          ]
-        },
-        "s-evaluatie-tabel-cell-2-1": {
-          "id": "s-evaluatie-tabel-cell-2-1",
-          "nodeId": "n-evaluatie-tabel",
-          "name": "cell-2-1",
-          "children": [
-            "n-evaluatie-tabel-v2"
-          ]
-        },
         "s-verslag-alineas-body": {
           "id": "s-verslag-alineas-body",
           "nodeId": "n-verslag-alineas",
           "name": "body",
           "children": [
             "n-verslag-alinea"
+          ]
+        },
+        "s-geen-verslag-body": {
+          "id": "s-geen-verslag-body",
+          "nodeId": "n-geen-verslag",
+          "name": "body",
+          "children": [
+            "n-geen-verslag-text"
           ]
         },
         "s-verslag-leeg-body": {
@@ -1391,6 +1397,7 @@
             "n-evaluatie-tabel",
             "n-kop-verslag",
             "n-verslag-alineas",
+            "n-geen-verslag",
             "n-verslag-leeg",
             "n-kop-wijzigingen",
             "n-wijzigingen-aanwezig",

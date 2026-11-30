@@ -101,7 +101,11 @@ export interface Klantcontact {
   uuid: string;
   kanaal: string;
   onderwerp: string;
-  /** Gespreksverslag / notitie. */
+  /**
+   * The klantbeeld entry: the agenda or notitie of a planned contactmoment,
+   * or the gespreksverslag of an evaluation as far as it fits; the evaluation
+   * itself holds the full text.
+   */
   inhoud: string;
   indicatieContactGelukt: boolean | null;
   plaatsgevondenOp: string;
@@ -205,7 +209,7 @@ export interface NewContactmoment {
   /** Plain date, yyyy-mm-dd. */
   datum: string;
   afgerond: boolean;
-  /** Verslag, or the agenda/notitie of a planned contactmoment (at most 1000 characters). */
+  /** Agenda or notitie of a planned contactmoment (at most 1000 characters). */
   verslag?: string;
 }
 

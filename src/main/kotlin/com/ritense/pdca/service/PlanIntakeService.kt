@@ -654,7 +654,7 @@ class PlanIntakeService(
                         planUuid = planUuid,
                         plaatsgevondenOp = ContactmomentService.plaatsgevondenOp(datum),
                         afgerond = afgerond,
-                        verslag = cm.notitie
+                        inhoud = cm.notitie
                     )
                 )
             if (!contactmomentDetailsRepository.existsById(uuid)) {

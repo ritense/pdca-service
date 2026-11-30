@@ -118,6 +118,11 @@
   margin-top: var(--pdca-spacing-04);
 }
 
+/* A gespreksverslag, toelichting or agenda keeps its line breaks. */
+.pdca-info-value--tekst {
+  white-space: pre-wrap;
+}
+
 .pdca-actiepunt-tekst {
   flex: 1 1 12rem;
 }

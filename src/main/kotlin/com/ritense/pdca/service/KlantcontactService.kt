@@ -44,8 +44,13 @@ data class NewContactmoment(
     val plaatsgevondenOp: OffsetDateTime,
     /** True for a contactmoment that took place, false for a planned one. */
     val afgerond: Boolean,
-    /** Gespreksverslag / notitie; becomes the klantcontact's inhoud. */
-    val verslag: String?
+    /**
+     * The klantcontact's inhoud: the agenda or notitie of a planned
+     * contactmoment, or the klantbeeld entry of a gespreksverslag
+     * ([KlantcontactService.klantbeeldInhoud]); at most
+     * [KlantcontactService.INHOUD_MAX_LENGTH] characters.
+     */
+    val inhoud: String?
 )
 
 /** A klantcontact as far as PDCA needs it. */
@@ -66,7 +71,9 @@ data class Klantcontact(
  * A contactmoment of a plan is created in one call (`maak-klantcontact`):
  *
  *  - the klantcontact itself: kanaal "gesprek", onderwerp "Evaluatie: <plan
- *    titel>", the verslag as inhoud, confidential, in Dutch;
+ *    titel>", its inhoud (the klantbeeld entry: an agenda or notitie, or
+ *    the gespreksverslag as far as it fits, see [klantbeeldInhoud]),
+ *    confidential, in Dutch;
  *    `indicatieContactGelukt` true when it took place, null while planned;
  *  - an onderwerpobject pointing at the plan in Open Plan (codeRegister
  *    `open-plan`, codeObjecttype `plan`, codeSoortObjectId `uuid`), which is
@@ -90,7 +97,10 @@ class KlantcontactService(
 
     companion object {
         const val KANAAL = "gesprek"
+        /** Open Klant's limit on a klantcontact's inhoud. */
         const val INHOUD_MAX_LENGTH = 1000
+        /** Ends a shortened klantbeeld entry; the full gespreksverslag is with the evaluation of the plan. */
+        const val INGEKORT_VERWIJZING = " […] Het volledige gespreksverslag staat bij de evaluatie van het plan."
         const val PLAN_CODE_REGISTER = "open-plan"
         const val PLAN_CODE_OBJECTTYPE = "plan"
         private const val ONDERWERP_MAX_LENGTH = 200
@@ -98,7 +108,7 @@ class KlantcontactService(
 
     /** Creates the klantcontact for a contactmoment of a plan; returns its uuid. */
     fun create(contact: NewContactmoment): UUID {
-        val verslag = checkedVerslag(contact.verslag)
+        val inhoud = checkedInhoud(contact.inhoud)
         val plan = openPlanGateway.getPlan(contact.planUuid)
         val bsn = PdcaUrn.parse(plan.domeinregister)?.takeIf { it.kind == PdcaUrn.Kind.PERSOON }?.id
 
@@ -107,7 +117,7 @@ class KlantcontactService(
                 klantcontact = NewKlantcontact(
                     kanaal = KANAAL,
                     onderwerp = onderwerp(plan),
-                    inhoud = verslag,
+                    inhoud = inhoud,
                     indicatieContactGelukt = if (contact.afgerond) true else null,
                     taal = "nld",
                     vertrouwelijk = true,
@@ -143,37 +153,52 @@ class KlantcontactService(
 
     /**
      * Records a planned klantcontact of a plan as having taken place at
-     * [plaatsgevondenOp], with the verslag as inhoud and the onderwerp of
-     * the plan's current titel.
+     * [plaatsgevondenOp], with [inhoud] (the klantbeeld entry of the
+     * gespreksverslag) and the onderwerp of the plan's current titel.
      */
     fun completePlanned(
         klantcontactUuid: UUID,
         planUuid: UUID,
         plaatsgevondenOp: OffsetDateTime,
-        verslag: String?
+        inhoud: String?
     ) {
-        val inhoud = checkedVerslag(verslag)
+        val tekst = checkedInhoud(inhoud)
         openKlantGateway.updateKlantcontact(
             klantcontactUuid,
             KlantcontactUpdate(
                 onderwerp = onderwerp(openPlanGateway.getPlan(planUuid)),
-                inhoud = inhoud,
+                inhoud = tekst,
                 indicatieContactGelukt = true,
                 plaatsgevondenOp = format(plaatsgevondenOp)
             )
         )
     }
 
-    /** Checks a verslag against Open Klant's limit on a klantcontact's inhoud; returns it trimmed. */
-    fun checkedVerslag(verslag: String?): String {
-        val inhoud = verslag?.trim().orEmpty()
+    /** Checks a text against Open Klant's limit on a klantcontact's inhoud; returns it trimmed. */
+    fun checkedInhoud(tekst: String?): String {
+        val inhoud = tekst?.trim().orEmpty()
         if (inhoud.length > INHOUD_MAX_LENGTH) {
             throw ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                "Het verslag is te lang: maximaal $INHOUD_MAX_LENGTH tekens (${inhoud.length} ingevuld)"
+                "De tekst is te lang: maximaal $INHOUD_MAX_LENGTH tekens (${inhoud.length} ingevuld)"
             )
         }
         return inhoud
+    }
+
+    /**
+     * The klantbeeld entry of a gespreksverslag: the text itself when a
+     * klantcontact's inhoud holds it, else its beginning, cut at a word
+     * boundary, followed by [INGEKORT_VERWIJZING]. The full gespreksverslag
+     * stays with the evaluation in the overlay.
+     */
+    fun klantbeeldInhoud(tekst: String): String {
+        val geheel = tekst.trim()
+        if (geheel.length <= INHOUD_MAX_LENGTH) return geheel
+        val ruimte = INHOUD_MAX_LENGTH - INGEKORT_VERWIJZING.length
+        val kop = geheel.take(ruimte)
+        val grens = kop.indexOfLast { it.isWhitespace() }.takeIf { it >= ruimte / 2 } ?: ruimte
+        return kop.substring(0, grens).trimEnd() + INGEKORT_VERWIJZING
     }
 
     private fun planIdentificator(planUuid: UUID) = OnderwerpobjectIdentificator(

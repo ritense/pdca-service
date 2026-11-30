@@ -67,12 +67,29 @@ data class EvaluationSession(
     @Column(name = "ended_at")
     var endedAt: LocalDateTime? = null,
 
+    /** Who took part in the conversation, free text; filled in at the start ([com.ritense.pdca.service.EvaluationSessionService.start]). */
     @Column(name = "deelnemers", columnDefinition = "TEXT")
     var deelnemers: String? = null,
 
-    /** Gespreksverslag; becomes the inhoud of the klantcontact on completion (max 1000 characters). */
+    /**
+     * Gespreksverslag, of any length: the record of the conversation. On
+     * completion the klantcontact in Open Klant gets its klantbeeld entry
+     * ([com.ritense.pdca.service.KlantcontactService.klantbeeldInhoud]).
+     * Null when the evaluation has none ([geenVerslag]).
+     */
     @Column(name = "verslag", columnDefinition = "TEXT")
     var verslag: String? = null,
+
+    /**
+     * The evaluation has no gespreksverslag; [geenVerslagToelichting] says
+     * why. Completing needs either a verslag or this flag with its
+     * toelichting, and clears the other.
+     */
+    @Column(name = "geen_verslag", nullable = false)
+    var geenVerslag: Boolean = false,
+
+    @Column(name = "geen_verslag_toelichting", columnDefinition = "TEXT")
+    var geenVerslagToelichting: String? = null,
 
     /**
      * The planned contactmoment (klantcontact in Open Klant that has not taken

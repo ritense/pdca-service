@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Layer, Button, Tag, Loading, InlineNotification, TextInput, TextArea } from '@carbon/react';
+import { Layer, Button, Checkbox, Tag, Loading, InlineNotification, TextInput, TextArea } from '@carbon/react';
 import { Checkmark } from '@carbon/react/icons';
 import { withdrawPanel } from '../shared/bridge';
 import { openklant, pdca } from '../shared/api';
@@ -11,25 +11,26 @@ import { LaadFout, NietGeladen } from '../shared/Meldingen';
 import { useInitContext } from '../shared/PdcaRoot';
 import { useDocumenten } from '../shared/useDocumenten';
 import {
-  EVALUATION_PANEL_BUNDLE_KEY, EvaluationSession, EvaluationChange,
+  EVALUATION_PANEL_BUNDLE_KEY, EvaluationDraft, EvaluationSession, EvaluationChange,
   currentEvaluationSession, completeEvaluationSession, cancelEvaluationSession, updateEvaluationDraft,
   listEvaluationChanges, updateChangeToelichting, planTitle, EVALUATION_POLL_MS,
 } from '../shared/evaluationSession';
 import { WijzigingenLijst } from '../shared/WijzigingenLijst';
 
-type Draft = { deelnemers: string; verslag: string };
+/** The contactmoment fields as the panel edits them (the backend keeps null for an empty text). */
+type Draft = { deelnemers: string; verslag: string; geenVerslag: boolean; geenVerslagToelichting: string };
 
 const SAVE_DELAY_MS = 700;
-/** The verslag becomes the klantcontact's inhoud in Open Klant, which holds at most 1000 characters. */
-const VERSLAG_MAX_LENGTH = 1000;
 /** Default interval to the next evaluation offered after completing one. */
 const VOLGENDE_EVALUATIE_WEKEN = 6;
 
 /**
  * Side-panel content of a running evaluation. Stays open while the user moves
  * through GZAC. The plan itself is changed in the plan tabs; the panel polls
- * those changes and holds the contactmoment fields (deelnemers,
- * gespreksverslag). The evaluation ends explicitly: completing records it as
+ * those changes and holds the contactmoment fields: the deelnemers (filled
+ * in by the backend at the start) and the gespreksverslag, of any length, or
+ * the reason there is none. The evaluation ends explicitly: completing
+ * records it as
  * a contactmoment (the planned one it carries out, if any), after which the
  * panel shows its evaluatieverslag as it is being made and the next
  * evaluation can be planned; cancelling records nothing and leaves the plan
@@ -45,7 +46,7 @@ export function EvaluationPanel() {
   /** The plan's title; null while unknown, with [titelFout] when it could not be read. */
   const [titel, setTitel] = useState<string | null>(null);
   const [titelFout, setTitelFout] = useState<unknown>(null);
-  const [draft, setDraft] = useState<Draft>({ deelnemers: '', verslag: '' });
+  const [draft, setDraft] = useState<Draft>({ deelnemers: '', verslag: '', geenVerslag: false, geenVerslagToelichting: '' });
   const [saving, setSaving] = useState<'idle' | 'pending' | 'saved' | 'failed'>('idle');
   const [wijzigingen, setWijzigingen] = useState<EvaluationChange[]>([]);
   /** A locked part of the plan was changed in this evaluation (the backend refuses to cancel it then). */
@@ -57,10 +58,10 @@ export function EvaluationPanel() {
   const [busy, setBusy] = useState(false);
   /** Why completing or cancelling failed, shown next to the buttons (the general error sits at the top of the panel). */
   const [endError, setEndError] = useState<string | null>(null);
-  /** Date of the planned contactmoment this evaluation carries out. */
-  const [geplandOp, setGeplandOp] = useState<string | null>(null);
+  /** The planned contactmoment this evaluation carries out: its date and agenda. */
+  const [gepland, setGepland] = useState<{ datum: string | null; agenda: string | null } | null>(null);
   const initContext = useInitContext();
-  const pendingDraft = useRef<Partial<Draft> | null>(null);
+  const pendingDraft = useRef<EvaluationDraft | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The autosave under way, so completing waits for it and sends whatever it left behind. */
   const savingDraft = useRef<Promise<boolean> | null>(null);
@@ -92,10 +93,13 @@ export function EvaluationPanel() {
     setTitelFout(null);
     planTitle(current).then(setTitel, setTitelFout);
     if (current.geplandContactmomentUuid) {
-      // Only the date in the "Planning" line; without it the line just says "Geplande evaluatie".
+      // The date for the "Planning" line and the agenda; without them the line just says "Geplande evaluatie".
       openklant.klantcontacten.listByPlan(current.planUuid)
-        .then(cms => setGeplandOp(cms.find(cm => cm.uuid === current.geplandContactmomentUuid)?.plaatsgevondenOp ?? null))
-        .catch(() => setGeplandOp(null));
+        .then(cms => {
+          const cm = cms.find(c => c.uuid === current.geplandContactmomentUuid);
+          setGepland({ datum: cm?.plaatsgevondenOp ?? null, agenda: cm?.inhoud?.trim() || null });
+        })
+        .catch(() => setGepland(null));
     }
   }, []);
 
@@ -114,6 +118,8 @@ export function EvaluationPanel() {
       setDraft({
         deelnemers: current.deelnemers ?? '',
         verslag: current.verslag ?? '',
+        geenVerslag: current.geenVerslag,
+        geenVerslagToelichting: current.geenVerslagToelichting ?? '',
       });
       loadDetails(current);
       await loadWijzigingen();
@@ -129,7 +135,7 @@ export function EvaluationPanel() {
   /**
    * Writes the queued field changes; also called right before completing.
    * A failed save puts its fields back in the queue (behind newer edits) and
-   * resolves false, so completing never goes ahead with an older verslag.
+   * resolves false, so completing never goes ahead with older texts.
    */
   const flushDraft = useCallback(async (): Promise<boolean> => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
@@ -155,7 +161,8 @@ export function EvaluationPanel() {
     return ok;
   }, []);
 
-  const updateField = (field: keyof Draft, value: string) => {
+  // A boolean travels as an explicit false: the backend leaves out a field it does not receive.
+  const updateField = <K extends keyof Draft>(field: K, value: Draft[K]) => {
     setDraft(prev => ({ ...prev, [field]: value }));
     pendingDraft.current = { ...pendingDraft.current, [field]: value };
     setSaving('pending');
@@ -175,7 +182,7 @@ export function EvaluationPanel() {
     setEndError(null);
     try {
       if (!(await flushDraft())) {
-        setEndError('Het verslag is nog niet opgeslagen. Probeer het opnieuw.');
+        setEndError('De ingevulde gegevens zijn nog niet opgeslagen. Probeer het opnieuw.');
         return;
       }
       // The completed session is the bron of its evaluatieverslag.
@@ -222,7 +229,7 @@ export function EvaluationPanel() {
   if (completed && session) {
     return shell(<>
       <InlineNotification kind="success" title="Evaluatie afgerond" lowContrast hideCloseButton
-        subtitle="Het verslag en de wijzigingen staan nu bij de evaluaties van het plan." />
+        subtitle={`${session.geenVerslag ? 'De toelichting waarom er geen gespreksverslag is' : 'Het gespreksverslag'} en de wijzigingen staan nu bij de evaluaties van het plan.`} />
       <VerslagSectie planUuid={session.planUuid} sessieId={session.id} />
       <VolgendeEvaluatie planUuid={session.planUuid} />
       <Button size="sm" kind="secondary" onClick={closePanel}>Paneel sluiten</Button>
@@ -245,6 +252,9 @@ export function EvaluationPanel() {
   }
 
   const verslagLeeg = !draft.verslag.trim();
+  const toelichtingLeeg = !draft.geenVerslagToelichting.trim();
+  /** Completing needs the gespreksverslag, or the toelichting why there is none. */
+  const kanAfronden = draft.geenVerslag ? !toelichtingLeeg : !verslagLeeg;
 
   return shell(<>
     {error && <InlineNotification kind="error" title="Fout" subtitle={error} lowContrast onCloseButtonClick={() => setError(null)} />}
@@ -270,16 +280,32 @@ export function EvaluationPanel() {
         <div className="pdca-info-block">
           <div className="pdca-info-label">Planning</div>
           <div className="pdca-info-value">
-            {geplandOp ? `Geplande evaluatie van ${formatDate(geplandOp)}` : 'Geplande evaluatie'}
+            {gepland?.datum ? `Geplande evaluatie van ${formatDate(gepland.datum)}` : 'Geplande evaluatie'}
           </div>
+        </div>
+      )}
+      {gepland?.agenda && (
+        <div className="pdca-info-block">
+          <div className="pdca-info-label">Agenda</div>
+          <div className="pdca-info-value pdca-info-value--tekst">{gepland.agenda}</div>
         </div>
       )}
 
       <TextInput id="eval-deelnemers" size="sm" labelText="Deelnemers" placeholder="Komma-gescheiden"
+        helperText="Pas aan wie er bij het gesprek waren."
         value={draft.deelnemers} onChange={e => updateField('deelnemers', e.target.value)} />
-      <TextArea id="eval-verslag" labelText="Gespreksverslag" rows={6} enableCounter maxCount={VERSLAG_MAX_LENGTH}
-        helperText="Hoe gaat het met de inwoner, wat is besproken en waarom wordt het plan aangepast."
-        value={draft.verslag} onChange={e => updateField('verslag', e.target.value)} />
+      {!draft.geenVerslag && (
+        <TextArea id="eval-verslag" labelText="Gespreksverslag" rows={8}
+          helperText="Hoe gaat het met de inwoner, wat is besproken en waarom wordt het plan aangepast. Komt in het evaluatieverslag, dat met de inwoner gedeeld kan worden."
+          value={draft.verslag} onChange={e => updateField('verslag', e.target.value)} />
+      )}
+      <Checkbox id="eval-geen-verslag" labelText="Er is geen gespreksverslag" checked={draft.geenVerslag}
+        onChange={(_: unknown, { checked }: { checked: boolean }) => updateField('geenVerslag', checked)} />
+      {draft.geenVerslag && <>
+        <TextArea id="eval-geen-verslag-toelichting" labelText="Waarom is er geen gespreksverslag?" rows={3}
+          value={draft.geenVerslagToelichting} onChange={e => updateField('geenVerslagToelichting', e.target.value)} />
+        {!verslagLeeg && <p className="pdca-panel-hint">Het ingevulde gespreksverslag wordt bij afronden niet vastgelegd.</p>}
+      </>}
 
       <div className="pdca-section-block">
         <div className="pdca-section-title"><span>Wijzigingen in het plan ({wijzigingen.length})</span></div>
@@ -300,7 +326,7 @@ export function EvaluationPanel() {
           content, so the confirm buttons sit below it. */}
       {confirm === 'complete' && <>
         <InlineNotification kind="warning" title="Evaluatie afronden?" lowContrast hideCloseButton
-          subtitle={`Het verslag en ${wijzigingen.length} wijziging${wijzigingen.length === 1 ? '' : 'en'} worden vastgelegd als contactmoment. Daarna is de evaluatie zichtbaar voor collega's en kun je hem niet meer aanpassen.`} />
+          subtitle={`${draft.geenVerslag ? 'De toelichting waarom er geen gespreksverslag is' : 'Het gespreksverslag'}${draft.deelnemers.trim() ? ', de deelnemers' : ''} en ${wijzigingen.length} wijziging${wijzigingen.length === 1 ? '' : 'en'} worden vastgelegd als contactmoment. Daarna is de evaluatie zichtbaar voor collega's en kun je hem niet meer aanpassen.`} />
         <div className="pdca-panel-actions">
           <Button size="sm" renderIcon={Checkmark} disabled={busy} onClick={handleComplete}>
             {busy ? 'Afronden…' : 'Afronden'}
@@ -324,12 +350,18 @@ export function EvaluationPanel() {
             onCloseButtonClick={() => setEndError(null)} />
         )}
         <div className="pdca-panel-actions">
-          <Button size="sm" disabled={busy || verslagLeeg} onClick={() => setConfirm('complete')}>Evaluatie afronden</Button>
+          <Button size="sm" disabled={busy || !kanAfronden} onClick={() => setConfirm('complete')}>Evaluatie afronden</Button>
           {!vastgesteld && (
             <Button size="sm" kind="danger--ghost" disabled={busy} onClick={() => setConfirm('cancel')}>Evaluatie annuleren</Button>
           )}
         </div>
-        {verslagLeeg && <p className="pdca-panel-hint">Vul het gespreksverslag in om af te ronden.</p>}
+        {!kanAfronden && (
+          <p className="pdca-panel-hint">
+            {draft.geenVerslag
+              ? 'Geef aan waarom er geen gespreksverslag is om af te ronden.'
+              : 'Vul het gespreksverslag in om af te ronden, of geef aan dat er geen gespreksverslag is.'}
+          </p>
+        )}
         {vastgesteld && (
           <p className="pdca-panel-hint">
             Je hebt vastgestelde delen van het plan gewijzigd. Rond de evaluatie af, zodat de inwoner op de hoogte is en

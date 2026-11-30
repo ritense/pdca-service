@@ -50,7 +50,11 @@ data class EvaluationSessionDto(
     val startedAt: LocalDateTime,
     val endedAt: LocalDateTime?,
     val deelnemers: String?,
+    /** Gespreksverslag, of any length. */
     val verslag: String?,
+    /** The evaluation has no gespreksverslag; [geenVerslagToelichting] says why. */
+    val geenVerslag: Boolean,
+    val geenVerslagToelichting: String?,
     val geplandContactmomentUuid: UUID?,
     val contactmomentUuid: UUID?,
     /** A locked part of the plan was changed in this evaluation: it can only be completed. */
@@ -80,6 +84,8 @@ fun EvaluationSession.toDto() = EvaluationSessionDto(
     endedAt = endedAt,
     deelnemers = deelnemers,
     verslag = verslag,
+    geenVerslag = geenVerslag,
+    geenVerslagToelichting = geenVerslagToelichting,
     geplandContactmomentUuid = geplandContactmomentUuid,
     contactmomentUuid = contactmomentUuid,
     vastgesteldGewijzigd = vastgesteldGewijzigd

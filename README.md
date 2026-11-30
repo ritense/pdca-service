@@ -179,8 +179,8 @@ Evaluaties are the PDCA bundles.
 On the Evaluaties tab, "Start evaluatie" opens the evaluation in GZAC's side
 panel. Completing it records the contactmoment and has GZAC make the
 evaluatieverslag, a PDF that the side panel shows once it is ready and that
-stays with the evaluation on the Evaluaties tab ("Verslag bekijken"; "Opnieuw
-maken" when it failed).
+stays with the evaluation on the Evaluaties tab ("Evaluatieverslag bekijken";
+"Opnieuw maken" when it failed).
 
 ## Configuration
 

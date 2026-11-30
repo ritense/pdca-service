@@ -44,7 +44,9 @@ class EvaluationSessionConflictException(val running: EvaluationSession?) :
 /** Contactmoment fields of a running evaluation; null leaves a field unchanged. */
 data class EvaluationDraft(
     val deelnemers: String? = null,
-    val verslag: String? = null
+    val verslag: String? = null,
+    val geenVerslag: Boolean? = null,
+    val geenVerslagToelichting: String? = null
 )
 
 /**
@@ -90,6 +92,7 @@ class EvaluationSessionService(
     private val contactmomentDetailsRepository: ContactmomentDetailsRepository,
     private val klantcontactService: KlantcontactService,
     private val documentAanvraagService: DocumentAanvraagService,
+    private val planNamenService: PlanNamenService,
     private val transactionTemplate: TransactionTemplate
 ) {
 
@@ -102,7 +105,8 @@ class EvaluationSessionService(
      * Starts an evaluation of the dossier's plan. With
      * [geplandContactmomentUuid] it carries out that planned contactmoment
      * of the plan; without it, it carries out the plan's earliest planned
-     * contactmoment that is due (today or earlier), if any.
+     * contactmoment that is due (today or earlier), if any. The session
+     * starts with its deelnemers filled in ([standaardDeelnemers]).
      */
     fun start(
         userLogin: String,
@@ -116,6 +120,7 @@ class EvaluationSessionService(
         val gepland = geplandContactmomentUuid
             ?.let { checkedPlannedContactmoment(plan.planUuid, it) }
             ?: duePlannedContactmoment(plan.planUuid)
+        val deelnemers = standaardDeelnemers(plan.planUuid, dossierId, gepland)
         return try {
             transactionTemplate.execute {
                 repository.saveAndFlush(
@@ -124,6 +129,7 @@ class EvaluationSessionService(
                         caseDefinitionKey = caseDefinitionKey,
                         planUuid = plan.planUuid,
                         userLogin = userLogin,
+                        deelnemers = deelnemers,
                         geplandContactmomentUuid = gepland
                     )
                 )
@@ -137,15 +143,9 @@ class EvaluationSessionService(
     fun updateDraft(userLogin: String, draft: EvaluationDraft): EvaluationSession {
         val session = running(userLogin)
         draft.deelnemers?.let { session.deelnemers = it }
-        draft.verslag?.let { verslag ->
-            if (verslag.length > KlantcontactService.INHOUD_MAX_LENGTH) {
-                throw ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Het gespreksverslag mag maximaal ${KlantcontactService.INHOUD_MAX_LENGTH} tekens bevatten"
-                )
-            }
-            session.verslag = verslag
-        }
+        draft.verslag?.let { session.verslag = it }
+        draft.geenVerslag?.let { session.geenVerslag = it }
+        draft.geenVerslagToelichting?.let { session.geenVerslagToelichting = it }
         return repository.save(session)
     }
 
@@ -208,11 +208,15 @@ class EvaluationSessionService(
 
     /**
      * Completes the running evaluation as a contactmoment that took place at
-     * the session's start, with the gespreksverslag as inhoud and its overlay
-     * row pointing back to this session. When the session carries out a
-     * planned contactmoment that is still planned, that klantcontact is
-     * recorded as having taken place; otherwise a new klantcontact is created
-     * in Open Klant. The session is marked completed; in the same
+     * the session's start, with the klantbeeld entry of the gespreksverslag
+     * as inhoud and its overlay row pointing back to this session. The
+     * evaluation needs a gespreksverslag, or [EvaluationSession.geenVerslag]
+     * with the toelichting why there is none (400 otherwise); the field that
+     * does not apply is cleared, so the record is unambiguous
+     * ([vastgesteldeTekst]). When the session carries out a planned
+     * contactmoment that is still planned, that klantcontact is recorded as
+     * having taken place; otherwise a new klantcontact is created in Open
+     * Klant. The session is marked completed; in the same
      * transaction its evaluatieverslag is requested, so whoever sees the
      * evaluation completed also sees its verslag being made. The process
      * that makes it is started after the commit
@@ -221,8 +225,7 @@ class EvaluationSessionService(
      */
     fun complete(userLogin: String): EvaluationSession {
         val session = running(userLogin)
-        val verslag = session.verslag?.takeIf { it.isNotBlank() }
-            ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Vul eerst het gespreksverslag in")
+        val inhoud = klantcontactService.klantbeeldInhoud(vastgesteldeTekst(session))
         val now = LocalDateTime.now()
         val plaatsgevondenOp = session.startedAt.atZone(ZoneId.systemDefault()).toOffsetDateTime()
         val deelnemers = session.deelnemers?.takeIf { it.isNotBlank() }
@@ -231,7 +234,7 @@ class EvaluationSessionService(
             ?.takeIf { it.gepland && it.planUuid == session.planUuid }
 
         val contactmomentUuid = if (gepland != null) {
-            klantcontactService.completePlanned(gepland.uuid, session.planUuid, plaatsgevondenOp, verslag)
+            klantcontactService.completePlanned(gepland.uuid, session.planUuid, plaatsgevondenOp, inhoud)
             gepland.uuid
         } else {
             klantcontactService.create(
@@ -239,7 +242,7 @@ class EvaluationSessionService(
                     planUuid = session.planUuid,
                     plaatsgevondenOp = plaatsgevondenOp,
                     afgerond = true,
-                    verslag = verslag
+                    inhoud = inhoud
                 )
             )
         }
@@ -336,6 +339,43 @@ class EvaluationSessionService(
             null
         }
     }
+
+    /**
+     * Checks and normalises the gespreksverslag of [session] for completion
+     * and returns the text its klantbeeld entry is made from: the
+     * gespreksverslag, or *"Geen gespreksverslag: <toelichting>"*. With
+     * [EvaluationSession.geenVerslag] the toelichting is required and a text
+     * typed before is dropped; without it the gespreksverslag is required
+     * and a toelichting left behind is dropped.
+     */
+    private fun vastgesteldeTekst(session: EvaluationSession): String {
+        val verslag = session.verslag?.trim()?.takeIf { it.isNotEmpty() }
+        val toelichting = session.geenVerslagToelichting?.trim()?.takeIf { it.isNotEmpty() }
+        if (session.geenVerslag) {
+            toelichting ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Geef aan waarom er geen gespreksverslag is")
+            session.verslag = null
+            session.geenVerslagToelichting = toelichting
+            return "Geen gespreksverslag: $toelichting"
+        }
+        verslag ?: throw ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "Vul het gespreksverslag in, of geef aan dat er geen gespreksverslag is"
+        )
+        session.verslag = verslag
+        session.geenVerslagToelichting = null
+        return verslag
+    }
+
+    /**
+     * The deelnemers a new evaluation starts with: those the intake recorded
+     * on the planned contactmoment it carries out, else the plan's inwoner
+     * and procesbegeleider ([PlanNamenService.standaardDeelnemers]); null
+     * when none is known. The user edits them in the panel like any other
+     * draft field.
+     */
+    private fun standaardDeelnemers(planUuid: UUID, dossierId: String, geplandContactmomentUuid: UUID?): String? =
+        geplandContactmomentUuid
+            ?.let { contactmomentDetailsRepository.findById(it).orElse(null)?.deelnemers?.takeIf { d -> d.isNotBlank() } }
+            ?: planNamenService.standaardDeelnemers(planUuid, dossierId)
 
     private fun running(userLogin: String): EvaluationSession =
         current(userLogin) ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Er loopt geen evaluatie")

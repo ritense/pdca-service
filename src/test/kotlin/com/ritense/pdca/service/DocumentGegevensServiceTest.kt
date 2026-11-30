@@ -48,10 +48,8 @@ class DocumentGegevensServiceTest {
     private val gzac = mock(GzacClient::class.java)
     private val service = DocumentGegevensService(
         openPlanGateway = openPlan,
-        stubRegisterService = stubs,
-        involvedPartyRepository = betrokkenen.proxy(InvolvedPartyRepository::class),
+        planNamenService = PlanNamenService(openPlan, stubs, betrokkenen.proxy(InvolvedPartyRepository::class), gzac),
         contactmomentDetailsRepository = contactmomenten.proxy(ContactmomentDetailsRepository::class),
-        gzacClient = gzac,
         objectMapper = jacksonObjectMapper()
     )
 
@@ -95,14 +93,14 @@ class DocumentGegevensServiceTest {
             )
         )
 
-        assertEquals(1, gegevens["schemaVersie"])
+        assertEquals(2, gegevens["schemaVersie"])
         assertEquals("Evaluatieverslag", gegevens["titel"])
         assertEquals(DocumentGegevensService.datum(LocalDate.now()), gegevens["gemaaktOp"])
         assertEquals(mapOf("titel" to "Plan Erika", "inwoner" to "Erika de Goede", "procesbegeleider" to "Mila de Boer"), gegevens["plan"])
         assertEquals(
             mapOf(
-                "datum" to "11 november 2026", "uitgevoerdDoor" to "jan",
-                "deelnemers" to "Erika, Jan", "verslag" to "Het gaat goed."
+                "datum" to "11 november 2026", "deelnemers" to "Erika, Jan", "verslag" to "Het gaat goed.",
+                "geenVerslagToelichting" to ""
             ),
             gegevens["evaluatie"]
         )
@@ -125,6 +123,17 @@ class DocumentGegevensServiceTest {
         val plan = service.evaluatieverslag(session, emptyList())["plan"] as Map<*, *>
 
         assertEquals("Erika de Goede", plan["inwoner"])
+    }
+
+    @Test
+    fun `an evaluation without gespreksverslag says why`() {
+        `when`(openPlan.findPlan(planUuid)).thenReturn(null)
+        val zonder = session.copy(verslag = null, geenVerslag = true, geenVerslagToelichting = "Telefonisch; geen verslag gewenst")
+
+        val evaluatie = service.evaluatieverslag(zonder, emptyList())["evaluatie"] as Map<*, *>
+
+        assertEquals("", evaluatie["verslag"])
+        assertEquals("Telefonisch; geen verslag gewenst", evaluatie["geenVerslagToelichting"])
     }
 
     @Test
@@ -153,7 +162,7 @@ class DocumentGegevensServiceTest {
 
         assertEquals(mapOf("titel" to "", "inwoner" to "", "procesbegeleider" to ""), gegevens["plan"])
         assertEquals(
-            mapOf("datum" to "5 januari 2026", "uitgevoerdDoor" to "jan", "deelnemers" to "", "verslag" to ""),
+            mapOf("datum" to "5 januari 2026", "deelnemers" to "", "verslag" to "", "geenVerslagToelichting" to ""),
             gegevens["evaluatie"]
         )
         assertEquals(emptyList<Any>(), gegevens["wijzigingen"])

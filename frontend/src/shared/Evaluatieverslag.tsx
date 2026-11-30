@@ -20,7 +20,7 @@ export function Evaluatieverslag({ aanvraag, onMaak, inklapbaar = false }: {
   aanvraag: DocumentAanvraag | null;
   /** Makes the verslag (again). */
   onMaak: () => Promise<unknown>;
-  /** The PDF sits behind "Verslag bekijken" instead of being shown right away. */
+  /** The PDF sits behind "Evaluatieverslag bekijken" instead of being shown right away. */
   inklapbaar?: boolean;
 }) {
   const { saving, fout, submit, reset } = useSubmit();
@@ -39,7 +39,7 @@ export function Evaluatieverslag({ aanvraag, onMaak, inklapbaar = false }: {
       geladen.current = { id, inhoud };
       downloadBestand(inhoud.inhoud, inhoud.bestandsnaam || 'evaluatieverslag.pdf', inhoud.mediatype || 'application/pdf');
     } catch (e) {
-      setDownloadFout(e instanceof Error ? e.message : 'Het verslag kon niet gedownload worden');
+      setDownloadFout(e instanceof Error ? e.message : 'Het evaluatieverslag kon niet gedownload worden');
     } finally {
       setDownloaden(false);
     }
@@ -48,10 +48,10 @@ export function Evaluatieverslag({ aanvraag, onMaak, inklapbaar = false }: {
   let inhoud: React.ReactNode;
   if (!aanvraag) {
     inhoud = <>
-      <p className="pdca-empty-inline">Van deze evaluatie is nog geen verslag gemaakt.</p>
+      <p className="pdca-empty-inline">Van deze evaluatie is nog geen evaluatieverslag gemaakt.</p>
       <div className="pdca-verslag-acties">
         <Button size="sm" kind="tertiary" disabled={saving} onClick={maak}>
-          {saving ? 'Verslag maken…' : 'Verslag maken'}
+          {saving ? 'Evaluatieverslag maken…' : 'Evaluatieverslag maken'}
         </Button>
       </div>
     </>;
@@ -60,7 +60,7 @@ export function Evaluatieverslag({ aanvraag, onMaak, inklapbaar = false }: {
   } else if (aanvraag.status === 'MISLUKT') {
     // A Carbon InlineNotification throws when it contains interactive content, so the button sits below it.
     inhoud = <>
-      <InlineNotification kind="error" lowContrast hideCloseButton title="Het verslag kon niet gemaakt worden"
+      <InlineNotification kind="error" lowContrast hideCloseButton title="Het evaluatieverslag kon niet gemaakt worden"
         subtitle={aanvraag.foutmelding ?? undefined} />
       <div className="pdca-verslag-acties">
         <Button size="sm" kind="tertiary" renderIcon={Renew} disabled={saving} onClick={maak}>
@@ -75,7 +75,7 @@ export function Evaluatieverslag({ aanvraag, onMaak, inklapbaar = false }: {
         <span className="pdca-verslag-meta">Gemaakt op {formatDate(gemaaktOp)} {formatTime(gemaaktOp)}</span>
         {inklapbaar && (
           <Button size="sm" kind="ghost" onClick={() => setZichtbaar(z => !z)}>
-            {zichtbaar ? 'Verslag verbergen' : 'Verslag bekijken'}
+            {zichtbaar ? 'Evaluatieverslag verbergen' : 'Evaluatieverslag bekijken'}
           </Button>
         )}
         <Button size="sm" kind="ghost" renderIcon={Download} disabled={downloaden} onClick={() => download(aanvraag.id)}>
@@ -95,7 +95,7 @@ export function Evaluatieverslag({ aanvraag, onMaak, inklapbaar = false }: {
       <div className="pdca-section-title"><span>Evaluatieverslag</span></div>
       {inhoud}
       {fout && (
-        <InlineNotification kind="error" lowContrast title="Verslag maken mislukt" subtitle={fout}
+        <InlineNotification kind="error" lowContrast title="Evaluatieverslag maken mislukt" subtitle={fout}
           onCloseButtonClick={reset} />
       )}
     </div>
@@ -106,8 +106,8 @@ export function Evaluatieverslag({ aanvraag, onMaak, inklapbaar = false }: {
 function VerslagInhoud({ id, onGeladen }: { id: string; onGeladen: (inhoud: DocumentInhoud) => void }) {
   const inhoud = useResource(() => pdca.documenten.inhoud(id).then(data => { onGeladen(data); return data; }), [id]);
   if (inhoud.error) {
-    return <LaadFout titel="Het verslag kon niet geladen worden" error={inhoud.error} onRetry={inhoud.reload} />;
+    return <LaadFout titel="Het evaluatieverslag kon niet geladen worden" error={inhoud.error} onRetry={inhoud.reload} />;
   }
-  if (!inhoud.data) return <InlineLoading description="Verslag laden…" />;
+  if (!inhoud.data) return <InlineLoading description="Evaluatieverslag laden…" />;
   return <PdfViewer data={inhoud.data.inhoud} titel={inhoud.data.bestandsnaam || 'Evaluatieverslag'} />;
 }

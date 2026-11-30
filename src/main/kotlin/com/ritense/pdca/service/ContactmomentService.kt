@@ -47,7 +47,7 @@ class ContactmomentService(
                 planUuid = request.planUuid,
                 plaatsgevondenOp = plaatsgevondenOp(request.datum),
                 afgerond = request.afgerond,
-                verslag = request.verslag
+                inhoud = request.verslag
             )
         )
         return contactmomentDetailsRepository.save(
