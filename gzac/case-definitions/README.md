@@ -6,8 +6,8 @@ tabs show the dossier's plan as soon as the app has created the dossier.
 
 | Zip | Version | Case | Subject | Role |
 |---|---|---|---|---|
-| `inwonerplan.zip` | 1.7.0 | Inwonerplan (PDCA) | Persoon (bsn) | Plan case type |
-| `binnenhof-renovatie.zip` | 1.7.0 | Binnenhof-renovatie (PDCA) | Object | Plan case type |
+| `inwonerplan.zip` | 1.9.0 | Inwonerplan (PDCA) | Persoon (bsn) | Plan case type |
+| `binnenhof-renovatie.zip` | 1.9.0 | Binnenhof-renovatie (PDCA) | Object | Plan case type |
 | `intake-werk-participatie.zip` | 1.3.0 | Intake werk en participatie | Persoon (bsn) | Realistic W&P intake incl. DVKM decision table (see below) |
 | `renovatie-intake.zip` | 1.5.0 | Intake renovatie (PDCA) | Object | Minimal intake (start form → plan task) |
 | `instrument-verzoek.zip` | 1.3.0 | Instrumentaanvraag | — | Instrument dossier for every product requested for a plan, started by GZAC's Verzoek plugin (see below) |
@@ -16,15 +16,18 @@ Each zip contains everything the case needs: document definition (JSON
 schema), BPMN process, process-document link, case list columns, search
 fields and case tabs. The intake zips add their start and task forms
 (form.io) with process links; the plan-dossier zips carry no forms at all,
-only the link to the task building block `pdca-taak` (see "Plan dossiers"
-and "The task building block"). `binnenhof-renovatie` and the intake
-case types carry the default tabs (Samenvatting/Voortgang/Audit); in
-`intake-werk-participatie` the Samenvatting tab is a **widget tab** driven by
-per-phase internal case statuses (see below); `inwonerplan` carries **only
-the three PDCA tabs** — no standard Valtimo tabs — and all three set
-`showTasks`, so GZAC's task panel stays visible on every plan tab. In the
-other zips only the first tab sets `showTasks`, so GZAC's task panel shows
-next to the first tab and the other tabs use the full width.
+only the link to the task building block `pdca-taak`, the link to GZAC's
+upload process and the object link of their documents (see "Plan dossiers"
+and "The task building block").
+`binnenhof-renovatie` and the intake case types carry the default tabs
+(Samenvatting/Voortgang/Audit); in `intake-werk-participatie` the
+Samenvatting tab is a **widget tab** driven by per-phase internal case
+statuses (see below). The plan case types carry the three PDCA tabs
+followed by GZAC's **Documenten** tab (`inwonerplan` no other tabs), and
+every tab of a plan case type sets `showTasks`, so GZAC's task panel stays
+visible on every plan tab. In the other zips only the first tab sets
+`showTasks`, so GZAC's task panel shows next to the first tab and the other
+tabs use the full width.
 
 ## The document process and its Epistola templates
 
@@ -37,10 +40,10 @@ Next to the case definitions the app needs two artefacts for its documents
   plan dossier. Its PDCA process links carry the placeholder
   `00000000-0000-4000-8000-00000000dca0` (as in the zips here), its
   Epistola process links the placeholder
-  `00000000-0000-4000-8000-0000dca00005`. Import it in Admin → Process
-  management → **Import** and map both placeholders: the PDCA one to your
-  PDCA configuration, the Epistola one to GZAC's Epistola plugin
-  configuration.
+  `00000000-0000-4000-8000-0000dca00005`, its Documenten API links (filing
+  the document, linked to the plan) `00000000-0000-4000-8000-0000dca00007`.
+  Import it in Admin → Process management → **Import** and map the three
+  placeholders to your PDCA, Epistola and Documenten API configurations.
 - **`../epistola/catalogs/pdca-documenten/`** — the Epistola catalog with
   the template `evaluatieverslag` the process renders; import it into the
   tenant of that Epistola configuration, which installs its release.
@@ -198,13 +201,37 @@ Doelen, Evaluaties); every actie added there runs as the task building block
 product requested there — or by the intake when the plan was created — gets
 an instrument dossier of its own (see "The instrument dossier").
 
+**Documents and the Documenten tab.** A plan dossier has no zaak: its
+documents are linked to its **plan**, in a Documenten API that links
+documents to any object (CG-DMF; ARCHITECTURE §6.6 and §8). The
+evaluatieverslagen the document process files are linked there, and GZAC's
+Documenten tab lists, previews and downloads the plan's documents and
+uploads new ones linked to it. Two parts of the zip make that work:
+
+- the **object link** `zgw/document-object-link/<key>.zgw-document-object-link.json`:
+  `{"objectUrl": "doc:/planUrn", "objectType": "plan", "informatieobjecttypen": []}`.
+  The documents of a dossier are those linked to the object its
+  `/planUrn` names. `informatieobjecttypen` are the types a user can choose
+  when uploading or editing a document; they are environment values, so
+  the zip leaves them empty: set them after the import with
+  `PUT /api/management/v1/case-definition/<key>/zgw-document/object-link`
+  (the same body with the Catalogi API URLs filled in);
+- the **upload process** `case-definition-process-link/<key>.case-definition-process-link.json`:
+  GZAC's global process `document-upload-object` as the `DOCUMENT_UPLOAD`
+  process. It stores an upload and links it to the dossier's object; link
+  its two activities to your CG-DMF Documenten API configuration (Admin →
+  Process management). GZAC also takes the Documenten API version from it.
+
+Both need a Valtimo with the Documenten API object links; GZAC refuses the
+import without the process `document-upload-object`.
+
 The app fills the dossier document on creation:
 
 | Field | Content |
 |---|---|
 | `onderwerp` | Subject line: name of the inwoner or the object (as entered in the intake, otherwise from the register, otherwise the plan titel) |
 | `bsn` + `naam` / `objectId` + `objectNaam` | Subject of the plan, from `plan.domeinregister` |
-| `planId`, `planTitel` | Reference to the plan in Open Plan |
+| `planId`, `planUrn`, `planTitel` | Reference to the plan in Open Plan; `planUrn` is the object its documents are linked to |
 | `bouwblokStart` | Start data of the most recently started task building block — actie, title, description, deadline — (written by its start form, read by the building-block link) |
 
 The case list shows **Onderwerp** (`doc:onderwerp`) as its first column,

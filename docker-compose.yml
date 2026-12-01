@@ -4,6 +4,7 @@
 #   openplan-*       Maykin Open Plan   (plannen register, http://localhost:7501)
 #   openproduct-*    Maykin Open Product (producttypen register, http://localhost:7502)
 #   openklant-*      Maykin Open Klant  (klantinteracties register, http://localhost:7504)
+#   cg-dmf-*         Baseflow CG-DMF    (Documenten API with object links, http://localhost:7505)
 #   pdca-app         The app itself (http://localhost:7500) — only with --profile app
 #
 # Two ways to run:
@@ -11,7 +12,7 @@
 #   docker compose up -d                           # deps only, app via ./gradlew bootRun
 #   docker compose --profile app up -d --build     # entire stack in Docker
 #
-# The 7500-7504 block (app itself on 7500) deliberately avoids every port used
+# The 7500-7505 block (app itself on 7500) deliberately avoids every port used
 # by the Valtimo project and its dependencies: GZAC stack (8001-8012, 8080,
 # 8081), plugin host samples (8090-8108), module databases (33xx, 543xx),
 # opensearch (3920x) and rabbitmq (4567x, 5567x).
@@ -289,8 +290,69 @@ services:
       openklant-init:
         condition: service_completed_successfully
 
+  # ------------------------------- CG-DMF ------------------------------
+  # The Documenten API the plan documents live in: CG-DMF links a document to
+  # any object (here the plan, by its Open Plan URN). GZAC calls it with ZGW
+  # client credentials (the dev setup's Documenten API configuration uses
+  # these); validating informatieobjecttypen against a catalogus is off here.
+
+  cg-dmf-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: documenten
+      POSTGRES_USER: documenten
+      POSTGRES_PASSWORD: documenten
+    volumes:
+      - cg-dmf-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U documenten"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Azure Blob Storage emulator for the document contents, with its
+  # documented development account.
+  cg-dmf-blob:
+    image: mcr.microsoft.com/azure-storage/azurite:3.35.0
+    command: azurite-blob --blobHost 0.0.0.0 --location /data --skipApiVersionCheck
+    volumes:
+      - cg-dmf-blob-data:/data
+
+  cg-dmf:
+    image: baseflow/cg-dmf-poc:1.1.2
+    restart: unless-stopped
+    depends_on:
+      cg-dmf-db:
+        condition: service_healthy
+      cg-dmf-blob:
+        condition: service_started
+    ports:
+      - "7505:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=60"
+      DB_URL: jdbc:postgresql://cg-dmf-db:5432/documenten
+      DB_USER: documenten
+      DB_PASSWORD: documenten
+      BASE_URL: ${PDCA_DMF_BASE_URL:-http://localhost:7505}
+      OIDC_ISSUER: ${PDCA_DMF_OIDC_ISSUER:-http://host.docker.internal:8081/auth/realms/valtimo}
+      CLIENT_CREDENTIALS: ${PDCA_DMF_CLIENT_ID:-pdca-gzac}:${PDCA_DMF_CLIENT_SECRET:-pdca-dmf-dev-secret-0123456789abcdef}
+      ENCRYPTION_SECRET_KEY: r/OduDHcon4ublnAV/e3hrktP8QmNqFOx3KhsFhdxWE=
+      ENCRYPTION_SALT: 9d451b0119c6d45e8762bb93a52c6ad2
+      BLOB_STORAGE_NAME1: azurite
+      BLOB_STORAGE_TYPE1: Azure Blob Storage
+      BLOB_STORAGE_URL1: http://cg-dmf-blob:10000/devstoreaccount1
+      BLOB_STORAGE_ACCESS_KEY1: devstoreaccount1
+      BLOB_STORAGE_SECRET_KEY1: Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
+      BLOB_STORAGE_BUCKET1: documenten
+      OPENZAAK_VALIDATION_ENABLED: "false"
+    mem_limit: 768m
+
 volumes:
   pdca-database-data:
   openplan-db-data:
   openproduct-db-data:
   openklant-db-data:
+  cg-dmf-db-data:
+  cg-dmf-blob-data:

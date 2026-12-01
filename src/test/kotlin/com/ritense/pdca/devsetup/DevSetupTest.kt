@@ -32,7 +32,22 @@ class DevSetupTest {
             values.app.configuration.grantedEndpoints.last(),
         )
         assertEquals(EpistolaValues("http://localhost:4000/api", "demo", "epk_demo_000000000000000000000000000000000000", listOf("pdca-documenten")), values.epistola)
-        assertEquals(SystemProcessValues("00000000-0000-4000-8000-0000dca00005", listOf("pdca-document")), values.systemProcesses)
+        assertEquals(
+            SystemProcessValues(
+                "00000000-0000-4000-8000-0000dca00005", "00000000-0000-4000-8000-0000dca00007", listOf("pdca-document"),
+            ),
+            values.systemProcesses,
+        )
+        assertEquals(
+            "http://host.docker.internal:8001/catalogi/api/v1/informatieobjecttypen/efc332f2-be3b-4bad-9e3c-49a6219c92ad",
+            values.app.configuration.properties.path("documentInformatieobjecttype").asText(),
+        )
+
+        // The Valtimo dev app rewrites http://localhost:<docker port> in JSON request bodies after
+        // GZAC signed them, so a localhost URL in a property breaks the signature of every push.
+        values.app.configuration.properties.fields().forEach { (name, value) ->
+            assertFalse(value.asText().contains("http://localhost:"), "PDCA configuration property $name holds a localhost URL")
+        }
 
         val elsewhere = DevValues.load(File(DevValues.PATH), mapOf("PDCA_EPISTOLA_URL" to "http://epistola:4000/api", "PDCA_EPISTOLA_TENANT" to "t"))
         assertEquals("http://epistola:4000/api", elsewhere.epistola.baseUrl)
@@ -82,7 +97,10 @@ class DevSetupTest {
         val zip = SystemProcessZip(File("${SystemProcesses.DIRECTORY}/pdca-document.zip").readBytes())
         assertEquals("pdca-document", zip.key)
         assertEquals(
-            setOf("gegevens-ophalen", "document-genereren", "document-downloaden", "document-gereed", "document-mislukt"),
+            setOf(
+                "gegevens-ophalen", "document-genereren", "document-downloaden", "document-gereed", "document-mislukt",
+                "document-ophalen-voor-opslag", "document-opslaan", "document-koppelen",
+            ),
             zip.linkedActivities,
         )
     }
@@ -107,7 +125,7 @@ class DevSetupTest {
         )
         assertEquals("not imported", SystemProcesses.linkState(null, activities, placeholders, setOf("e-1")))
         assertEquals(null, SystemProcesses.linkState(version("pdca-1", "e-1"), activities, placeholders, setOf("e-1")))
-        val notLinked = "not linked to the Epistola/PDCA configuration"
+        val notLinked = "not linked to the PDCA, Epistola and Documenten API configurations"
         assertEquals(notLinked, SystemProcesses.linkState(version("p-pdca", "e-1"), activities, placeholders, setOf("e-1")))
         assertEquals(notLinked, SystemProcesses.linkState(version("pdca-1", "p-epistola"), activities, placeholders, setOf("e-1")))
         assertEquals(notLinked, SystemProcesses.linkState(version("pdca-1", "e-gone"), activities, placeholders, setOf("e-1")))
@@ -161,6 +179,17 @@ class DevSetupTest {
         assertEquals("inactive", CaseDefinitions.versionState(versions, "1.0.0"))
         assertEquals("not imported", CaseDefinitions.versionState(versions, "2.0.0"))
         assertEquals("not imported", CaseDefinitions.versionState(emptyList(), "1.0.0"))
+    }
+
+    @Test
+    fun `a zaak type link is the same when GZAC holds every value of the dev values`() {
+        val desired = mapOf<String, Any>("zaakTypeUrl" to "http://catalogi/zaaktypen/1", "createWithDossier" to true, "rsin" to "051845623")
+        val current = Json.mapper.readTree(
+            """{"id": "x", "zaakTypeUrl": "http://catalogi/zaaktypen/1", "createWithDossier": true, "rsin": "051845623"}"""
+        )
+        assertTrue(CaseDefinitions.sameZaakTypeLink(current, desired))
+        assertTrue(!CaseDefinitions.sameZaakTypeLink(current, desired + ("createWithDossier" to false)))
+        assertTrue(!CaseDefinitions.sameZaakTypeLink(Json.mapper.readTree("""{"zaakTypeUrl": "http://catalogi/zaaktypen/1"}"""), desired))
     }
 
     @Test

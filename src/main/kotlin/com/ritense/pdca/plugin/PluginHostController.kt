@@ -247,6 +247,12 @@ class PluginHostController(
                     "description" to "Sleutel van het GZAC-systeemproces dat documenten maakt (evaluatieverslag); " +
                         "leeg = geen documenten",
                     "default" to DocumentAanvraagService.DEFAULT_DOCUMENT_PROCESS
+                ),
+                DocumentAanvraagService.INFORMATIEOBJECTTYPE_PROPERTY to mapOf(
+                    "type" to "string",
+                    "title" to "Informatieobjecttype documenten",
+                    "description" to "URL van het informatieobjecttype (Catalogi API) waaronder het documentproces " +
+                        "een document in de Documenten API opslaat en aan het plan koppelt; leeg = documenten niet opslaan"
                 )
             ),
             "additionalProperties" to false

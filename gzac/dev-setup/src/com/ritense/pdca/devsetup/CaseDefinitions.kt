@@ -42,8 +42,8 @@ class CaseZip(val bytes: ByteArray) {
 /**
  * Imports the case definitions of `gzac/case-definitions` (Admin → Case
  * definitions → Import), maps their placeholder configuration id to the PDCA
- * configuration, activates the imported versions and gives the instrument
- * dossier its zaak type link.
+ * configuration, activates the imported versions and gives the plan dossiers
+ * and the instrument dossier their zaak type link.
  */
 class CaseDefinitions(private val api: GzacApi, private val values: DevValues, private val repoDir: File) {
     private val classic = ClassicPlugins(api)
@@ -65,15 +65,28 @@ class CaseDefinitions(private val api: GzacApi, private val values: DevValues, p
                     .orThrow("Activating $label (configuration issues? see Admin → Case definitions)")
                 Console.info("$label: activated")
             }
-            if (zip.key == values.verzoek.zaakTypeLink.caseDefinitionKey) zaakTypeLink(zip)
+            zaakTypeLinkOf(zip.key)?.let { zaakTypeLink(zip, it) }
         }
     }
 
-    /** The case definitions of the dev values that GZAC does not hold, or holds inactive. */
-    fun missing(): List<String> = values.caseDefinitions.zips.mapNotNull { name ->
+    /**
+     * The case definitions of the dev values that GZAC does not hold, holds
+     * inactive, or holds without the zaak type link of the dev values.
+     */
+    fun missing(): List<String> = values.caseDefinitions.zips.flatMap { name ->
         val zip = CaseZip(repoDir.resolve("gzac/case-definitions/$name.zip").readBytes())
-        versionState(versions(zip.key), zip.versionTag)?.let { "case definition ${zip.key} ${zip.versionTag} ($it)" }
+        val label = "case definition ${zip.key} ${zip.versionTag}"
+        val state = versionState(versions(zip.key), zip.versionTag)
+        val link = zaakTypeLinkOf(zip.key)
+        when {
+            state != null -> listOf("$label ($state)")
+            link != null && currentZaakTypeLink(zip)?.let { sameZaakTypeLink(it, desiredZaakTypeLink(link)) } != true ->
+                listOf("$label (zaak type link)")
+            else -> emptyList()
+        }
     }
+
+    private fun zaakTypeLinkOf(key: String) = values.caseDefinitions.zaakTypeLinks.firstOrNull { it.caseDefinitionKey == key }
 
     private fun versions(key: String) = api.get("$CASE_DEFINITION/$key/version?size=100").let {
         if (it.status == 404) emptyList() else it.orThrow("Listing the versions of $key").json().items()
@@ -89,9 +102,8 @@ class CaseDefinitions(private val api: GzacApi, private val values: DevValues, p
         api.multipart(IMPORT, parts).orThrow("Importing ${zip.key} ${zip.versionTag} (GZAC's log has the reason)")
     }
 
-    /** The zaak type link of the dev stack, built from the dev app's Zaken and Catalogi API configurations. */
-    private fun desiredZaakTypeLink(): Map<String, Any> {
-        val link = values.verzoek.zaakTypeLink
+    /** The zaak type link [link] in the dev stack, built from the dev app's Zaken and Catalogi API configurations. */
+    private fun desiredZaakTypeLink(link: ZaakTypeLinkValues): Map<String, Any> {
         val catalogiUrl = classic.existing("catalogiapi", "Catalogi API").path("properties").text("url")!!
         return mapOf(
             "zaakTypeUrl" to "${catalogiUrl.trimEnd('/')}/zaaktypen/${link.zaaktypeUuid}",
@@ -104,18 +116,23 @@ class CaseDefinitions(private val api: GzacApi, private val values: DevValues, p
     /**
      * The zips carry no zaak type link (it names environment values), and GZAC
      * only accepts one on a final version at import, so it is added to the
-     * instrument dossier's zip here.
+     * zip of a case definition with a zaak type link here.
      */
     private fun withZaakTypeLink(zip: CaseZip): CaseZip {
-        if (zip.key != values.verzoek.zaakTypeLink.caseDefinitionKey) return zip
-        return zip.withFile("zgw/zaak-type-link/${zip.key}.zaak-type-link.json", Json.mapper.writeValueAsBytes(desiredZaakTypeLink()))
+        val link = zaakTypeLinkOf(zip.key) ?: return zip
+        return zip.withFile("zgw/zaak-type-link/${zip.key}.zaak-type-link.json", Json.mapper.writeValueAsBytes(desiredZaakTypeLink(link)))
     }
 
-    private fun zaakTypeLink(zip: CaseZip) {
-        val path = "$CASE_DEFINITION/${zip.key}/version/${zip.versionTag}/zaak-type-link"
-        val desired = desiredZaakTypeLink()
-        val current = api.get(path).let { if (it.status == 204) null else it.orThrow("Reading the zaak type link of ${zip.key}").json() }
-        if (current != null && desired.all { (key, value) -> current.get(key)?.asText() == value.toString() }) {
+    private fun zaakTypeLinkPath(zip: CaseZip) = "$CASE_DEFINITION/${zip.key}/version/${zip.versionTag}/zaak-type-link"
+
+    private fun currentZaakTypeLink(zip: CaseZip): JsonNode? =
+        api.get(zaakTypeLinkPath(zip)).let { if (it.status == 204) null else it.orThrow("Reading the zaak type link of ${zip.key}").json() }
+
+    private fun zaakTypeLink(zip: CaseZip, link: ZaakTypeLinkValues) {
+        val path = zaakTypeLinkPath(zip)
+        val desired = desiredZaakTypeLink(link)
+        val current = currentZaakTypeLink(zip)
+        if (current != null && sameZaakTypeLink(current, desired)) {
             Console.info("${zip.key} ${zip.versionTag}: zaak type link up to date (${desired["zaakTypeUrl"]})")
             return
         }
@@ -125,7 +142,7 @@ class CaseDefinitions(private val api: GzacApi, private val values: DevValues, p
                 "${zip.key} ${zip.versionTag} has ${if (current == null) "no" else "another"} zaak type link than the dev stack's " +
                     "(${desired["zaakTypeUrl"]}, Zaken API configuration ${desired["zakenApiPluginConfigurationId"]}) and GZAC refuses " +
                     "to change it on a final version (HTTP ${response.status}): it only takes one with the import. " +
-                    "Verzoeken for ${zip.key} fail until this version is imported into a GZAC database that does not hold it yet"
+                    "It keeps that link until this version is imported into a GZAC database that does not hold it yet"
             )
         }
         Console.info("${zip.key} ${zip.versionTag}: zaak type link set (${desired["zaakTypeUrl"]})")
@@ -134,6 +151,10 @@ class CaseDefinitions(private val api: GzacApi, private val values: DevValues, p
     companion object {
         private const val CASE_DEFINITION = "/api/management/v1/case-definition"
         private const val IMPORT = "/api/management/v1/case/import"
+
+        /** Whether GZAC's zaak type link [current] holds every value of [desired]. */
+        fun sameZaakTypeLink(current: JsonNode, desired: Map<String, Any>): Boolean =
+            desired.all { (key, value) -> current.get(key)?.asText() == value.toString() }
 
         /** What is wrong with [versionTag] among GZAC's [versions] of a case definition; null when it is there and active. */
         fun versionState(versions: List<JsonNode>, versionTag: String): String? {

@@ -27,11 +27,22 @@
       document-gereed (GEREED); anything else is reported as MISLUKT with
       Epistola's error message.
 
+      When the app answers pdcaInformatieobjecttype (its configuration
+      property documentInformatieobjecttype is set), the reported document is
+      then filed: downloaded once more, into temporary resource storage,
+      stored in the Documenten API under that informatieobjecttype with title
+      pdcaDocumentTitel, and linked to the plan (object pdcaPlanUrn, type
+      plan), where GZAC's Documenten tab of the plan dossier shows it. Filing
+      comes after reporting, so the user has the document whatever happens to
+      it.
+
       The PDCA service tasks run asynchronously and are retried every
       minute, five times, before they become an incident; both actions are
-      safe to repeat. The Epistola tasks run in the transaction of the step
-      before them (the Epistola plugin needs the generate task without
-      asyncAfter and the message catch event without asyncBefore). When the
+      safe to repeat. The filing tasks run in jobs of their own with the same
+      retries, so a stored document is linked without being stored twice.
+      The other Epistola tasks run in the transaction of the step before them
+      (the Epistola plugin needs the generate task without asyncAfter and the
+      message catch event without asyncBefore). When the
       process ends, the PDF and the data snapshot are removed from its
       variables: the app holds the document, the process does not.
     -->
@@ -94,7 +105,46 @@
                 <camunda:failedJobRetryTimeCycle>R5/PT1M</camunda:failedJobRetryTimeCycle>
             </bpmn:extensionElements>
             <bpmn:incoming>flow-downloaden-gereed</bpmn:incoming>
-            <bpmn:outgoing>flow-gereed-einde</bpmn:outgoing>
+            <bpmn:outgoing>flow-gereed-opslaan</bpmn:outgoing>
+        </bpmn:serviceTask>
+        <bpmn:exclusiveGateway default="flow-opslaan-einde" id="document-opslaan-gewenst" name="Document opslaan?">
+            <bpmn:incoming>flow-gereed-opslaan</bpmn:incoming>
+            <bpmn:outgoing>flow-opslaan-ophalen</bpmn:outgoing>
+            <bpmn:outgoing>flow-opslaan-einde</bpmn:outgoing>
+        </bpmn:exclusiveGateway>
+        <bpmn:serviceTask camunda:asyncBefore="true" camunda:expression="${null}" id="document-ophalen-voor-opslag"
+                          name="Document ophalen voor opslag">
+            <bpmn:documentation>Epistola action epistola-download-document: the PDF of epistolaResult
+                into temporary resource storage, its id in pdcaDocumentResource.
+            </bpmn:documentation>
+            <bpmn:extensionElements>
+                <camunda:failedJobRetryTimeCycle>R5/PT1M</camunda:failedJobRetryTimeCycle>
+            </bpmn:extensionElements>
+            <bpmn:incoming>flow-opslaan-ophalen</bpmn:incoming>
+            <bpmn:outgoing>flow-ophalen-opslaan</bpmn:outgoing>
+        </bpmn:serviceTask>
+        <bpmn:serviceTask camunda:asyncBefore="true" camunda:expression="${true}" id="document-opslaan"
+                          name="Document opslaan">
+            <bpmn:documentation>Documenten API action store-temp-document: pdcaDocumentResource as an
+                informatieobject of type pdcaInformatieobjecttype, titled pdcaDocumentTitel and named
+                pdcaBestandsnaam; its URL in documentUrl. A retry finds the stored one.
+            </bpmn:documentation>
+            <bpmn:extensionElements>
+                <camunda:failedJobRetryTimeCycle>R5/PT1M</camunda:failedJobRetryTimeCycle>
+            </bpmn:extensionElements>
+            <bpmn:incoming>flow-ophalen-opslaan</bpmn:incoming>
+            <bpmn:outgoing>flow-opslaan-koppelen</bpmn:outgoing>
+        </bpmn:serviceTask>
+        <bpmn:serviceTask camunda:asyncBefore="true" camunda:expression="${true}" id="document-koppelen"
+                          name="Document aan plan koppelen">
+            <bpmn:documentation>Documenten API action link-document-to-object: documentUrl linked to
+                the plan, object pdcaPlanUrn of type plan.
+            </bpmn:documentation>
+            <bpmn:extensionElements>
+                <camunda:failedJobRetryTimeCycle>R5/PT1M</camunda:failedJobRetryTimeCycle>
+            </bpmn:extensionElements>
+            <bpmn:incoming>flow-opslaan-koppelen</bpmn:incoming>
+            <bpmn:outgoing>flow-koppelen-einde</bpmn:outgoing>
         </bpmn:serviceTask>
         <bpmn:serviceTask camunda:asyncBefore="true" camunda:expression="${true}" id="document-mislukt"
                           name="Mislukt document melden">
@@ -108,7 +158,10 @@
             <bpmn:outgoing>flow-mislukt-einde</bpmn:outgoing>
         </bpmn:serviceTask>
         <bpmn:endEvent id="einde-gereed" name="Document gereed">
-            <bpmn:incoming>flow-gereed-einde</bpmn:incoming>
+            <bpmn:incoming>flow-opslaan-einde</bpmn:incoming>
+        </bpmn:endEvent>
+        <bpmn:endEvent id="einde-opgeslagen" name="Document opgeslagen">
+            <bpmn:incoming>flow-koppelen-einde</bpmn:incoming>
         </bpmn:endEvent>
         <bpmn:endEvent id="einde-mislukt" name="Document mislukt">
             <bpmn:incoming>flow-mislukt-einde</bpmn:incoming>
@@ -122,7 +175,14 @@
         </bpmn:sequenceFlow>
         <bpmn:sequenceFlow id="flow-gemaakt-mislukt" name="Nee" sourceRef="document-gemaakt" targetRef="document-mislukt"/>
         <bpmn:sequenceFlow id="flow-downloaden-gereed" sourceRef="document-downloaden" targetRef="document-gereed"/>
-        <bpmn:sequenceFlow id="flow-gereed-einde" sourceRef="document-gereed" targetRef="einde-gereed"/>
+        <bpmn:sequenceFlow id="flow-gereed-opslaan" sourceRef="document-gereed" targetRef="document-opslaan-gewenst"/>
+        <bpmn:sequenceFlow id="flow-opslaan-ophalen" name="Ja" sourceRef="document-opslaan-gewenst" targetRef="document-ophalen-voor-opslag">
+            <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${execution.getVariable('pdcaInformatieobjecttype') != null}</bpmn:conditionExpression>
+        </bpmn:sequenceFlow>
+        <bpmn:sequenceFlow id="flow-opslaan-einde" name="Nee" sourceRef="document-opslaan-gewenst" targetRef="einde-gereed"/>
+        <bpmn:sequenceFlow id="flow-ophalen-opslaan" sourceRef="document-ophalen-voor-opslag" targetRef="document-opslaan"/>
+        <bpmn:sequenceFlow id="flow-opslaan-koppelen" sourceRef="document-opslaan" targetRef="document-koppelen"/>
+        <bpmn:sequenceFlow id="flow-koppelen-einde" sourceRef="document-koppelen" targetRef="einde-opgeslagen"/>
         <bpmn:sequenceFlow id="flow-mislukt-einde" sourceRef="document-mislukt" targetRef="einde-mislukt"/>
     </bpmn:process>
     <bpmndi:BPMNDiagram id="BPMNDiagram_pdca_document">
@@ -160,10 +220,31 @@
             <bpmndi:BPMNShape bpmnElement="document-mislukt" id="Shape_document-mislukt">
                 <dc:Bounds height="80" width="100" x="770" y="250"/>
             </bpmndi:BPMNShape>
-            <bpmndi:BPMNShape bpmnElement="einde-gereed" id="Shape_einde-gereed">
-                <dc:Bounds height="36" width="36" x="1092" y="152"/>
+            <bpmndi:BPMNShape bpmnElement="document-opslaan-gewenst" id="Shape_document-opslaan-gewenst" isMarkerVisible="true">
+                <dc:Bounds height="50" width="50" x="1085" y="145"/>
                 <bpmndi:BPMNLabel>
-                    <dc:Bounds height="14" width="88" x="1066" y="195"/>
+                    <dc:Bounds height="14" width="94" x="1063" y="121"/>
+                </bpmndi:BPMNLabel>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape bpmnElement="einde-gereed" id="Shape_einde-gereed">
+                <dc:Bounds height="36" width="36" x="1092" y="272"/>
+                <bpmndi:BPMNLabel>
+                    <dc:Bounds height="14" width="88" x="1066" y="315"/>
+                </bpmndi:BPMNLabel>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape bpmnElement="document-ophalen-voor-opslag" id="Shape_document-ophalen-voor-opslag">
+                <dc:Bounds height="80" width="100" x="1190" y="130"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape bpmnElement="document-opslaan" id="Shape_document-opslaan">
+                <dc:Bounds height="80" width="100" x="1350" y="130"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape bpmnElement="document-koppelen" id="Shape_document-koppelen">
+                <dc:Bounds height="80" width="100" x="1510" y="130"/>
+            </bpmndi:BPMNShape>
+            <bpmndi:BPMNShape bpmnElement="einde-opgeslagen" id="Shape_einde-opgeslagen">
+                <dc:Bounds height="36" width="36" x="1672" y="152"/>
+                <bpmndi:BPMNLabel>
+                    <dc:Bounds height="27" width="80" x="1650" y="195"/>
                 </bpmndi:BPMNLabel>
             </bpmndi:BPMNShape>
             <bpmndi:BPMNShape bpmnElement="einde-mislukt" id="Shape_einde-mislukt">
@@ -207,9 +288,35 @@
                 <di:waypoint x="870" y="170"/>
                 <di:waypoint x="930" y="170"/>
             </bpmndi:BPMNEdge>
-            <bpmndi:BPMNEdge bpmnElement="flow-gereed-einde" id="Edge_flow-gereed-einde">
+            <bpmndi:BPMNEdge bpmnElement="flow-gereed-opslaan" id="Edge_flow-gereed-opslaan">
                 <di:waypoint x="1030" y="170"/>
-                <di:waypoint x="1092" y="170"/>
+                <di:waypoint x="1085" y="170"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge bpmnElement="flow-opslaan-ophalen" id="Edge_flow-opslaan-ophalen">
+                <di:waypoint x="1135" y="170"/>
+                <di:waypoint x="1190" y="170"/>
+                <bpmndi:BPMNLabel>
+                    <dc:Bounds height="14" width="12" x="1156" y="152"/>
+                </bpmndi:BPMNLabel>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge bpmnElement="flow-opslaan-einde" id="Edge_flow-opslaan-einde">
+                <di:waypoint x="1110" y="195"/>
+                <di:waypoint x="1110" y="272"/>
+                <bpmndi:BPMNLabel>
+                    <dc:Bounds height="14" width="20" x="1116" y="225"/>
+                </bpmndi:BPMNLabel>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge bpmnElement="flow-ophalen-opslaan" id="Edge_flow-ophalen-opslaan">
+                <di:waypoint x="1290" y="170"/>
+                <di:waypoint x="1350" y="170"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge bpmnElement="flow-opslaan-koppelen" id="Edge_flow-opslaan-koppelen">
+                <di:waypoint x="1450" y="170"/>
+                <di:waypoint x="1510" y="170"/>
+            </bpmndi:BPMNEdge>
+            <bpmndi:BPMNEdge bpmnElement="flow-koppelen-einde" id="Edge_flow-koppelen-einde">
+                <di:waypoint x="1610" y="170"/>
+                <di:waypoint x="1672" y="170"/>
             </bpmndi:BPMNEdge>
             <bpmndi:BPMNEdge bpmnElement="flow-mislukt-einde" id="Edge_flow-mislukt-einde">
                 <di:waypoint x="870" y="290"/>

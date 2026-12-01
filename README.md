@@ -67,6 +67,7 @@ In two steps instead: `docker compose up -d`, then `./gradlew bootRun`.
 | Open Product | <http://localhost:7502> | `maykinmedia/open-product:1.8.0`; admin `admin`/`admin` |
 | pdca-database | localhost:7503 | PostgreSQL 17 for the overlay (db/user/password `pdca`) |
 | Open Klant | <http://localhost:7504> | `maykinmedia/open-klant:2.19.1` (linux/amd64, emulated on Apple silicon); admin `admin`/`admin` |
+| CG-DMF | <http://localhost:7505/documenten/api/v1/> | `baseflow/cg-dmf-poc:1.1.2`, the Documenten API the plan documents live in (linked to the plan); its own PostgreSQL and Azurite blob storage; GZAC calls it with ZGW client `pdca-gzac` |
 | pdca-app | <http://localhost:7500> | only with `--profile app` ([Docker](#docker)) |
 
 The `*-init` one-shot containers migrate, create the admin users, provision
@@ -78,7 +79,7 @@ Open Plan, and the producttypen with their themas and `StartInstrument`
 actie in Open Product. No plans are seeded: they are created through the
 intake case types.
 
-The 7500–7504 block avoids every port the Valtimo stack and its dependencies
+The 7500–7505 block avoids every port the Valtimo stack and its dependencies
 use (GZAC 8001–8012, 8080, 8081; plugin host 8090–8108; module databases
 33xx, 543xx; opensearch 3920x; rabbitmq 4567x, 5567x).
 
@@ -105,8 +106,10 @@ GZAC is the Valtimo monorepo's dev app with its `gzac-docker-compose` stack,
 run from a Valtimo checkout (`../valtimo`, or `-PvaltimoDir=<path>`) that is
 never changed. In any order:
 
-1. In the Valtimo checkout (on `feature/epistola-dev-app` for the
-   evaluatieverslag): `./gradlew :backend:apps:dev:bootRunWithDocker`
+1. In the Valtimo checkout (on
+   `feature/documenten-api-object-owned-case-documents`, which has the
+   Epistola dev app and the Documenten API object links):
+   `./gradlew :backend:apps:dev:bootRunWithDocker`
    (GZAC's backend and its docker stack, with the Epistola Suite).
 2. Here: `./gradlew bootRunWithDocker`, and answer its questions. It prints
    a checklist of the local GZAC and, when GZAC is not set up for PDCA yet,
@@ -146,6 +149,9 @@ A few steps in the GZAC admin; the PDCA side provisions itself.
    configuration in the import wizard, and activate the imported versions
    ([`gzac/case-definitions/README.md`](./gzac/case-definitions/README.md),
    "The task building block", "Importing" and "PDCA connected at import").
+   The plan case types link their documents to the plan: after importing
+   them, set the informatieobjecttypen of their object link
+   ("Plan dossiers").
 4. **Menu** — add the plugin page "PDCA Beheer" (`pdca-admin`).
 5. **Verzoek route** — once per GZAC stack: the `InstrumentVerzoek`
    objecttype (schema in [`gzac/objecttypen/`](./gzac/objecttypen/)),
@@ -159,11 +165,21 @@ A few steps in the GZAC admin; the PDCA side provisions itself.
    catalog `gzac/epistola/catalogs/pdca-documenten/` into the Suite tenant
    of GZAC's Epistola plugin configuration and release it, then import
    `gzac/system-processes/pdca-document.zip` in *Admin → Process
-   management*, mapping its two placeholders to the "PDCA Planbeheer" and
-   the Epistola configuration
+   management*, mapping its three placeholders to the "PDCA Planbeheer",
+   the Epistola and the Documenten API configuration
    ([`gzac/system-processes/README.md`](./gzac/system-processes/README.md)).
    The PDCA configuration's property *Documentproces* names the process
-   (`pdca-document`); leave it blank to make no documents.
+   (`pdca-document`); leave it blank to make no documents. Its property
+   *Informatieobjecttype documenten* is the Catalogi API URL of the
+   informatieobjecttype a verslag is filed under; with it, every verslag is
+   also stored in the Documenten API, linked to the plan, and shows on the
+   plan dossier's Documenten tab.
+7. **Documenten API** — for that filing and the Documenten tab: a
+   Documenten API that links documents to any object (CG-DMF), configured
+   in GZAC with API version `1.5.0-baseflow`, and GZAC's global process
+   `document-upload-object` linked to it (*Admin → Process management*:
+   `store-uploaded-document` and `link-document-to-case-object`). Both need
+   a Valtimo with the Documenten API object links (ARCHITECTURE §8).
 
 ### Using it
 
@@ -348,6 +364,16 @@ Rerunning the Open Product seed with the variable updates the existing
   (ARCHITECTURE §3.4). Until then adding an actie fails with the reason and
   adds nothing. Acties from before keep their status buttons on the plan
   page.
+- **Documents linked to the plan** — run the Valtimo branch with the
+  Documenten API object links and a CG-DMF Documenten API (locally: the
+  docker compose's `cg-dmf`, port 7505), then import `inwonerplan.zip` and
+  `binnenhof-renovatie.zip` 1.9.0 and `pdca-document.zip` again (its
+  Documenten API placeholder mapped to the CG-DMF configuration), accept
+  the changed footprint of the manifest (the configuration property
+  `documentInformatieobjecttype`) and set that property. New plan dossiers
+  carry their plan's URN and show the Documenten tab; their
+  evaluatieverslagen are stored in CG-DMF, linked to the plan. Locally
+  `./gradlew gzacDevSetup` does all of this.
 
 ## Development
 

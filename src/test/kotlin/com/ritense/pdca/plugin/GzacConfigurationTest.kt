@@ -148,7 +148,36 @@ class GzacConfigurationTest {
     fun `the dev setup imports every case definition zip`() {
         val zips = File(CASE_DEFINITIONS).listFiles { f -> f.name.endsWith(".zip") }!!.map { it.nameWithoutExtension }
         assertEquals(zips.toSet(), devValues.caseDefinitions.zips.toSet())
-        assertTrue(devValues.verzoek.zaakTypeLink.caseDefinitionKey in zips, "the zaak type link belongs to a case definition")
+        devValues.caseDefinitions.zaakTypeLinks.forEach { link ->
+            assertTrue(link.caseDefinitionKey in zips, "the zaak type link of ${link.caseDefinitionKey} belongs to a case definition")
+        }
+    }
+
+    @Test
+    fun `every plan case type links its documents to the plan, shows the Documenten tab with upload, and the tasks on every tab`() {
+        val planCaseTypes = planCaseTypes()
+        assertTrue(planCaseTypes.isNotEmpty(), "plan case types found")
+        planCaseTypes.forEach { version ->
+            val key = version.parentFile.name
+            val tabs = objectMapper.readTree(version.resolve("case/tab/$key.case-tab.json")).toList()
+            assertTrue(
+                tabs.any { it.path("type").asText() == "standard" && it.path("contentKey").asText() == "documents" },
+                "$key: GZAC's Documenten tab",
+            )
+            tabs.forEach { tab -> assertTrue(tab.path("showTasks").asBoolean(), "$key ${tab.path("key").asText()}: shows the tasks") }
+            val upload = objectMapper.readTree(version.resolve("case-definition-process-link/$key.case-definition-process-link.json")).toList()
+                .singleOrNull { it.path("linkType").asText() == "DOCUMENT_UPLOAD" } ?: fail("$key: no DOCUMENT_UPLOAD link")
+            assertEquals("document-upload-object", upload.path("processDefinitionKey").asText(), "$key: GZAC's upload process to the case's object")
+            // The dossier's documents are those linked to its plan (the URN the app writes into the dossier).
+            val schema = objectMapper.readTree(version.resolve("document/definition/$key.schema.document-definition.json"))
+            assertTrue(schema.path("properties").has("planUrn"), "$key: /planUrn")
+            val objectLink = objectMapper.readTree(version.resolve("zgw/document-object-link/$key.zgw-document-object-link.json"))
+            assertEquals("doc:/planUrn", objectLink.path("objectUrl").asText(), "$key: object link to the plan")
+            assertEquals("plan", objectLink.path("objectType").asText(), "$key: object type")
+            assertEquals(0, objectLink.path("informatieobjecttypen").size(), "$key: no informatieobjecttypen (environment values) in the zip")
+            assertTrue(devValues.caseDefinitions.zaakTypeLinks.none { it.caseDefinitionKey == key }, "$key: no zaak")
+            assertTrue(version.resolve("zgw/zaak-type-link").exists().not(), "$key: no zaak type link")
+        }
     }
 
     @Test
@@ -271,12 +300,7 @@ class GzacConfigurationTest {
         assertTrue(Regex("""name="[^"]*'/titel'""").containsMatchIn(userTask), "task name from /titel: $userTask")
         assertTrue(Regex("""camunda:dueDate="[^"]*'/deadline'""").containsMatchIn(userTask), "due date from /deadline: $userTask")
 
-        // A plan case type is one with the PDCA plan tabs.
-        val planCaseTypes = caseVersions.filter { version ->
-            val key = version.parentFile.name
-            version.resolve("case/tab/$key.case-tab.json").takeIf { it.isFile }
-                ?.let { objectMapper.readTree(it).toList().any { tab -> tab.path("type").asText() == "external_plugin" } } == true
-        }
+        val planCaseTypes = planCaseTypes()
         assertTrue(planCaseTypes.isNotEmpty(), "plan case types found")
         planCaseTypes.forEach { version ->
             val key = version.parentFile.name
@@ -351,15 +375,22 @@ class GzacConfigurationTest {
                         assertEquals("\${true}", activity.getAttributeNS(CAMUNDA, "expression"), "$key $activityId: expression")
                     }
                     "plugin" -> {
-                        assertEquals(EPISTOLA, link.path("pluginDefinitionKey").asText(), "$key $activityId: plugin")
-                        assertEquals(
-                            devValues.systemProcesses.epistolaPlaceholderConfigurationId,
-                            link.path("pluginConfigurationId").asText(),
-                            "$key $activityId: Epistola placeholder configuration",
+                        val plugin = link.path("pluginDefinitionKey").asText()
+                        val placeholders = mapOf(
+                            EPISTOLA to devValues.systemProcesses.epistolaPlaceholderConfigurationId,
+                            DOCUMENTEN_API to devValues.systemProcesses.documentenApiPlaceholderConfigurationId,
                         )
-                        // The Epistola plugin needs these without the asyncAfter GZAC adds to a service task without expression.
-                        assertEquals("\${null}", activity.getAttributeNS(CAMUNDA, "expression"), "$key $activityId: expression")
-                        assertEquals("", activity.getAttributeNS(CAMUNDA, "asyncAfter"), "$key $activityId: no asyncAfter")
+                        assertTrue(plugin in placeholders, "$key $activityId: plugin $plugin")
+                        assertEquals(placeholders[plugin], link.path("pluginConfigurationId").asText(), "$key $activityId: $plugin placeholder configuration")
+                        if (plugin == EPISTOLA) {
+                            // The Epistola plugin needs these without the asyncAfter GZAC adds to a service task without expression.
+                            assertEquals("\${null}", activity.getAttributeNS(CAMUNDA, "expression"), "$key $activityId: expression")
+                            assertEquals("", activity.getAttributeNS(CAMUNDA, "asyncAfter"), "$key $activityId: no asyncAfter")
+                        } else {
+                            // Filing runs in jobs of its own, retried before it becomes an incident.
+                            assertEquals("true", activity.getAttributeNS(CAMUNDA, "asyncBefore"), "$key $activityId: asyncBefore")
+                            assertEquals("\${true}", activity.getAttributeNS(CAMUNDA, "expression"), "$key $activityId: expression")
+                        }
                     }
                     else -> fail("$key $activityId: unexpected process link type ${link.path("processLinkType").asText()}")
                 }
@@ -368,6 +399,13 @@ class GzacConfigurationTest {
                 assertEquals("", event.getAttributeNS(CAMUNDA, "asyncBefore"), "$key ${event.getAttribute("id")}: no asyncBefore")
             }
         }
+    }
+
+    /** The version directories of the plan case types: those with the PDCA plan tabs. */
+    private fun planCaseTypes(): List<File> = caseVersions.filter { version ->
+        val key = version.parentFile.name
+        version.resolve("case/tab/$key.case-tab.json").takeIf { it.isFile }
+            ?.let { objectMapper.readTree(it).toList().any { tab -> tab.path("type").asText() == "external_plugin" } } == true
     }
 
     private fun assertPlugin(where: String, reference: JsonNode) {
@@ -383,6 +421,7 @@ class GzacConfigurationTest {
         const val BUILDING_BLOCKS = "gzac/bouwblokken"
         const val SYSTEM_PROCESS_KEY = "pdca-document"
         const val EPISTOLA = "epistola"
+        const val DOCUMENTEN_API = "documentenapi"
         const val BPMN_MODEL = "http://www.omg.org/spec/BPMN/20100524/MODEL"
         const val CAMUNDA = "http://camunda.org/schema/1.0/bpmn"
     }

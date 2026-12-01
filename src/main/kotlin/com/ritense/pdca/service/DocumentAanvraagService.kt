@@ -24,6 +24,7 @@ import com.ritense.pdca.domain.DocumentSoort
 import com.ritense.pdca.domain.EvaluationSession
 import com.ritense.pdca.domain.EvaluationSessionStatus
 import com.ritense.pdca.plugin.GzacAccess
+import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.repository.DocumentAanvraagRepository
 import com.ritense.pdca.repository.DocumentAanvraagSummary
 import com.ritense.pdca.repository.EvaluationChangeRepository
@@ -48,7 +49,9 @@ import java.util.UUID
  * the data with plugin action `document-aanvraag-ophalen` ([claim]),
  * generates the document and hands it back with `document-gereed`
  * ([recordOutcome]); the bundles list the requests and show a finished
- * document.
+ * document. With `documentInformatieobjecttype` set, the process then also
+ * files the document in the Documenten API, linked to the plan ([filing]),
+ * where GZAC's Documenten tab of the plan dossier shows it.
  *
  * A request belongs to one process: the one whose id the start answered
  * with, or, while that answer is not recorded yet, the one that claims it
@@ -69,6 +72,7 @@ class DocumentAanvraagService(
     private val documentGegevensService: DocumentGegevensService,
     private val gzacClient: GzacClient,
     private val gzacAccess: GzacAccess,
+    private val openPlanGateway: OpenPlanGateway,
     private val objectMapper: ObjectMapper,
     private val transactionTemplate: TransactionTemplate
 ) {
@@ -160,9 +164,57 @@ class DocumentAanvraagService(
      * with this process id, or else the oldest request of the dossier that
      * no process has (younger than [OPEN_TIMEOUT]). A retry gets the same
      * request. 422 GEEN_AANVRAAG when there is none.
+     *
+     * When the document is to be filed ([filing]) the variables also carry
+     * `pdcaInformatieobjecttype`, `pdcaPlanUrn` and `pdcaDocumentTitel`; the
+     * claim is committed before the plan is read from Open Plan.
      */
-    @Transactional
     fun claim(documentId: String?, processInstanceId: String?): Map<String, Any?> {
+        val claimed = transactionTemplate.execute { claimRequest(documentId, processInstanceId) }!!
+        val filing = filing(claimed.planUuid)?.let { (informatieobjecttype, planUrn) ->
+            mapOf(
+                "pdcaInformatieobjecttype" to informatieobjecttype,
+                "pdcaPlanUrn" to planUrn,
+                "pdcaDocumentTitel" to documentTitel(claimed.gegevens)
+            )
+        }.orEmpty()
+        return mapOf(
+            "variables" to mapOf(
+                "pdcaAanvraagId" to claimed.aanvraagId.toString(),
+                "pdcaBestandsnaam" to claimed.bestandsnaam,
+                "pdcaGegevens" to claimed.gegevens
+            ) + filing
+        )
+    }
+
+    /**
+     * How a document of plan [planUuid] is filed in the Documenten API: the
+     * configuration's [INFORMATIEOBJECTTYPE_PROPERTY] and the plan's URN in
+     * Open Plan, the object the document is linked to. Null when the property
+     * is blank or the plan cannot be read: the document is then made without
+     * being filed.
+     */
+    fun filing(planUuid: UUID): Pair<String, String>? {
+        val informatieobjecttype = runCatching {
+            gzacAccess.active().configuration.properties[INFORMATIEOBJECTTYPE_PROPERTY]?.toString()?.trim()
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        val planUrn = try {
+            openPlanGateway.getPlan(planUuid).urn?.takeIf { it.isNotBlank() }
+        } catch (e: Exception) {
+            log.warn("Could not read plan {} from Open Plan; its document is not filed", planUuid, e)
+            return null
+        }
+        if (planUrn == null) {
+            log.warn("Plan {} has no URN in Open Plan; its document is not filed", planUuid)
+            return null
+        }
+        return informatieobjecttype to planUrn
+    }
+
+    /** What [claimRequest] hands out: the claimed request's data. */
+    private data class Claimed(val aanvraagId: UUID, val planUuid: UUID, val bestandsnaam: String?, val gegevens: Map<String, Any?>)
+
+    private fun claimRequest(documentId: String?, processInstanceId: String?): Claimed {
         if (documentId.isNullOrBlank() || processInstanceId.isNullOrBlank()) {
             throw PluginActionException("GEEN_AANVRAAG", "De aanroep noemt geen dossier of proces")
         }
@@ -180,13 +232,7 @@ class DocumentAanvraagService(
 
         val gegevens = aanvraag.gegevens?.let { objectMapper.readValue(it, object : TypeReference<Map<String, Any?>>() {}) }
             ?: emptyMap()
-        return mapOf(
-            "variables" to mapOf(
-                "pdcaAanvraagId" to aanvraag.id.toString(),
-                "pdcaBestandsnaam" to aanvraag.bestandsnaam,
-                "pdcaGegevens" to gegevens
-            )
-        )
+        return Claimed(aanvraag.id, aanvraag.planUuid, aanvraag.bestandsnaam, gegevens)
     }
 
     /**
@@ -310,12 +356,20 @@ class DocumentAanvraagService(
         return bytes
     }
 
+    /** Title of the filed document: the snapshot's `titel` and the evaluation's date, e.g. "Evaluatieverslag 11 november 2026". */
+    private fun documentTitel(gegevens: Map<String, Any?>): String {
+        val titel = (gegevens["titel"] as? String)?.takeIf { it.isNotBlank() } ?: "Document"
+        val datum = ((gegevens["evaluatie"] as? Map<*, *>)?.get("datum") as? String)?.takeIf { it.isNotBlank() }
+        return listOfNotNull(titel, datum).joinToString(" ")
+    }
+
     /** The `uitkomst` of `document-gereed`. */
     private enum class Outcome { GEREED, MISLUKT }
 
     companion object {
         const val DOCUMENT_PROCESS_PROPERTY = "documentProces"
         const val DEFAULT_DOCUMENT_PROCESS = "pdca-document"
+        const val INFORMATIEOBJECTTYPE_PROPERTY = "documentInformatieobjecttype"
         const val MEDIATYPE_PDF = "application/pdf"
         const val NOT_MADE = "Het document kon niet worden gemaakt"
         const val NOT_STARTED = "Het documentproces kon niet worden gestart"

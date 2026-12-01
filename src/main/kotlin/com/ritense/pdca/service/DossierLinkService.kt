@@ -93,6 +93,7 @@ class DossierLinkService(
     private fun dossierContent(plan: Plan, onderwerp: String?): Map<String, Any?> {
         val content = mutableMapOf<String, Any?>(
             PLAN_ID_FIELD to plan.uuid.toString(),
+            "planUrn" to plan.urn,
             "planTitel" to plan.titel
         )
         val subject = PdcaUrn.parse(plan.domeinregister)
