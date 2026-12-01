@@ -44,9 +44,12 @@ Configure GZAC for PDCA? [y/n]
   Epistola catalog `pdca-documenten` with the release of its `catalog.json`
   in the Epistola Suite (or that the Suite does not answer), the PDCA app's
   registration and configuration with its four contract bindings and its
-  properties (`documentProces`), the case definitions, imported and active,
-  and the system process `pdca-document`, imported with its process links
-  on the PDCA configuration and an existing Epistola configuration.
+  properties (`documentProces`, `documentInformatieobjecttype`), the case
+  definitions, imported, active and with their zaak type link, the
+  CG-DMF Documenten API configuration with the links of
+  `document-upload-object` and the plan case types' object links, and the
+  system process `pdca-document`, imported with its process links on the
+  PDCA, an existing Epistola and the CG-DMF configuration.
 
 The question comes only when something is left to set up: when the check
 finds a gap, cannot tell, or GZAC is not running yet; otherwise the
@@ -84,9 +87,11 @@ step.
 | Epistola templates | imports each catalog of `../epistola/catalogs/` (`pdca-documenten`, zipped from its `catalog.json` and `resources/`) into the Epistola Suite tenant as `local/<namespace>/<slug>`, the namespace being the tenant key padded with `0` to 3 characters; the import installs the release of its `catalog.json`; a catalog whose release the Suite has is left alone | Epistola Suite (API v2, `application/vnd.epistola.v2+json`): `GET /tenants/{tenant}/catalogs`, `POST …/catalogs/import` |
 | PDCA app | registers the app as external app (URL app) with its secret, callback URL and frontend origin, or re-applies them | `POST …/host`, `PATCH …/host/{id}/connection` |
 | Building blocks | imports the task building block `../bouwblokken/pdca-taak.zip` when GZAC does not hold its version yet, before the case definitions that link it; its PDCA links name no configuration (the app maps the plan case types' links itself) | `POST …/building-block/import`, `GET …/building-block/{key}/version/{tag}` |
+| Documenten API (CG-DMF) | a ZGW authentication configuration (plugin `openzaak`, client `pdca-gzac`) and a Documenten API configuration for the docker compose's CG-DMF (`http://localhost:7505/documenten/api/v1/`, API version `1.5.0-baseflow`), both with fixed ids, and the process links of GZAC's `document-upload-object` (`store-uploaded-document`, `link-document-to-case-object`) on that configuration | `/api/v1/plugin/configuration`, `…/process-definition/key/{key}`, `/api/v1/process-link` |
 | PDCA configuration *(needs the app)* | waits until GZAC has discovered the app's manifest (accepting a changed manifest of the same version), then creates or updates the configuration with exactly the manifest's grants and the four contract bindings | `GET …/definition`, `POST`/`PUT …/configuration` |
-| Case definitions *(needs the app)* | imports the five zips of `../case-definitions/` that GZAC does not hold yet, mapping their placeholder configuration id to the PDCA configuration, activates them, and gives `instrument-verzoek` its zaak type link | `POST /api/management/v1/case/import`, `POST …/case-definition/{key}/version/{tag}/active` |
-| Document process *(needs the app)* | imports `../system-processes/pdca-document.zip`, mapping its PDCA placeholder to the PDCA configuration and its Epistola placeholder to the dev app's Epistola plugin configuration (looked up, not assumed by id; without one the step fails: the Valtimo dev app only has it on the Epistola branch) | `POST …/process-definition/import`, `GET …/process-definition/key/{key}` |
+| Case definitions *(needs the app)* | imports the five zips of `../case-definitions/` that GZAC does not hold yet, mapping their placeholder configuration id to the PDCA configuration, activates them, and gives `instrument-verzoek` its zaak type link (below) |
+| Documenten API object links *(needs the app)* | sets the plan case types' object links: the zip's own, with the stack's informatieobjecttype (`efc332f2-…` of the dev app's Catalogi API) as choice | `GET`/`PUT …/case-definition/{key}/zgw-document/object-link` | `POST /api/management/v1/case/import`, `POST …/case-definition/{key}/version/{tag}/active` |
+| Document process *(needs the app)* | imports `../system-processes/pdca-document.zip`, mapping its PDCA placeholder to the PDCA configuration, its Epistola placeholder to the dev app's Epistola plugin configuration (looked up, not assumed by id; without one the step fails: the Valtimo dev app only has it on the Epistola branch) and its Documenten API placeholder to the CG-DMF configuration | `POST …/process-definition/import`, `GET …/process-definition/key/{key}` |
 
 `…` is `/api/management/v1` (in the Epistola row: `/tenants/{tenant}`).
 The dev app's own ZGW plugin configurations (Notificaties, Objecten,
@@ -120,6 +125,9 @@ GZAC. Values written as `${NAME:default}` take the environment variable
 | `PDCA_VERZOEK_RSIN`, `PDCA_VERZOEK_INITIATOR_ROLTYPE_UUID`, `PDCA_VERZOEK_ZAAKTYPE_UUID` | `051845623`, `1c359a1b-…`, `744ca059-…` | the dev organisation's RSIN and the initiator roltype and zaaktype of the stack's catalogue |
 | `PDCA_EPISTOLA_URL` | `http://localhost:4000/api` | the Epistola Suite's API, for the catalog import |
 | `PDCA_EPISTOLA_TENANT`, `PDCA_EPISTOLA_API_KEY` | `demo`, the demo tenant's API key | the Suite tenant the catalogs go into: the tenant of the dev app's Epistola configuration |
+| `PDCA_DMF_URL`, `PDCA_DMF_BRONORGANISATIE` | `http://localhost:7505/documenten/api/v1/`, `051845623` | the CG-DMF Documenten API configuration |
+| `PDCA_DMF_CLIENT_ID`, `PDCA_DMF_CLIENT_SECRET` | `pdca-gzac`, its dev secret | GZAC's ZGW client for CG-DMF; `docker-compose.yml` gives CG-DMF the same values |
+| `PDCA_DOCUMENT_INFORMATIEOBJECTTYPE_URL`, `PDCA_DOCUMENT_INFORMATIEOBJECTTYPE_UUID` | the stack's informatieobjecttype `efc332f2-…` | `documentInformatieobjecttype`, and the choice in the plan case types' object links |
 
 GZAC itself and the login come from these variables:
 
@@ -212,9 +220,32 @@ case definition's zaak type link. A zaak type link names environment values
 and GZAC only accepts a zaak type link on a final version as part of its
 import. The setup therefore adds
 `zgw/zaak-type-link/instrument-verzoek.zaak-type-link.json` with the dev
-stack's values to the `instrument-verzoek` zip it imports (without a zaak
-per dossier: `createWithDossier` false). A version that GZAC already holds
-without that link cannot get it afterwards; the setup reports it.
+stack's values (`caseDefinitions.zaakTypeLinks` in `dev-values.json`, zaaktype
+`744ca059-…`, without a zaak per dossier: `createWithDossier` false) to the
+`instrument-verzoek` zip it imports. A version that GZAC already holds
+without that link cannot get it afterwards; the setup and its check report
+it. The plan case types have no zaak: their documents are linked to the
+plan in CG-DMF.
+
+## The Documenten API (CG-DMF)
+
+The docker compose runs CG-DMF (`cg-dmf`, port 7505, with its own
+PostgreSQL and Azurite blob storage); it accepts GZAC's ZGW client
+`pdca-gzac` (`PDCA_DMF_CLIENT_ID`/`PDCA_DMF_CLIENT_SECRET`, the same values
+in `docker-compose.yml` and `dev-values.json`). CG-DMF does not validate
+informatieobjecttypen against a catalogus here.
+
+The PDCA configuration property `documentInformatieobjecttype` names Open
+Zaak's informatieobjecttype as `host.docker.internal`, not `localhost`: the
+Valtimo dev app rewrites `http://localhost:<port>` of its docker ports
+(8001 among them) in the JSON bodies it sends, also in the configuration
+push after GZAC signed it, so a `localhost` URL in a PDCA configuration
+property makes the app refuse every push (*signature mismatch*) and the app
+never gets its configuration. The dev app rewrites it back to `localhost`
+in the action answer, so the document is filed with the URL its Catalogi
+API configuration knows. The informatieobjecttype can be overridden with
+`PDCA_DOCUMENT_INFORMATIEOBJECTTYPE_URL` and
+`PDCA_DOCUMENT_INFORMATIEOBJECTTYPE_UUID`.
 
 ## Importing elsewhere
 

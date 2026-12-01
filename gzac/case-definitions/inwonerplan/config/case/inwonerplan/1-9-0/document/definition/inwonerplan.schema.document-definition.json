@@ -24,6 +24,10 @@
             "type": "string",
             "description": "UUID van het plan in Open Plan (gevuld door de PDCA-app bij het aanmaken van het plandossier)"
         },
+        "planUrn": {
+            "type": "string",
+            "description": "URN van het plan in Open Plan (gevuld door de PDCA-app bij het aanmaken van het plandossier); de documenten van het dossier zijn in de Documenten API aan dit plan gekoppeld"
+        },
         "planTitel": {
             "type": "string",
             "description": "Titel van het plan in Open Plan"

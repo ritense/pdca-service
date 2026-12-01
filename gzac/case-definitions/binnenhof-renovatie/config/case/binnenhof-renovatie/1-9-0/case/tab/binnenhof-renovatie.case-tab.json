@@ -12,7 +12,8 @@
         "type": "external_plugin",
         "contentKey": "00000000-0000-4000-8000-00000000dca0:plan-overview",
         "pluginDefinitionKey": "pdca",
-        "pluginVersion": "0.2.0"
+        "pluginVersion": "0.2.0",
+        "showTasks": true
     },
     {
         "name": "Doelen",
@@ -20,7 +21,8 @@
         "type": "external_plugin",
         "contentKey": "00000000-0000-4000-8000-00000000dca0:plan-goals",
         "pluginDefinitionKey": "pdca",
-        "pluginVersion": "0.2.0"
+        "pluginVersion": "0.2.0",
+        "showTasks": true
     },
     {
         "name": "Evaluaties",
@@ -28,18 +30,28 @@
         "type": "external_plugin",
         "contentKey": "00000000-0000-4000-8000-00000000dca0:plan-evaluations",
         "pluginDefinitionKey": "pdca",
-        "pluginVersion": "0.2.0"
+        "pluginVersion": "0.2.0",
+        "showTasks": true
+    },
+    {
+        "name": "Documenten",
+        "key": "documents",
+        "type": "standard",
+        "contentKey": "documents",
+        "showTasks": true
     },
     {
         "name": "Voortgang",
         "key": "progress",
         "type": "standard",
-        "contentKey": "progress"
+        "contentKey": "progress",
+        "showTasks": true
     },
     {
         "name": "Audit",
         "key": "audit",
         "type": "standard",
-        "contentKey": "audit"
+        "contentKey": "audit",
+        "showTasks": true
     }
 ]

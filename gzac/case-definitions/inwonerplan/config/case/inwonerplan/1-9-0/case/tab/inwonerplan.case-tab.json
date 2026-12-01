@@ -25,5 +25,12 @@
         "pluginDefinitionKey": "pdca",
         "pluginVersion": "0.2.0",
         "showTasks": true
+    },
+    {
+        "name": "Documenten",
+        "key": "documents",
+        "type": "standard",
+        "contentKey": "documents",
+        "showTasks": true
     }
 ]

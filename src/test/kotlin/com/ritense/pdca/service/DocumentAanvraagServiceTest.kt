@@ -25,6 +25,8 @@ import com.ritense.pdca.domain.EvaluationSession
 import com.ritense.pdca.domain.EvaluationSessionStatus
 import com.ritense.pdca.plugin.GzacAccess
 import com.ritense.pdca.plugin.PluginConfiguration
+import com.ritense.pdca.registers.openplan.OpenPlanGateway
+import com.ritense.pdca.registers.openplan.Plan
 import com.ritense.pdca.repository.DocumentAanvraagRepository
 import com.ritense.pdca.repository.DocumentAanvraagSummary
 import com.ritense.pdca.repository.EvaluationChangeRepository
@@ -54,6 +56,7 @@ class DocumentAanvraagServiceTest {
     private val gegevensService = mock(DocumentGegevensService::class.java)
     private val gzacClient = mock(GzacClient::class.java)
     private val gzacAccess = mock(GzacAccess::class.java)
+    private val openPlanGateway = mock(OpenPlanGateway::class.java)
 
     private val open = setOf(DocumentAanvraagStatus.AANGEVRAAGD, DocumentAanvraagStatus.BEZIG)
     private fun rows() = aanvragen.rows.values
@@ -115,6 +118,7 @@ class DocumentAanvraagServiceTest {
         documentGegevensService = gegevensService,
         gzacClient = gzacClient,
         gzacAccess = gzacAccess,
+        openPlanGateway = openPlanGateway,
         objectMapper = objectMapper,
         transactionTemplate = noOpTransactions()
     )
@@ -240,6 +244,37 @@ class DocumentAanvraagServiceTest {
         assertEquals("evaluatieverslag.pdf", variables["pdcaBestandsnaam"])
         assertEquals(mapOf("titel" to "Evaluatieverslag"), variables["pdcaGegevens"])
         assertEquals(DocumentAanvraagStatus.BEZIG, eigen.status)
+    }
+
+    @Test
+    fun `a document is filed under the configured informatieobjecttype, linked to the plan`() {
+        val informatieobjecttype = "http://catalogi/informatieobjecttypen/1"
+        val planUrn = "urn:maykin:plannen:plan:$planUuid"
+        val gegevens = """{"titel":"Evaluatieverslag","evaluatie":{"datum":"11 november 2026"}}"""
+
+        // Not configured: no filing, and the plan is not read.
+        configuratie(emptyMap())
+        aanvraag(DocumentAanvraagStatus.AANGEVRAAGD, processInstanceId = "proces-1").gegevens = gegevens
+        val zonder = variables(service.claim(dossier, "proces-1"))
+        assertTrue("pdcaInformatieobjecttype" !in zonder && "pdcaPlanUrn" !in zonder && "pdcaDocumentTitel" !in zonder)
+        verify(openPlanGateway, never()).getPlan(planUuid)
+
+        configuratie(mapOf("documentInformatieobjecttype" to " $informatieobjecttype "))
+        `when`(openPlanGateway.getPlan(planUuid)).thenReturn(Plan(urn = planUrn, uuid = planUuid))
+        aanvraag(DocumentAanvraagStatus.AANGEVRAAGD, processInstanceId = "proces-2").gegevens = gegevens
+        val met = variables(service.claim(dossier, "proces-2"))
+        assertEquals(informatieobjecttype, met["pdcaInformatieobjecttype"])
+        assertEquals(planUrn, met["pdcaPlanUrn"])
+        assertEquals("Evaluatieverslag 11 november 2026", met["pdcaDocumentTitel"])
+
+        // A plan without URN, or one Open Plan cannot give: the document is made without being filed.
+        `when`(openPlanGateway.getPlan(planUuid)).thenReturn(Plan(uuid = planUuid))
+        val zonderUrn = aanvraag(DocumentAanvraagStatus.AANGEVRAAGD, processInstanceId = "proces-3")
+        assertTrue("pdcaInformatieobjecttype" !in variables(service.claim(dossier, "proces-3")))
+        assertEquals(DocumentAanvraagStatus.BEZIG, zonderUrn.status)
+        `when`(openPlanGateway.getPlan(planUuid)).thenThrow(IllegalStateException("Open Plan weigert"))
+        aanvraag(DocumentAanvraagStatus.AANGEVRAAGD, processInstanceId = "proces-4")
+        assertTrue("pdcaInformatieobjecttype" !in variables(service.claim(dossier, "proces-4")))
     }
 
     @Test

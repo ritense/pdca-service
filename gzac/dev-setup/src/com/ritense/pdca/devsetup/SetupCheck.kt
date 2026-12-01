@@ -7,9 +7,11 @@ import java.io.File
  * in: the register plugin configurations, the verzoek route's Verzoek plugin
  * configuration and Notificaties API callback URL, the Epistola catalogs,
  * released in the Suite, the PDCA app's registration and configuration with
- * its contract bindings and properties, the case definitions, imported and
- * active, and the system processes, imported and linked to the PDCA and
- * Epistola configurations. `bootRunWithDocker` runs it to decide whether to
+ * its contract bindings and properties, the case definitions, imported,
+ * active and with their zaak type links, the Documenten API (CG-DMF)
+ * configurations, upload process links and object links, and the system
+ * processes, imported and linked to the PDCA, Epistola and Documenten API
+ * configurations. `bootRunWithDocker` runs it to decide whether to
  * offer the setup.
  *
  * Output: one `missing: <what>` line per gap, or one `unknown: <why>` line
@@ -38,6 +40,7 @@ class SetupCheck(private val repoDir: File, private val settings: Settings) {
             PdcaApp(api, values).missing(registerConfigurations) +
             BuildingBlocks(api, values, repoDir).missing() +
             CaseDefinitions(api, values, repoDir).missing() +
+            DocumentenApi(api, values, repoDir).missing() +
             SystemProcesses(api, values, repoDir).missing()
     }
 

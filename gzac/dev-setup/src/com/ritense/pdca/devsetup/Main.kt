@@ -69,6 +69,7 @@ class DevSetup(private val repoDir: File, private val settings: Settings) {
         step("Epistola templates") { EpistolaCatalogs(values, repoDir).apply() }
         step("PDCA app as external app") { PdcaApp(api, values).registerHost() }
         step("Building blocks") { BuildingBlocks(api, values, repoDir).apply() }
+        step("Documenten API (CG-DMF)") { DocumentenApi(api, values, repoDir).apply() }
     }
 
     private fun appSteps(app: PdcaApp, values: DevValues) {
@@ -76,6 +77,7 @@ class DevSetup(private val repoDir: File, private val settings: Settings) {
             app.configure(RegisterPlugins(api, values, repoDir).existingConfigurations())
         } ?: return
         step("Case definitions") { CaseDefinitions(api, values, repoDir).apply(configurationId) }
+        step("Documenten API object links") { DocumentenApi(api, values, repoDir).applyObjectLinks() }
         step("Document process") { SystemProcesses(api, values, repoDir).apply(configurationId) }
     }
 

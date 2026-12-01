@@ -70,5 +70,48 @@
             "foutmelding": "pv:epistolaResult.errorMessage"
         },
         "actionResultMappings": []
+    },
+    {
+        "activityId": "document-ophalen-voor-opslag",
+        "activityType": "bpmn:ServiceTask:start",
+        "processLinkType": "plugin",
+        "pluginConfigurationId": "00000000-0000-4000-8000-0000dca00005",
+        "pluginActionDefinitionKey": "epistola-download-document",
+        "pluginDefinitionKey": "epistola",
+        "actionProperties": {
+            "documentVariable": "epistolaResult",
+            "storageTarget": "TEMPORARY_RESOURCE",
+            "resourceIdVariable": "pdcaDocumentResource"
+        }
+    },
+    {
+        "activityId": "document-opslaan",
+        "activityType": "bpmn:ServiceTask:start",
+        "processLinkType": "plugin",
+        "pluginConfigurationId": "00000000-0000-4000-8000-0000dca00007",
+        "pluginActionDefinitionKey": "store-temp-document",
+        "pluginDefinitionKey": "documentenapi",
+        "actionProperties": {
+            "localDocumentLocation": "pdcaDocumentResource",
+            "storedDocumentUrl": "documentUrl",
+            "informatieobjecttype": "pv:pdcaInformatieobjecttype",
+            "title": "pv:pdcaDocumentTitel",
+            "fileName": "pv:pdcaBestandsnaam",
+            "confidentialityLevel": "vertrouwelijk",
+            "taal": "nld",
+            "status": "definitief"
+        }
+    },
+    {
+        "activityId": "document-koppelen",
+        "activityType": "bpmn:ServiceTask:start",
+        "processLinkType": "plugin",
+        "pluginConfigurationId": "00000000-0000-4000-8000-0000dca00007",
+        "pluginActionDefinitionKey": "link-document-to-object",
+        "pluginDefinitionKey": "documentenapi",
+        "actionProperties": {
+            "objectUrl": "pv:pdcaPlanUrn",
+            "objectType": "plan"
+        }
     }
 ]

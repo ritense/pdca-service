@@ -28,8 +28,8 @@ class SystemProcessZip(val bytes: ByteArray) {
 /**
  * Imports the system processes of `gzac/system-processes` (Admin → Process
  * management → Import) with their process links, mapping the placeholder
- * configuration ids to the PDCA configuration and to GZAC's Epistola
- * configuration. GZAC deploys a BPMN equal to its latest version of the key
+ * configuration ids to the PDCA configuration, GZAC's Epistola configuration
+ * and the CG-DMF Documenten API configuration. GZAC deploys a BPMN equal to its latest version of the key
  * without a new version and replaces the links of that version with the
  * imported ones, so the import runs on every setup.
  */
@@ -37,10 +37,16 @@ class SystemProcesses(private val api: GzacApi, private val values: DevValues, p
     private val classic = ClassicPlugins(api)
     private val pdcaPlaceholder = values.caseDefinitions.placeholderConfigurationId
     private val epistolaPlaceholder = values.systemProcesses.epistolaPlaceholderConfigurationId
+    private val documentenApiPlaceholder = values.systemProcesses.documentenApiPlaceholderConfigurationId
+    private val placeholders = setOf(pdcaPlaceholder, epistolaPlaceholder, documentenApiPlaceholder)
 
     fun apply(pdcaConfigurationId: String) {
         val mappings = configurationMappings(
-            mapOf(pdcaPlaceholder to pdcaConfigurationId, epistolaPlaceholder to epistolaConfigurationId())
+            mapOf(
+                pdcaPlaceholder to pdcaConfigurationId,
+                epistolaPlaceholder to epistolaConfigurationId(),
+                documentenApiPlaceholder to values.documentenApi.configuration.id,
+            )
         )
         zips().forEach { (file, zip) ->
             val before = latest(zip.key)?.version()
@@ -58,9 +64,9 @@ class SystemProcesses(private val api: GzacApi, private val values: DevValues, p
 
     /** The system processes GZAC does not hold, or whose latest version is not linked to existing configurations. */
     fun missing(): List<String> {
-        val epistolaIds = classic.list(EPISTOLA).mapNotNull { it.text("id") }.toSet()
+        val classicIds = listOf(EPISTOLA, DOCUMENTEN_API).flatMap { classic.list(it) }.mapNotNull { it.text("id") }.toSet()
         return zips().mapNotNull { (_, zip) ->
-            linkState(latest(zip.key), zip.linkedActivities, setOf(pdcaPlaceholder, epistolaPlaceholder), epistolaIds)
+            linkState(latest(zip.key), zip.linkedActivities, placeholders, classicIds)
                 ?.let { "system process ${zip.key} ($it)" }
         }
     }
@@ -91,6 +97,7 @@ class SystemProcesses(private val api: GzacApi, private val values: DevValues, p
     companion object {
         const val DIRECTORY = "gzac/system-processes"
         private const val EPISTOLA = "epistola"
+        private const val DOCUMENTEN_API = "documentenapi"
         private const val PROCESS_DEFINITION = "/api/management/v1/process-definition"
         private const val IMPORT = "$PROCESS_DEFINITION/import"
 
@@ -101,20 +108,21 @@ class SystemProcesses(private val api: GzacApi, private val values: DevValues, p
         /**
          * What is wrong with [latest], GZAC's latest version of a system
          * process, whose zip links [activities]; null when every one of them
-         * is linked: classic (Epistola) links to one of [epistolaIds],
-         * external (PDCA) links to a configuration other than a placeholder.
+         * is linked: classic (Epistola, Documenten API) links to
+         * one of [classicIds], external (PDCA) links to a configuration other
+         * than a placeholder.
          */
-        fun linkState(latest: JsonNode?, activities: Set<String>, placeholders: Set<String>, epistolaIds: Set<String>): String? {
+        fun linkState(latest: JsonNode?, activities: Set<String>, placeholders: Set<String>, classicIds: Set<String>): String? {
             latest ?: return "not imported"
             val links = latest.path("processLinks").items()
             val linked = links.filter { link ->
                 when (link.text("processLinkType")) {
-                    "plugin" -> link.text("pluginConfigurationId").let { it != null && it in epistolaIds && it !in placeholders }
+                    "plugin" -> link.text("pluginConfigurationId").let { it != null && it in classicIds && it !in placeholders }
                     "external_plugin" -> link.text("externalPluginConfigurationId").let { it != null && it !in placeholders }
                     else -> true
                 }
             }.mapNotNull { it.text("activityId") }.toSet()
-            return if (linked.containsAll(activities)) null else "not linked to the Epistola/PDCA configuration"
+            return if (linked.containsAll(activities)) null else "not linked to the PDCA, Epistola and Documenten API configurations"
         }
     }
 }

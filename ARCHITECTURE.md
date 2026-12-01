@@ -47,7 +47,8 @@ The app runs inside **Valtimo/GZAC** as an external plugin of the *URL app*
 kind: GZAC discovers it by URL, embeds its React bundles as sandboxed iframes
 (case tabs, a task form, an admin page and a side panel), runs the dossiers
 and processes around the plans, makes the app's documents (the
-evaluatieverslag, with the Epistola Document Suite) and brokers the app's
+evaluatieverslag, with the Epistola Document Suite), files them in the
+Documenten API linked to the plan and brokers the app's
 access to the registers through plugin contracts. The app is one Spring Boot service
 (Kotlin, Spring Boot 3.5, JDK 21, port 7500) with its own PostgreSQL
 database for the overlay: only what the registers do not model.
@@ -81,7 +82,8 @@ database for the overlay: only what the registers do not model.
    together, §6.1); every requested product runs in its own instrument
    dossier (§6.2); every actie is a task of a building block on the plan
    dossier (§6.8); a document is made by a GZAC system process the app
-   starts on the plan dossier (§6.6). The app runs no process of its own.
+   starts on the plan dossier and filed in the Documenten API, linked to the
+   plan (§6.6). The app runs no process of its own.
 8. **Trust is explicit**: a request is signed by GZAC, a user's call through
    `/data`, or a public file; everything else is refused (§4).
 9. **No outbound HTTP inside a database transaction; every multi-step use
@@ -117,6 +119,7 @@ flowchart LR
     OK["Open Klant (7504)"]
     OBJ["Objecten API (GZAC stack)"]
     EPS["Epistola Suite (4000)"]
+    DRC["CG-DMF Documenten API (7505)"]
 
     UI -- "iframe + postMessage" --> FE
     FE -- "proxyRequest (postMessage)" --> UI
@@ -135,6 +138,7 @@ flowchart LR
     API -- "serviceToken (granted endpoints)" --> GZAC
     ENGINE -- "plugin actions + configuration push<br/>(HMAC-signed)" --> API
     ENGINE -- "document process" --> EPS
+    ENGINE -- "file documents, Documenten tab" --> DRC
 ```
 
 ### 3.1 App backend (`src/main/kotlin/com/ritense/pdca/`)
@@ -243,13 +247,18 @@ Inside the app:
   by the app on a plan dossier for every new actie, is its task and calls
   back with `actie-taak-gestart` and `actie-gereed` (§6.8). The global
   system process `pdca-document` (§12), started by the app on a plan
-  dossier, makes a document with GZAC's Epistola plugin and calls back with
-  `document-aanvraag-ophalen` and `document-gereed` (§6.6).
-- **Configuration properties.** The PDCA configuration in GZAC has one
-  property of its own (manifest `configurationSchema`, pushed with the
-  configuration, §4.3): `documentProces` ("Documentproces"), the key of the
-  GZAC process that makes documents. Default `pdca-document`; blank switches
-  document generation off.
+  dossier, makes a document with GZAC's Epistola plugin, calls back with
+  `document-aanvraag-ophalen` and `document-gereed` and files the document
+  with GZAC's Documenten API plugin, linked to the plan (§6.6).
+- **Configuration properties.** The PDCA configuration in GZAC has two
+  properties of its own (manifest `configurationSchema`, pushed with the
+  configuration, §4.3):
+  - `documentProces` ("Documentproces"), the key of the GZAC process that
+    makes documents. Default `pdca-document`; blank switches document
+    generation off.
+  - `documentInformatieobjecttype` ("Informatieobjecttype documenten"), the
+    URL of the Catalogi API informatieobjecttype a document is filed under
+    in the Documenten API. Blank (the default) leaves documents unfiled.
 - **GZAC API for the app.** The app calls GZAC with the pushed serviceToken,
   limited to the endpoints the manifest grants
   (`PluginHostController.GRANTED_ENDPOINTS`, the single source):
@@ -278,13 +287,16 @@ Inside the app:
   action, properties or result mapping not declared (or the action not
   handled by `PluginActionController`), a tab or process link naming
   another plugin, plugin version, configuration or an undeclared bundle, a
-  building block's PDCA link naming a configuration, a PDCA action of a
-  system process not run as an asynchronous job with retries, a building
+  building block's PDCA link naming a configuration, a PDCA action or
+  Documenten API step of a system process not run as an asynchronous job
+  with retries, a system process link without its placeholder, a building
   block or system process zip that differs from its source, a case
   definition or building block whose directory, `versionTag` and BPMN
-  version tag disagree on its version, or a plan case type whose link to
+  version tag disagree on its version, a plan case type whose link to
   the task building block or `/bouwblokStart` does not carry the start
-  data the app submits.
+  data the app submits, or a plan case type without GZAC's Documenten tab,
+  the task list on every tab, `/planUrn`, its object link to the plan or its
+  `DOCUMENT_UPLOAD` link to `document-upload-object`.
 - **Manifest versioning.** The manifest keeps version `0.2.0` when its
   footprint changes: GZAC pins a hash of the manifest and asks the
   administrator to review and accept the change, after which the existing
@@ -519,6 +531,7 @@ signature or GZAC's answers about a user.
 | Acties | overlay `Action` | each one a task of the building block `pdca-taak` on the plan dossier, which ends it (§6.8) |
 | Evaluation sessions with their deelnemers and gespreksverslag (of any length, or why there is none), and the plan changes recorded in them | overlay `EvaluationSession`, `EvaluationChange` | the klantcontact gets only the klantbeeld entry made from the gespreksverslag (§6.4) |
 | Generated documents (the evaluatieverslag PDF) and their requests | overlay `DocumentAanvraag` | the data snapshot only while the request is open (§6.6) |
+| Filed documents (the evaluatieverslag, uploads on the plan dossier) | Documenten API (CG-DMF) | informatieobjecten linked to the plan (object = its Open Plan URN, objectType `plan`); the app keeps no reference (§6.6) |
 | Document templates (catalog `pdca-documenten`, template `evaluatieverslag`) | Epistola Suite | authored in `gzac/epistola/` (§12) |
 | Case configuration per case type | overlay `PhaseConfig` (§10.2) | |
 | Pushed plugin configurations | overlay `StoredPluginConfiguration` | token encrypted |
@@ -602,6 +615,9 @@ have no user tasks and cannot be started by hand (§12).
   `planCaseDefinitionKey` a dossier is no intake and `POST /plan-intake`
   refuses it (400). The plan is never linked to the intake dossier itself:
   the app creates a **new plan dossier** of the plan case type.
+- **Plan URN.** The app writes the plan's URN in Open Plan into the plan
+  dossier (`planUrn`, next to `planId`): the object the dossier's documents
+  are linked to in the Documenten API (§6.6). A plan dossier has no zaak.
 - **Prefill.** `GET /dossiers/{id}/plan-prefill` (`IntakeService`) reads the
   intake dossier's content through GZAC (no content is an explicit error)
   and maps it to a proposal, from just a bsn up to a complete plan. When it
@@ -1033,14 +1049,16 @@ navigation; closing the panel only hides it.
 ### 6.6 Document generation
 
 The app has GZAC make its documents — the evaluatieverslag of a completed
-evaluation, a PDF shared with the inwoner — in a GZAC **system process**: a
+evaluation, a PDF shared with the inwoner — and file them in the
+Documenten API, linked to the plan, in a GZAC **system process**: a
 global BPMN process outside any case definition, whose key is the PDCA
 configuration property `documentProces` (default `pdca-document`, §3.4).
 The app knows nothing of how the document is made; the shipped process
 `pdca-document` renders it with the Epistola Document Suite (§12). Any
 process that honours the contract works: it is started on the plan dossier,
-calls `document-aanvraag-ophalen` first and ends with `document-gereed`
-(`DocumentAanvraagService`).
+calls `document-aanvraag-ophalen` first and reports with `document-gereed`
+(`DocumentAanvraagService`); filing the document afterwards is the
+process's own business.
 
 ```mermaid
 sequenceDiagram
@@ -1048,17 +1066,23 @@ sequenceDiagram
     participant APP as pdca-app
     participant G as GZAC (system process pdca-document)
     participant EP as Epistola Suite
+    participant DRC as Documenten API (CG-DMF)
 
     UI->>APP: POST /evaluation-sessions/current/complete
     APP->>APP: data snapshot; complete + DocumentAanvraag AANGEVRAAGD (one transaction)
     APP->>G: modify-document-and-start-process {documentProces, plan dossier}
     G-->>APP: processInstanceId (recorded on the request)
     G->>APP: document-aanvraag-ophalen
-    APP-->>G: variables pdcaAanvraagId, pdcaBestandsnaam, pdcaGegevens (BEZIG)
+    APP->>APP: plan URN from Open Plan (only with documentInformatieobjecttype)
+    APP-->>G: variables pdcaAanvraagId, pdcaBestandsnaam, pdcaGegevens (BEZIG), pdcaInformatieobjecttype, pdcaPlanUrn, pdcaDocumentTitel
     G->>EP: epistola-generate-document (pdca-documenten / evaluatieverslag)
     EP-->>G: message EpistolaDocumentGenerated
     G->>G: epistola-download-document (pdcaDocumentInhoud)
     G->>APP: document-gereed {aanvraagId, uitkomst GEREED, inhoud base64}
+    opt pdcaInformatieobjecttype set
+        G->>G: epistola-download-document (temporary resource)
+        G->>DRC: store-temp-document, link-document-to-object (plan URN)
+    end
     UI->>APP: poll GET /documenten?planUuid (every 3 s while open)
     UI->>APP: GET /documenten/{id}/inhoud (base64 PDF, drawn with pdf.js)
 ```
@@ -1089,7 +1113,10 @@ sequenceDiagram
   answer is not recorded on a request another process has. The request
   becomes BEZIG and the action answers with the process variables
   `pdcaAanvraagId`, `pdcaBestandsnaam` and `pdcaGegevens` (the `variables`
-  channel of the action answer, §7.4); a retry gets the same request.
+  channel of the action answer, §7.4); a retry gets the same request. When
+  the document is to be filed (below) it adds `pdcaInformatieobjecttype`,
+  `pdcaPlanUrn` and `pdcaDocumentTitel`; the claim is committed before the
+  plan is read from Open Plan.
 - **The data snapshot** (`DocumentGegevensService`, `pdcaGegevens`) is the
   template's data model: `schemaVersie` (2), `titel`, `gemaaktOp`, `plan`
   (titel, inwoner, procesbegeleider), `evaluatie` (datum, deelnemers,
@@ -1122,6 +1149,31 @@ sequenceDiagram
   gemaakt"* and only logs the generator's own `foutmelding`, which is not
   for the user. Both clear the snapshot. A request that already ended stays
   as it is.
+- **Filing, linked to the plan.** With `documentInformatieobjecttype` set
+  (§3.4), `document-aanvraag-ophalen` reads the plan's URN from Open Plan
+  and answers `pdcaInformatieobjecttype` (the property), `pdcaPlanUrn` and
+  `pdcaDocumentTitel` (the snapshot's `titel` and the evaluation's date,
+  *"Evaluatieverslag 11 november 2026"*); a plan Open Plan cannot give, or
+  one without URN, leaves the document made and reported as always but not
+  filed (logged). After `document-gereed` the process files it: it
+  downloads the PDF once more into GZAC's temporary resource storage,
+  stores it in the Documenten API with `store-temp-document` (titled
+  `pdcaDocumentTitel`, file name `pdcaBestandsnaam`, `definitief`,
+  `vertrouwelijk`) and links it to the plan with `link-document-to-object`
+  (object `pdcaPlanUrn`, objectType `plan`). The Documenten API is
+  **CG-DMF**, which links a document to any object; Open Zaak's Documenten
+  API only links to zaken, besluiten and verzoeken (§8). No zaak is involved: the plan
+  owns its documents, across all its dossiers. The plan case types' object
+  link (`doc:/planUrn`, §12) makes GZAC's **Documenten tab** on the plan
+  dossier list the documents linked to the plan, with preview, metadata,
+  download and upload (an upload is linked to the plan the same way).
+  Filing comes after reporting, so the user has the verslag whatever
+  happens to the filing; each filing step is a job of its own with the same
+  retries, after which a failure is an incident in GZAC for an
+  administrator, and the overlay request stays GEREED. "Opnieuw maken"
+  files a new informatieobject next to the earlier one, which stays linked
+  as it was shared. The app keeps no reference to the filed document; the
+  bundles show the overlay copy.
 - **One document per evaluation.** The app keeps the latest request per
   soort and bron; when a request is GEREED, the older ended requests of the
   same evaluation are deleted. `GET /documenten?planUuid=` lists the latest
@@ -1361,7 +1413,7 @@ sequenceDiagram
   | Ingepland instrument requested (§6.2) | a claim with lease per row; the verzoek carries the row id, so a row whose verzoek was filed is only deleted on the next attempt; a refusal stays on the row |
   | `aanmaak-instrument` | returns the instrument this dossier already created |
   | `update-instrument`, instrument afronden/afbreken | the requested end state already reached is a success without a write |
-  | Evaluatieverslag (§6.6) | the request is committed with the completion, before the process starts; `document-aanvraag-ophalen` returns this process instance's request; `document-gereed` is only taken from that process and leaves an ended request as it is; "Opnieuw maken" returns the request still being made, otherwise records a new one |
+  | Evaluatieverslag (§6.6) | the request is committed with the completion, before the process starts; `document-aanvraag-ophalen` returns this process instance's request; `document-gereed` is only taken from that process and leaves an ended request as it is; "Opnieuw maken" returns the request still being made, otherwise records a new one; filing in the Documenten API runs after `document-gereed`, one retried job per step, and `store-temp-document` recognises a document it stored before |
 
 ### 7.4 Plugin action answers
 
@@ -1442,6 +1494,24 @@ state; a failure is never turned into an empty list (§13.2).
   ([`gzac/system-processes/README.md`](./gzac/system-processes/README.md)).
   Without them the evaluation still completes; its verslag ends MISLUKT,
   and a blank `documentProces` switches document generation off.
+- **Filing documents and the Documenten tab** need two things that are
+  not released yet:
+  - a **Documenten API that links a document to any object**: CG-DMF
+    (Baseflow), configured in GZAC with API version `1.5.0-baseflow`.
+    Open Zaak's Documenten API cannot, in any version: its objectType is
+    the standard's closed enum (zaak, besluit, verzoek);
+  - a **Valtimo whose Documenten tab serves a case without a zaak** from
+    the object its case definition's object link names (list, preview,
+    metadata, download, delete, upload with the global process
+    `document-upload-object` and the action `link-document-to-case-object`,
+    informatieobjecttypen from the object link). It is on the Valtimo
+    branch `feature/documenten-api-object-owned-case-documents`; a case
+    with a zaak works as before.
+
+  Locally the docker compose runs CG-DMF on port 7505 (with Azurite as its
+  blob storage) and the dev setup configures GZAC for it. Without either,
+  evaluations still complete and their verslag is made; leave
+  `documentInformatieobjecttype` blank, or each filing ends as an incident.
 - **Downloads from a bundle** need `allow-downloads` in the sandbox of
   GZAC's plugin iframe, which the Valtimo branch with Epistola has. Without
   it the browser silently ignores the verslag's "Downloaden" button; showing
@@ -1658,9 +1728,9 @@ tolerance), `pdca.encryption`, `pdca.registers` (pager and contract
 limiter), `pdca.data.rate-limit`, `pdca.display-stubs`, and Spring's
 datasource and HTTP client timeouts. There is no register configuration:
 register URLs and tokens live in the register plugin configurations in GZAC.
-The one functional setting kept in GZAC is the PDCA configuration property
-`documentProces` (§3.4), pushed with the configuration; the app holds no
-Epistola settings.
+The functional settings kept in GZAC are the PDCA configuration properties
+`documentProces` and `documentInformatieobjecttype` (§3.4), pushed with the
+configuration; the app holds no Epistola or ZGW settings.
 
 ## 12. GZAC configuration as code
 
@@ -1673,7 +1743,14 @@ Epistola settings.
   dossiers have no tasks of their own: their process is start → end, the
   app creates them and `startableByUser` is false. The plan case types
   link the task building block (below) with input mappings from
-  `/bouwblokStart`, which their schemas declare.
+  `/bouwblokStart`, which their schemas declare, show GZAC's Documenten tab
+  after the PDCA tabs and the task list on every tab, link GZAC's global
+  process `document-upload-object` as their `DOCUMENT_UPLOAD` process and
+  carry an **object link** (`zgw/document-object-link/<key>.zgw-document-object-link.json`:
+  object `doc:/planUrn`, objectType `plan`) that makes the plan the owner
+  of their documents. Its informatieobjecttypen (the choices when
+  uploading or editing a document) are environment values: the zip leaves
+  them empty and they are set after the import.
 - **`gzac/bouwblokken/`** — building blocks as importable zips, built by
   `./gradlew buildGzacZips` like the case zips: `pdca-taak.zip`, one task
   with a title, description and deadline given at its start, the task of
@@ -1699,8 +1776,10 @@ Epistola settings.
   `./gradlew buildGzacZips` like the case zips). Its PDCA links carry the
   same placeholder as the case zips, its Epistola links
   (`epistola-generate-document`, `epistola-download-document`) the
-  placeholder `00000000-0000-4000-8000-0000dca00005`; the import's
-  `pluginConfigurationMappings` map both. The BPMN has no version tag: GZAC
+  placeholder `00000000-0000-4000-8000-0000dca00005`, its Documenten API
+  links (`store-temp-document`, `link-document-to-object`) the placeholder
+  `00000000-0000-4000-8000-0000dca00007`; the import's
+  `pluginConfigurationMappings` map all three. The BPMN has no version tag: GZAC
   deploys a new version only for a changed BPMN, and an import replaces the
   latest version's process links, so importing again is safe.
 - **`gzac/epistola/catalogs/pdca-documenten/`** — the authored Epistola
@@ -1719,10 +1798,13 @@ Epistola settings.
   the Suite tenant, called directly with the tenant's API key), the app's
   registration, the task building block and, once GZAC has discovered the
   running app, its
-  configuration with grants, properties and contract bindings, the case zips
-  (placeholder mapped, `instrument-verzoek` with the stack's zaak type link)
-  and the document process (both placeholders mapped, the Epistola one to
-  the dev app's Epistola configuration). Every step looks up and creates or updates, so it can be run
+  configuration with grants, properties (`documentInformatieobjecttype`
+  the stack's informatieobjecttype) and contract bindings, the CG-DMF
+  Documenten API configuration with the links of `document-upload-object`,
+  the case zips (placeholder mapped, `instrument-verzoek` with the stack's
+  zaak type link, the plan case types' object links with the stack's
+  informatieobjecttypen) and the document process (placeholders mapped to
+  the PDCA, the dev app's Epistola and the CG-DMF configuration). Every step looks up and creates or updates, so it can be run
   again at any time; a `--check` mode reports, without changing anything,
   what GZAC still lacks. `./gradlew gzacDevSetup` runs it in the
   foreground; `bootRunWithDocker` prints a checklist of the local GZAC

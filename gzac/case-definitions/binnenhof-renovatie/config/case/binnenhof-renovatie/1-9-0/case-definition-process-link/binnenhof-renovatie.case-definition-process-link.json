@@ -1,0 +1,6 @@
+[
+    {
+        "processDefinitionKey": "document-upload-object",
+        "linkType": "DOCUMENT_UPLOAD"
+    }
+]

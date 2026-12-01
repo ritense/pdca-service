@@ -51,7 +51,10 @@
             "title": "PDCA Planbeheer",
             "pluginId": "pdca",
             "pluginVersion": "0.2.0",
-            "properties": {"documentProces": "pdca-document"},
+            "properties": {
+                "documentProces": "pdca-document",
+                "documentInformatieobjecttype": "${PDCA_DOCUMENT_INFORMATIEOBJECTTYPE_URL:http://host.docker.internal:8001/catalogi/api/v1/informatieobjecttypen/efc332f2-be3b-4bad-9e3c-49a6219c92ad}"
+            },
             "grantedCapabilities": ["gzac_api", "frontend_data"],
             "grantedEndpoints": [
                 {"method": "POST", "pattern": "/api/v1/process-document/operation/new-document-and-start-process"},
@@ -78,7 +81,15 @@
     },
     "caseDefinitions": {
         "placeholderConfigurationId": "00000000-0000-4000-8000-00000000dca0",
-        "zips": ["inwonerplan", "binnenhof-renovatie", "intake-werk-participatie", "renovatie-intake", "instrument-verzoek"]
+        "zips": ["inwonerplan", "binnenhof-renovatie", "intake-werk-participatie", "renovatie-intake", "instrument-verzoek"],
+        "zaakTypeLinks": [
+            {
+                "caseDefinitionKey": "instrument-verzoek",
+                "zaaktypeUuid": "${PDCA_VERZOEK_ZAAKTYPE_UUID:744ca059-f412-49d4-8963-5800e4afd486}",
+                "createWithDossier": false,
+                "rsin": "000000000"
+            }
+        ]
     },
     "epistola": {
         "baseUrl": "${PDCA_EPISTOLA_URL:http://localhost:4000/api}",
@@ -91,7 +102,25 @@
     },
     "systemProcesses": {
         "epistolaPlaceholderConfigurationId": "00000000-0000-4000-8000-0000dca00005",
+        "documentenApiPlaceholderConfigurationId": "00000000-0000-4000-8000-0000dca00007",
         "zips": ["pdca-document"]
+    },
+    "documentenApi": {
+        "authentication": {
+            "id": "00000000-0000-4000-8000-0000dca0000a",
+            "title": "CG-DMF authenticatie (PDCA dev)",
+            "clientId": "${PDCA_DMF_CLIENT_ID:pdca-gzac}",
+            "clientSecret": "${PDCA_DMF_CLIENT_SECRET:pdca-dmf-dev-secret-0123456789abcdef}"
+        },
+        "configuration": {
+            "id": "00000000-0000-4000-8000-0000dca00009",
+            "title": "Documenten API CG-DMF (PDCA dev)",
+            "url": "${PDCA_DMF_URL:http://localhost:7505/documenten/api/v1/}",
+            "bronorganisatie": "${PDCA_DMF_BRONORGANISATIE:051845623}",
+            "apiVersion": "1.5.0-baseflow"
+        },
+        "uploadProcess": "document-upload-object",
+        "informatieobjecttypeUuids": ["${PDCA_DOCUMENT_INFORMATIEOBJECTTYPE_UUID:efc332f2-be3b-4bad-9e3c-49a6219c92ad}"]
     },
     "verzoek": {
         "notificatiesApiCallbackUrl": "${PDCA_GZAC_NOTIFICATIES_CALLBACK_URL:http://host.docker.internal:8080/api/v1/notificatiesapi/callback}",
@@ -127,12 +156,6 @@
                     "copyStrategy": "full"
                 }
             ]
-        },
-        "zaakTypeLink": {
-            "caseDefinitionKey": "instrument-verzoek",
-            "zaaktypeUuid": "${PDCA_VERZOEK_ZAAKTYPE_UUID:744ca059-f412-49d4-8963-5800e4afd486}",
-            "createWithDossier": false,
-            "rsin": "000000000"
         }
     }
 }
