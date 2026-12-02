@@ -72,6 +72,20 @@ describe("nl.ritense.objecten@2", () => {
     }
   });
 
+  it("also creates objects of the prefill objecttype when one is configured, but never lists them", () => {
+    const PREFILL = "http://objecttypen.example:8011/api/v2/objecttypes/44444444-4444-4444-4444-444444444444";
+    const prefill = {...VERZOEK, type: PREFILL};
+    const configured = {...CONFIG, prefillObjecttypeUrl: `${PREFILL}/`};
+
+    expect(call("create", {resource: "objects", body: prefill}, configured).out).toMatchObject({status: "completed"});
+    expect(call("create", {resource: "objects", body: VERZOEK}, configured).out).toMatchObject({status: "completed"});
+    expect(call("list", {resource: "objects", query: {type: PREFILL}}, configured).out).toMatchObject({errorCode: "OBJECTTYPE_NOT_ALLOWED"});
+
+    const unconfigured = call("create", {resource: "objects", body: prefill});
+    expect(unconfigured.out).toMatchObject({errorCode: "OBJECTTYPE_NOT_ALLOWED"});
+    expect(unconfigured.calls).toHaveLength(0);
+  });
+
   it("never reads, changes or deletes single objects", () => {
     expect(call("get", {resource: "objects", uuid: UUID}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("update", {resource: "objects", uuid: UUID, body: VERZOEK}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});

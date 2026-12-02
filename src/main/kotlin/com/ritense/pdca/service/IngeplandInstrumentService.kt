@@ -81,23 +81,32 @@ class IngeplandInstrumentService(
         val fout: String?
     )
 
-    /** Outcome of a request: the verzoek filed now, or the instrument ingepland. */
-    data class Aanvraag(val verzoek: InstrumentAanvraagService.Verzoek? = null, val ingepland: Ingepland? = null)
+    /** Outcome of a request: the verzoek filed now, the form to open now, or the instrument ingepland. */
+    data class Aanvraag(
+        val verzoek: InstrumentAanvraagService.Verzoek? = null,
+        val ingepland: Ingepland? = null,
+        val formulier: InstrumentAanvraagService.Formulier? = null
+    )
 
     /**
      * Requests a product for a doel from [startdatum] (default today, not in
-     * the past). Today on a plan past concept: the verzoek is filed now.
-     * Otherwise it is ingepland, after the same check a request makes
-     * (422), so a product that cannot be requested is refused now and not on
-     * its date. Refused (409) for a doel or plan that no longer runs.
+     * the past). Today on a plan past concept: the verzoek is filed now, or
+     * for a `formulier` product the form is prepared ([aangevraagdDoor] is
+     * the user's login). Otherwise it is ingepland, after the same check a
+     * request makes (422), so a product that cannot be requested, or only
+     * through a form, is refused now and not on its date. Refused (409) for
+     * a doel or plan that no longer runs.
      */
-    fun vraagAan(doelUuid: UUID, producttypeUuid: UUID, startdatum: LocalDate?): Aanvraag {
+    fun vraagAan(doelUuid: UUID, producttypeUuid: UUID, startdatum: LocalDate?, aangevraagdDoor: String? = null): Aanvraag {
         val vandaag = LocalDate.now()
         val datum = startdatum ?: vandaag
         if (datum.isBefore(vandaag)) throw ResponseStatusException(HttpStatus.BAD_REQUEST, VERLEDEN)
         val (_, plan) = instrumentAanvraagService.lopend(doelUuid)
         if (!datum.isAfter(vandaag) && !planConcept.inConcept(plan.uuid)) {
-            return Aanvraag(verzoek = instrumentAanvraagService.start(doelUuid, producttypeUuid, datum))
+            return when (val uitkomst = instrumentAanvraagService.start(doelUuid, producttypeUuid, datum, aangevraagdDoor)) {
+                is InstrumentAanvraagService.Verzoek -> Aanvraag(verzoek = uitkomst)
+                is InstrumentAanvraagService.Formulier -> Aanvraag(formulier = uitkomst)
+            }
         }
         val producttype = openProductGateway.getProducttype(producttypeUuid)
         return Aanvraag(ingepland = plan(plan.uuid, doelUuid, producttypeUuid, producttype, datum).weergave())
@@ -116,7 +125,7 @@ class IngeplandInstrumentService(
     }
 
     private fun plan(planUuid: UUID, doelUuid: UUID, producttypeUuid: UUID, producttype: ProductType, startdatum: LocalDate): IngeplandInstrument {
-        instrumentAanvraagService.aanvraagbaar(producttypeUuid, producttype)
+        instrumentAanvraagService.aanvraagbaar(producttypeUuid, producttype, voorInplannen = true)
         val productUrn = instrumentAanvraagService.productUrn(producttypeUuid, producttype)
         val dubbel = ResponseStatusException(
             HttpStatus.CONFLICT, "'${producttype.naam ?: producttype.code}' is voor dit doel al ingepland"
@@ -246,7 +255,7 @@ class IngeplandInstrumentService(
             repository.verwijder(rij.id)
             return null
         }
-        val verzoek = instrumentAanvraagService.start(rij.doelUuid, rij.producttypeUuid, startdatum, rij.id)
+        val verzoek = instrumentAanvraagService.startIngepland(rij.doelUuid, rij.producttypeUuid, startdatum, rij.id)
         repository.verwijder(rij.id)
         return verzoek
     }

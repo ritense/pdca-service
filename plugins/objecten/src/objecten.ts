@@ -19,13 +19,18 @@ import {ContractError, readUrl, isObject, type ContractRequest, type RegisterSpe
 /** The Objects API wants to know the coordinate system of every request and answer. */
 const CRS = "EPSG:4326";
 
-/** Configuration property with the URL of the one objecttype this plugin serves. */
+/** Configuration property with the URL of the verzoek objecttype, the one objecttype listed. */
 export const OBJECTTYPE_PROPERTY = "verzoekObjecttypeUrl";
 
+/** Optional configuration property with the URL of the prefill objecttype, which may also be created. */
+export const PREFILL_OBJECTTYPE_PROPERTY = "prefillObjecttypeUrl";
+
 /**
- * The `nl.ritense.objecten@2` contract on the Objects API v2, confined to the objects of ONE
- * objecttype (the configured verzoek objecttype): a listing is always filtered on it, and a new
- * object must be of it. Objects are listed and created, never read one by one, changed or deleted.
+ * The `nl.ritense.objecten@2` contract on the Objects API v2, confined to the configured
+ * objecttypes: a listing is always filtered on the verzoek objecttype, and a new object must be of
+ * the verzoek objecttype or, when configured, the prefill objecttype (the prefill objects of
+ * Open Formulieren forms). Objects are listed and created, never read one by one, changed or
+ * deleted.
  */
 export const OBJECTEN: RegisterSpec = {
   contract: "nl.ritense.objecten@2",
@@ -50,8 +55,11 @@ function confineToObjecttype(request: ContractRequest, configuration: Record<str
     if (asked !== undefined && normalize(asked) !== objecttype) throw notAllowed(asked);
     return {...request, query: {...request.query, type: objecttype}};
   }
+  const creatable = [objecttype];
+  const prefill = configuration[PREFILL_OBJECTTYPE_PROPERTY];
+  if (typeof prefill === "string" && prefill.trim() !== "") creatable.push(readUrl(configuration, PREFILL_OBJECTTYPE_PROPERTY));
   const type = isObject(request.body) ? request.body.type : undefined;
-  if (typeof type !== "string" || normalize(type) !== objecttype) throw notAllowed(type);
+  if (typeof type !== "string" || !creatable.includes(normalize(type))) throw notAllowed(type);
   return request;
 }
 
@@ -62,6 +70,6 @@ function normalize(url: string): string {
 function notAllowed(type: unknown): ContractError {
   return new ContractError(
     "OBJECTTYPE_NOT_ALLOWED",
-    `This configuration only serves objects of its verzoek objecttype, not '${String(type)}'`
+    `This configuration only serves objects of its verzoek objecttype (and creates those of its prefill objecttype), not '${String(type)}'`
   );
 }

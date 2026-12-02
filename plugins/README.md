@@ -10,7 +10,7 @@ the contract, and the GZAC administrator binds it to a configuration of the plug
 | [`openplan`](openplan/README.md) | `nl.ritense.openplan@2` | Open Plan, Plannen API v0 | the plan data the app manages, reference data read-only |
 | [`openproduct`](openproduct/README.md) | `nl.ritense.openproduct@2` | Open Product, Producttypen API v1 | read-only: producttypen and their acties |
 | [`openklant`](openklant/README.md) | `nl.ritense.openklant@2` | Open Klant, Klantinteracties API v1 | klantcontacten and partijen, no deletes |
-| [`objecten`](objecten/README.md) | `nl.ritense.objecten@2` | Objecten API, Objects API v2 | list and create, confined to one configured objecttype |
+| [`objecten`](objecten/README.md) | `nl.ritense.objecten@2` | Objecten API, Objects API v2 | list and create, confined to the configured verzoek objecttype (create also to the optional prefill objecttype) |
 
 ## The shared core
 
@@ -45,7 +45,7 @@ validation errors. Failures of the plugin itself come back as a contract error:
 | `CONFIGURATION_INCOMPLETE` | A required configuration property is missing or not an http(s) URL |
 | `INVALID_PAYLOAD`, `INVALID_UUID` | The payload does not fit the operation |
 | `UNKNOWN_RESOURCE`, `OPERATION_NOT_ALLOWED`, `QUERY_NOT_ALLOWED` | Outside the contract's allowlist |
-| `OBJECTTYPE_NOT_ALLOWED` | (`objecten`) an object of another objecttype than the configured one |
+| `OBJECTTYPE_NOT_ALLOWED` | (`objecten`) an object of another objecttype than the configured ones |
 | `REQUEST_REFUSED` | The plugin host refused the outbound request (egress or network policy) |
 | `<REGISTER>_UNREACHABLE` | The register did not answer (`OPENPLAN_UNREACHABLE`, …) |
 | `CAPABILITY_NOT_GRANTED`, `HOST_ERROR` | The configuration lacks `http_request`, or the host failed |
@@ -70,7 +70,7 @@ first build. The core and the plugins are one npm workspace (`package.json` here
 From the repository root:
 
 ```bash
-./gradlew buildPlugins          # -> plugins/<name>/dist/<name>-2.0.0.zip, all four
+./gradlew buildPlugins          # -> plugins/<name>/dist/<name>-<version>.zip, all four
 ./gradlew buildOpenPlanPlugin   # one plugin (also OpenProduct, OpenKlant, Objecten)
 ./gradlew testPlugins           # unit tests of the core and the plugins
 ```
@@ -90,12 +90,12 @@ cd plugins
 npm install
 npm test                # all tests
 npm run typecheck       # tsc over the core and the plugins
-cd openplan && npm run build:pack   # -> dist/openplan-2.0.0.zip
+cd openplan && npm run build:pack   # -> dist/openplan-<version>.zip
 ```
 
 ## Install and configure
 
-1. **Upload** `dist/<name>-2.0.0.zip` in GZAC: *Admin → Plugins → Upload plugin*, onto a plugin
+1. **Upload** `dist/<name>-<version>.zip` in GZAC: *Admin → Plugins → Upload plugin*, onto a plugin
    host. (For the local GZAC stack `./gradlew gzacDevSetup` does this, see `gzac/dev-setup/README.md`.)
 2. **Configure** the plugin and accept its permissions (`http_request`, `log`). The base URL is the
    address **the plugin host** uses to reach the register, without the API path. It is the only

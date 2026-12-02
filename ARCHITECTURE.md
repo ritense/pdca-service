@@ -116,6 +116,7 @@ flowchart LR
     OPR["Open Product (7502)"]
     OK["Open Klant (7504)"]
     OBJ["Objecten API (GZAC stack)"]
+    OF["Open Formulieren (7505)"]
     EPS["Epistola Suite (4000)"]
 
     UI -- "iframe + postMessage" --> FE
@@ -132,6 +133,8 @@ flowchart LR
     OKP --> OK
     OBJP --> OBJ
     OBJ -. "notification via Open Notificaties" .-> ENGINE
+    FE -. "new tab (form route)" .-> OF
+    OF -- "prefill object, verzoek" --> OBJ
     API -- "serviceToken (granted endpoints)" --> GZAC
     ENGINE -- "plugin actions + configuration push<br/>(HMAC-signed)" --> API
     ENGINE -- "document process" --> EPS
@@ -185,9 +188,9 @@ the resources and operations the app uses:
 | Open Plan | `nl.ritense.openplan@2` | `openplan` | `/plannen/api/v0` | `plan`: list, get, create, update; `doel`, `instrument`: list, get, create, update, delete; `persoon`: list, create; `doeltype`, `instrumenttype`, `relatietype`, `plantype`, `overkoepelendplan`: list |
 | Open Product | `nl.ritense.openproduct@2` | `openproduct` | `/producttypen/api/v1` | `producttypen`: list, get; `acties`: list |
 | Open Klant | `nl.ritense.openklant@2` | `openklant` | `/klantinteracties/api/v1` | `klantcontacten`: list, get, update; `maak-klantcontact`: create; `partijen`: list, create |
-| Objecten API | `nl.ritense.objecten@2` | `objecten` | `/api/v2` | `objects`: list, create — confined to the configured verzoek objecttype |
+| Objecten API | `nl.ritense.objecten@2` | `objecten` | `/api/v2` | `objects`: list (the configured verzoek objecttype), create (the verzoek objecttype and, when configured, the prefill objecttype) |
 
-The four plugins (version 2.0.0) share one core (`plugins/register-core/`):
+The four plugins (version 2.0.0; `objecten` 2.1.0) share one core (`plugins/register-core/`):
 the contract handler and the configuration screen. A plugin is its manifest
 plus a `RegisterSpec` (contract, API path, configuration properties and the
 allowlist), so a request outside the allowlist is refused in the plugin
@@ -197,8 +200,9 @@ method against a recording transport, translates the register proxy routes
 (§9.2) the same way, and fails when the app uses a resource, operation or
 query parameter a plugin does not allow, or a plugin allows an operation the
 app never uses. The `objecten` plugin adds
-`type=<verzoek objecttype>` to every listing and refuses objects of another
-objecttype, so its Objecten API token only serves the verzoeken. Build,
+`type=<verzoek objecttype>` to every listing and creates only objects of the
+verzoek objecttype or its optional prefill objecttype (§6.2, the form
+route), so its Objecten API token serves nothing else. Build,
 error codes and installation: [`plugins/README.md`](./plugins/README.md).
 
 Inside the app:
@@ -245,11 +249,15 @@ Inside the app:
   system process `pdca-document` (§12), started by the app on a plan
   dossier, makes a document with GZAC's Epistola plugin and calls back with
   `document-aanvraag-ophalen` and `document-gereed` (§6.6).
-- **Configuration properties.** The PDCA configuration in GZAC has one
-  property of its own (manifest `configurationSchema`, pushed with the
+- **Configuration properties.** The PDCA configuration in GZAC has two
+  properties of its own (manifest `configurationSchema`, pushed with the
   configuration, §4.3): `documentProces` ("Documentproces"), the key of the
-  GZAC process that makes documents. Default `pdca-document`; blank switches
-  document generation off.
+  GZAC process that makes documents (default `pdca-document`; blank switches
+  document generation off), and `formulierenUrl` ("Open Formulieren"), the
+  address of Open Formulieren. The latter is marked `x-external-link` in
+  the manifest: GZAC lets the plan page open a form of a `formulier`
+  product in a new tab only within that address (§6.2, §13.2); the app
+  itself never reads it. Blank: the page shows the form's link to copy.
 - **GZAC API for the app.** The app calls GZAC with the pushed serviceToken,
   limited to the endpoints the manifest grants
   (`PluginHostController.GRANTED_ENDPOINTS`, the single source):
@@ -697,7 +705,10 @@ Objecten API carries the request, and GZAC runs one dossier type for every
 product (`InstrumentAanvraagService`, `InstrumentActionService`). A product
 is requested only for a plan **past concept** and from the instrument's
 **startdatum**; until then it is ingepland (see *Ingeplande instrumenten*
-below), so not every instrument runs at once.
+below), so not every instrument runs at once. A product that needs data the
+plan does not hold is requested through a prefilled **Open Formulieren
+form** instead (see *The form route* below); from the verzoek on there is
+no difference.
 
 ```mermaid
 sequenceDiagram
@@ -728,21 +739,26 @@ sequenceDiagram
 ```
 
 - **What can be requested.** A producttype carrying an actie named
-  `StartInstrument`. Under a subdoel the plan page and the create-plan form
-  offer those that fit it (`producttypenVoorDoel` in `labels.ts`): sharing
+  `StartInstrument` (the create-plan form only those of soort `verzoek`,
+  since its instruments are ingepland). Under a subdoel the plan page and
+  the create-plan form offer those that fit it (`producttypenVoorDoel` in `labels.ts`): sharing
   a **thema** with the subdoel's doeltype (its categories other than
   `Hoofddoel`; a doeltype without themas scopes nothing) and with a
   **doelgroep** matching the plan's subject (persoon → `burgers`, object →
   `bedrijven_en_instellingen`; none fits everywhere).
-- **The start recipe** is the actie's `mapping`: static `soort` (`verzoek`,
-  the only kind), static `type` (the verzoek objecttype URL —
+- **The start recipe** is the actie's `mapping`, plus its `url` (Open
+  Product's `direct_url`): static `soort` — `verzoek` (the default) or
+  `formulier`; for `verzoek` static `type` (the verzoek objecttype URL —
   environment-specific, so it lives in the register) and `typeVersion`
-  (default 1); other static items are copied into the verzoek data; lists
+  (default 1); for `formulier` the actie's `url` (the form) and static
+  `prefillType` (the prefill objecttype URL) and `prefillTypeVersion`
+  (default 1). Other static items are copied into the verzoek data; lists
   under `plan`, `doel` and `producttype` map a value of that register object
-  (path in `regex`, e.g. `$.uuid`) onto a verzoek field. The producttype
-  parameters `startStatus` (`actief`, or `gepland`) and `instrumenttype`
-  (name or uuid of an Open Plan instrumenttype) shape the instrument. A
-  missing actie or objecttype is a 422 with the reason.
+  (path in `regex`, e.g. `$.uuid`) onto a verzoek field; another source is
+  skipped with a WARN. The producttype parameters `startStatus` (`actief`,
+  or `gepland`) and `instrumenttype` (name or uuid of an Open Plan
+  instrumenttype) shape the instrument. A missing actie, objecttype, form
+  url or prefill objecttype, or another soort, is a 422 with the reason.
 - **The verzoek.** `POST /instrumenten/start` with a `startdatum` of today
   (the default) on a plan past concept creates an object with
   `record.data = {type: "instrument", bsn?, data}` (the shape GZAC's Verzoek
@@ -805,6 +821,71 @@ sequenceDiagram
   duplicates. The app does not check the dossier type's process links
   (§12): a verzoek filed before they are in place waits to be picked up.
 
+**The form route.** For a producttype whose `StartInstrument` actie has
+soort `formulier`, the app prefills and Open Formulieren files: the same
+`POST /instrumenten/start` puts a **prefill object** in the Objecten API and
+answers 200 `{formulier: {url, productTitel, prefillObjectUrl}}`; the plan
+page opens the form in a new tab (§13.3) and the form files the verzoek on
+submission.
+
+```mermaid
+sequenceDiagram
+    participant UI as Plan page
+    participant APP as pdca-app
+    participant OBJ as Objecten API
+    participant OF as Open Formulieren (new tab)
+    participant G as GZAC (Verzoek plugin, instrument-verzoek)
+
+    UI->>APP: POST /api/v1/pdca/instrumenten/start {doelUuid, producttypeUuid}
+    APP->>OBJ: open verzoek for this doel + product? (409 if so)
+    APP->>OBJ: POST /api/v2/objects (InstrumentPrefill)
+    APP-->>UI: 200 {formulier: {url?initial_data_reference=<uuid>, productTitel}}
+    UI->>OF: new tab with the form url
+    OF->>OBJ: GET the prefill object (Objects API prefill)
+    Note over OF: the user completes the form and submits it
+    OF->>OBJ: POST /api/v2/objects (InstrumentVerzoek, type instrument)
+    OBJ-->>G: notification, then as for any verzoek
+    UI->>APP: GET /instrumenten/verzoeken on returning to the tab ("Aangevraagd")
+```
+
+- **The prefill object** has the verzoek's shape, `{type: "instrument",
+  bsn?, aangevraagdDoor, data}`, with `data` exactly what the app would file
+  as verzoek (startdatum today) and `aangevraagdDoor` the GZAC login of the
+  user who opened the form. Its objecttype `InstrumentPrefill`
+  (`gzac/objecttypen/instrument-prefill.schema.json`) is the actie's
+  `prefillType`. The form url is the actie's `url` with
+  `initial_data_reference=<uuid of the object>` added. The app keeps
+  nothing.
+- **The form** reads the object through Open Formulieren's Objects API
+  prefill (objecttype `InstrumentPrefill`), shows the data, asks what is
+  missing and registers an `InstrumentVerzoek` object with `type`, `bsn`
+  and `data` copied from the prefill object plus its own fields. The
+  ownership check of that prefill needs either `skip_ownership_check`
+  (Open Formulieren 3.0+; the object holds nothing the user does not see on
+  the plan page, and its uuid is known only to whoever opened the form) or
+  a login on the form with `auth_attribute_path` = `aangevraagdDoor`.
+  Open Formulieren must reach the Objecten API at the address GZAC's object
+  management uses for it: the Objecten API writes object URLs on the host
+  of the request, and GZAC only fetches an object whose URL starts with its
+  configured Objecten API URL. The local compose stack runs such a form
+  (`docker/openforms/setup.py`) for `FINANCIELE-INTAKE`.
+- **Nothing is requested before submission.** A prefill object is no
+  verzoek and counts nowhere: a form that is never submitted leaves no open
+  verzoek, and the product can be chosen again. Prefill objects are not
+  cleaned up. The checks of a request (plan past concept and actief, doel
+  actief, no open verzoek for the doel and product, the plan lock §6.7)
+  apply when the form is opened; what the form files later is not checked
+  by the app, so two forms opened for the same doel and product can both
+  be submitted and become two dossiers.
+- **No planning.** Nobody fills in a form for the job, so a `formulier`
+  product cannot be ingepland: a later startdatum, a plan in concept and an
+  intake instrument get 422 *"'<titel>' wordt via een formulier aangevraagd
+  en kan niet worden ingepland; open het formulier op de dag dat het
+  instrument start, als het plan is vastgesteld"*.
+- **In an evaluation** the opening is recorded as
+  `PRODUCT_FORMULIER_GEOPEND` ("Formulier geopend voor instrument"); the
+  verzoek the form files does not pass through the app.
+
 **Ingeplande instrumenten** (`IngeplandInstrumentService`). A product chosen
 for a subdoel that is not requested yet is a row of the overlay
 (`IngeplandInstrument`: plan, doel, producttype, `productUrn`, startdatum):
@@ -825,8 +906,9 @@ stateDiagram-v2
 ```
 
 - **Planning** checks the producttype as a request would (a `StartInstrument`
-  actie of soort `verzoek` with an objecttype; 422), so a product that
-  cannot be requested is refused now and not on its date. One per doel and
+  actie of soort `verzoek` with an objecttype; 422, also for a `formulier`
+  product), so a product that cannot be requested is refused now and not
+  on its date. One per doel and
   product (unique key; 409 *"'<titel>' is voor dit doel al ingepland"*); a
   product with an open verzoek can still be planned for later. The plan
   page's startdatum is not in the past and may lie after the subdoel's
@@ -834,7 +916,7 @@ stateDiagram-v2
 - **The job** (`vraagAanWatKlaarStaat`, every minute) takes the rows whose
   startdatum has come and that carry no refusal, skips those of a plan in
   concept (`PlanConcept`, from the database) and files the verzoek of each
-  through `InstrumentAanvraagService.start`, then deletes the row. So
+  through `InstrumentAanvraagService.startIngepland`, then deletes the row. So
   leaving concept requests everything due within about a minute.
 - **Once, also with several replicas.** A row is claimed before it is filed
   (a conditional update with a five-minute lease), so of two replicas, or
@@ -842,8 +924,8 @@ stateDiagram-v2
   a row whose verzoek was filed but not yet deleted is only deleted on the
   next attempt (`isIngediend`, a `data_attrs` lookup).
 - **Refusals and failures.** A business refusal (4xx: no `StartInstrument`
-  actie any more, an open verzoek for the same doel and product, a doel
-  completed meanwhile) is stored on the row (`fout`) and the job leaves it
+  actie any more, a product that became a `formulier` product, an open
+  verzoek for the same doel and product, a doel completed meanwhile) is stored on the row (`fout`) and the job leaves it
   alone; the plan page shows *"Niet aangevraagd: <reden>"* and *Opnieuw
   proberen*, which moves the date to today (`PATCH`, which also clears the
   refusal). A temporary failure releases the claim and is tried on the next
@@ -1419,6 +1501,15 @@ state; a failure is never turned into an empty list (§13.2).
   needs a `navigate` handler in GZAC's frontend that is not part of Valtimo
   yet. A GZAC without it ignores the event; everything else works and the
   user navigates by hand.
+- **New tab from a bundle (pending upstream).** Opening the form of a
+  `formulier` product in a new tab (§6.2, §13.2) needs GZAC's handler for
+  the plugin SDK's `openExternal` event and the manifest keyword
+  `x-external-link` it reads, implemented on Valtimo branch
+  `feature/external-plugin-open-external` (frontend, backend and SDK) and
+  not in a released Valtimo version yet. GZAC opens the form only within
+  the *Open Formulieren* URL of the PDCA configuration (§3.4). A GZAC
+  without the handler never answers, and the page shows the form's link to
+  copy and open by hand.
 - **Plugin SDK from a Valtimo checkout.** The register plugins build against
   the plugin SDK in `<valtimo>/plugin-host/plugin-sdk` until a published SDK
   exists (README, "Development").
@@ -1430,7 +1521,10 @@ state; a failure is never turned into an empty list (§13.2).
   Objecttypen API and Open Notificaties, and GZAC's Verzoek plugin
   configured for the `InstrumentVerzoek` objecttype
   ([`gzac/case-definitions/README.md`](./gzac/case-definitions/README.md),
-  "Setting up the verzoek route in GZAC").
+  "Setting up the verzoek route in GZAC"). The form route also needs Open
+  Formulieren (3.0 or later for `skip_ownership_check`) with a form per
+  `formulier` product, the `InstrumentPrefill` objecttype and the
+  `objecten` plugin's `prefillObjecttypeUrl`.
 - **Document generation** with the shipped process `pdca-document` needs a
   GZAC with the Epistola plugin and an Epistola Document Suite whose tenant
   holds the catalog `pdca-documenten`. The Valtimo dev app on its Epistola
@@ -1511,7 +1605,7 @@ path, query parameters) is a 403. *Caller*: **user** = any verified user;
 | GET | `…/dossiers/{documentId}/plan` | the plan of a plan dossier (404: none) | dossier |
 | GET | `…/dossiers/{documentId}/plan-prefill` | create-plan prefill from an intake dossier | dossier |
 | POST | `…/plan-intake` | create plan + plan dossier from an intake (§6.1) | dossier (body `documentId`) |
-| POST | `…/instrumenten/start` | request a producttype for a doel from a `startdatum`: file the verzoek (202) or plan it (201) (§6.2); locked (§6.7) | plan (of body `doelUuid`) |
+| POST | `…/instrumenten/start` | request a producttype for a doel from a `startdatum`: file the verzoek (202), prepare the form of a `formulier` product (200 `{formulier}`) or plan it (201) (§6.2); locked (§6.7) | plan (of body `doelUuid`) |
 | GET | `…/instrumenten/verzoeken?planUuid` | the plan's open verzoeken | plan |
 | GET | `…/instrumenten/ingepland?planUuid` | the plan's ingeplande instruments | plan |
 | PATCH | `…/instrumenten/ingepland/{id}` | move to another `startdatum`, clearing a refusal; locked | plan (of the row) |
@@ -1658,9 +1752,9 @@ tolerance), `pdca.encryption`, `pdca.registers` (pager and contract
 limiter), `pdca.data.rate-limit`, `pdca.display-stubs`, and Spring's
 datasource and HTTP client timeouts. There is no register configuration:
 register URLs and tokens live in the register plugin configurations in GZAC.
-The one functional setting kept in GZAC is the PDCA configuration property
-`documentProces` (§3.4), pushed with the configuration; the app holds no
-Epistola settings.
+The functional settings kept in GZAC are the PDCA configuration properties
+`documentProces` and `formulierenUrl` (§3.4), pushed with the
+configuration; the app holds no Epistola or Open Formulieren settings.
 
 ## 12. GZAC configuration as code
 
@@ -1669,7 +1763,9 @@ Epistola settings.
   committed together): the plan case types `inwonerplan` and
   `binnenhof-renovatie`, the intake case types `intake-werk-participatie`
   and `renovatie-intake`, and the instrument dossier `instrument-verzoek`;
-  `gzac/objecttypen/` holds the verzoek objecttype's JSON schema. Plan
+  `gzac/objecttypen/` holds the JSON schemas of the verzoek objecttype
+  `InstrumentVerzoek` and the prefill objecttype `InstrumentPrefill`
+  (§6.2). Plan
   dossiers have no tasks of their own: their process is start → end, the
   app creates them and `startableByUser` is false. The plan case types
   link the task building block (below) with input mappings from
@@ -1773,6 +1869,17 @@ bundles, so nothing is loaded from third parties.
   follows it only for case routes and while the user's click is still
   active. A jump posted from a click works (the instrument's Dossier
   button); one after a slow call is skipped (after plan creation).
+- **New tab** — the sandbox blocks `window.open` too, so the form of a
+  `formulier` product is opened by GZAC: once the backend has prepared it,
+  `openExternalHost` posts the plugin SDK's `openExternal` event with the
+  form url, and GZAC opens it in a new tab (no `opener`) only when the url
+  lies within the *Open Formulieren* URL of the PDCA configuration
+  (manifest `x-external-link`, §3.4) and the user's click is still active,
+  then answers `openExternalResult`. When it does not open the form —
+  outside that URL, the click expired during a slow request, the browser
+  refused the tab, or a GZAC from before the event that never answers
+  (`unsupported` after two seconds) — a modal shows the link to copy, with
+  the reason (no browser dialog, see below).
 - **No browser dialogs** — without `allow-modals` the bundles never use
   `alert`/`confirm`/`prompt` (ESLint `no-alert`); confirmations are Carbon
   modals.
@@ -1836,7 +1943,14 @@ bundles, so nothing is loaded from third parties.
   which of the two applies. Choosing a product asks its startdatum (today
   by default, no past dates): the button reads *Nu aanvragen* for today on
   a plan past concept and *Plannen* otherwise, and the text says when the
-  instrument is requested. An instrument row shows its startdatum.
+  instrument is requested. An instrument row shows its startdatum. A
+  `formulier` product (`startSoort`, read from the producttype listing the
+  page already loads; the backend decides) reads *via formulier* in the
+  menu, asks no startdatum and opens its prefilled form in a new tab (§13.2)
+  while the page stays; on a plan in concept it is disabled (*"Via een
+  formulier aan te vragen zodra het plan is vastgesteld"*). The page then
+  says it shows as *Aangevraagd* once the form is submitted, and in an
+  evaluation records `PRODUCT_FORMULIER_GEOPEND`.
 - **Ingeplande instruments** show under their subdoel (earliest first) as
   *Gepland (concept)* or *Gepland* with *start <datum>*. The section
   header counts the subdoel's instruments by the status they show, only the
@@ -1853,8 +1967,11 @@ bundles, so nothing is loaded from third parties.
   the notification route, the Verzoek plugin or `aanmaak-instrument` is
   stuck. After a request the page polls with growing pauses — 2, 4, 8, then
   16 s — until the verzoek is no longer open or about a minute has passed,
-  and stops on unmount. When the Objecten API cannot be read the page says
-  so instead.
+  and stops on unmount. After opening a form the page does the same each
+  time the user returns to its tab (`visibilitychange`), also while the
+  verzoek has not appeared yet, until it has been seen; so *Aangevraagd*
+  appears without reloading and not before the form filed the verzoek.
+  When the Objecten API cannot be read the page says so instead.
 - **Lifecycle actions are use cases** (§6.3): every button that changes a
   status calls one backend endpoint; the close-plan modal shows the
   afsluitcheck first. A closed doel shows its register status and no

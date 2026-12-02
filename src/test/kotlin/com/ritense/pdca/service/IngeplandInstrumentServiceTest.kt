@@ -63,6 +63,7 @@ class IngeplandInstrumentServiceTest {
         )
         `when`(aanvragen.productUrn(anyValue(), anyValue())).thenAnswer { "urn:pdca:openproduct:producttype:${(it.arguments[1] as ProductType).code}" }
         `when`(aanvragen.start(anyValue(), anyValue(), anyValue(), anyValue())).thenReturn(InstrumentAanvraagService.Verzoek("http://objecten/1", "Up to date CV"))
+        `when`(aanvragen.startIngepland(anyValue(), anyValue(), anyValue(), anyValue())).thenReturn(InstrumentAanvraagService.Verzoek("http://objecten/1", "Up to date CV"))
         `when`(openProduct.getProducttype(producttypeUuid)).thenReturn(cv)
     }
 
@@ -75,7 +76,7 @@ class IngeplandInstrumentServiceTest {
         assertNull(aanvraag.verzoek)
         assertEquals(vandaag.toString(), aanvraag.ingepland!!.startdatum)
         assertEquals(urn, rijen.rows.values.single().productUrn)
-        verify(aanvragen).aanvraagbaar(producttypeUuid, cv)
+        verify(aanvragen).aanvraagbaar(producttypeUuid, cv, true)
         verify(aanvragen, never()).start(anyValue(), anyValue(), anyValue(), anyValue())
     }
 
@@ -92,13 +93,26 @@ class IngeplandInstrumentServiceTest {
     }
 
     @Test
+    fun `a request for a form product returns the form, with who opened it passed on`() {
+        val formulier = InstrumentAanvraagService.Formulier("http://formulieren/aanvraag/?initial_data_reference=p1", "Up to date CV", "http://objecten/p1")
+        `when`(aanvragen.start(doelUuid, producttypeUuid, vandaag, "procesbegeleider")).thenReturn(formulier)
+
+        val aanvraag = service.vraagAan(doelUuid, producttypeUuid, null, "procesbegeleider")
+
+        assertEquals(formulier, aanvraag.formulier)
+        assertNull(aanvraag.verzoek)
+        assertNull(aanvraag.ingepland)
+        assertTrue(rijen.rows.isEmpty())
+    }
+
+    @Test
     fun `a startdatum in the past, a product planned twice and one that cannot be requested are refused`() {
         val verleden = assertFailsWith<ResponseStatusException> { service.vraagAan(doelUuid, producttypeUuid, vandaag.minusDays(1)) }
         service.vraagAan(doelUuid, producttypeUuid, vandaag.plusDays(7))
         val dubbel = assertFailsWith<ResponseStatusException> { service.vraagAan(doelUuid, producttypeUuid, vandaag.plusDays(9)) }
         val ander = ProductType(UUID.randomUUID(), "ZONDER", "Zonder actie")
         `when`(openProduct.getProducttype(ander.uuid)).thenReturn(ander)
-        doThrow(ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "geen actie")).`when`(aanvragen).aanvraagbaar(ander.uuid, ander)
+        doThrow(ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "geen actie")).`when`(aanvragen).aanvraagbaar(ander.uuid, ander, true)
         val onmogelijk = assertFailsWith<ResponseStatusException> { service.vraagAan(doelUuid, ander.uuid, vandaag.plusDays(7)) }
 
         assertEquals(HttpStatus.BAD_REQUEST, verleden.statusCode)
@@ -118,7 +132,7 @@ class IngeplandInstrumentServiceTest {
 
         service.vraagAanWatKlaarStaat()
 
-        verify(aanvragen).start(doelUuid, producttypeUuid, vandaag.minusDays(2), vandaagRij.id)
+        verify(aanvragen).startIngepland(doelUuid, producttypeUuid, vandaag.minusDays(2), vandaagRij.id)
         assertEquals(setOf<Any>(toekomst.id, inConcept.id), rijen.rows.keys)
     }
 
@@ -127,9 +141,9 @@ class IngeplandInstrumentServiceTest {
         val geweigerd = rij(vandaag)
         val tijdelijk = rij(vandaag, doel = UUID.randomUUID())
         doThrow(ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Producttype 'CV' heeft geen actie 'StartInstrument'"))
-            .`when`(aanvragen).start(doelUuid, producttypeUuid, vandaag, geweigerd.id)
+            .`when`(aanvragen).startIngepland(doelUuid, producttypeUuid, vandaag, geweigerd.id)
         doThrow(RegisterErrors.unavailable(Register.OBJECTEN))
-            .`when`(aanvragen).start(tijdelijk.doelUuid, producttypeUuid, vandaag, tijdelijk.id)
+            .`when`(aanvragen).startIngepland(tijdelijk.doelUuid, producttypeUuid, vandaag, tijdelijk.id)
 
         service.vraagAanWatKlaarStaat()
 
@@ -140,8 +154,8 @@ class IngeplandInstrumentServiceTest {
 
         service.vraagAanWatKlaarStaat()
 
-        verify(aanvragen, org.mockito.Mockito.times(1)).start(doelUuid, producttypeUuid, vandaag, geweigerd.id)
-        verify(aanvragen, org.mockito.Mockito.times(2)).start(tijdelijk.doelUuid, producttypeUuid, vandaag, tijdelijk.id)
+        verify(aanvragen, org.mockito.Mockito.times(1)).startIngepland(doelUuid, producttypeUuid, vandaag, geweigerd.id)
+        verify(aanvragen, org.mockito.Mockito.times(2)).startIngepland(tijdelijk.doelUuid, producttypeUuid, vandaag, tijdelijk.id)
 
         service.wijzigStartdatum(geweigerd.id, vandaag)
         assertNull(rijen.rows[geweigerd.id]!!.fout, "changing the date (or retrying) clears the refusal")
@@ -156,7 +170,7 @@ class IngeplandInstrumentServiceTest {
         service.vraagAanWatKlaarStaat()
 
         assertEquals(setOf<Any>(geclaimd.id), rijen.rows.keys)
-        verify(aanvragen, never()).start(anyValue(), anyValue(), anyValue(), anyValue())
+        verify(aanvragen, never()).startIngepland(anyValue(), anyValue(), anyValue(), anyValue())
     }
 
     @Test
@@ -170,7 +184,7 @@ class IngeplandInstrumentServiceTest {
         val verzoek = service.vraagNuAan(rij.id)
 
         assertEquals("http://objecten/1", verzoek.objectUrl)
-        verify(aanvragen).start(doelUuid, producttypeUuid, vandaag, rij.id)
+        verify(aanvragen).startIngepland(doelUuid, producttypeUuid, vandaag, rij.id)
         assertTrue(rijen.rows.isEmpty())
     }
 

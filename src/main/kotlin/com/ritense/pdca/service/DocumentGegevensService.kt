@@ -165,6 +165,7 @@ class DocumentGegevensService(
             "ACTIE_STATUS" to "Actiestatus",
             "PRODUCT_AANGEVRAAGD" to "Instrument aangevraagd",
             "PRODUCT_INGEPLAND" to "Instrument gepland",
+            "PRODUCT_FORMULIER_GEOPEND" to "Formulier geopend voor instrument",
             "INSTRUMENT_STARTDATUM" to "Startdatum instrument",
             "INGEPLAND_VERWIJDERD" to "Gepland instrument verwijderd",
             "HOOFDDOEL_GEWISSELD" to "Hoofddoel gewisseld",

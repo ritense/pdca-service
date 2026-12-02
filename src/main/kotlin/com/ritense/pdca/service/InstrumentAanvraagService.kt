@@ -62,6 +62,17 @@ import java.util.concurrent.locks.ReentrantLock
  * dossier in GZAC, and the instrument's `zaak` field in Open Plan points at
  * the dossier.
  *
+ * A producttype whose actie has soort `formulier` needs data the plan does
+ * not hold: the app does not file the verzoek itself but puts the same data
+ * as a **prefill object** in the Objecten API (objecttype `prefillType`,
+ * with who opened it as `aangevraagdDoor`) and answers with the actie's
+ * `url` (an Open Formulieren form) carrying `initial_data_reference=<uuid>`
+ * of that object. The form shows the data prefilled, asks what is missing
+ * and on submission files the verzoek itself; from there on nothing differs.
+ * A prefill object that is never submitted is no verzoek and counts nowhere.
+ * Since nobody fills in a form for a job, such a product cannot be
+ * ingepland ([aanvraagbaar] with `voorInplannen`).
+ *
  * A verzoek is **open** as long as its instrument has not appeared: per doel
  * and product, the verzoeken outnumber the instruments with a dossier as
  * `zaak` ([openVerzoeken], oldest verzoeken matched first). The plan page
@@ -74,9 +85,11 @@ import java.util.concurrent.locks.ReentrantLock
  * replicas at the same moment can still both be filed.
  *
  * The actie's `mapping` (Open Product's DMN-mapping shape) is read as the
- * start recipe: the `static` items `soort` (`verzoek`, the only kind so
- * far), `type` (the objecttype URL of the verzoek) and `typeVersion`; every
- * other static item is copied into the verzoek data; and the items under
+ * start recipe: the `static` items `soort` (`verzoek` or `formulier`),
+ * `type` and `typeVersion` (the objecttype of the verzoek, for `verzoek`),
+ * `prefillType` and `prefillTypeVersion` (the objecttype of the prefill
+ * object, for `formulier`); every other static item is copied into the
+ * verzoek data; and the items under
  * the keys `plan`, `doel` and `producttype` map a value of that register
  * object (`regex` holds its path, e.g. `$.uuid`) onto a field (`name`) of
  * the verzoek data.
@@ -108,12 +121,22 @@ class InstrumentAanvraagService(
         /** Producttype parameter with the Open Plan instrumenttype (name or uuid) of the instrument. */
         const val INSTRUMENTTYPE_PARAMETER = "instrumenttype"
 
+        /** Query parameter of an Open Formulieren form with the uuid of its prefill object. */
+        private const val PREFILL_PARAMETER = "initial_data_reference"
+
         private const val SOORT_VERZOEK = "verzoek"
-        private val CONTROL_STATICS = setOf("soort", "type", "typeVersion")
+        private const val SOORT_FORMULIER = "formulier"
+        private val CONTROL_STATICS = setOf("soort", "type", "typeVersion", "prefillType", "prefillTypeVersion")
     }
 
-    /** Outcome of a request: the created verzoek object and the requested product. */
-    data class Verzoek(val objectUrl: String?, val productTitel: String)
+    /** Outcome of a request: a verzoek filed, or a form prepared that files it. */
+    sealed interface Uitkomst
+
+    /** The created verzoek object and the requested product. */
+    data class Verzoek(val objectUrl: String?, val productTitel: String) : Uitkomst
+
+    /** The form to open ([url] carries the prefill object's uuid) for the requested product. */
+    data class Formulier(val url: String, val productTitel: String, val prefillObjectUrl: String?) : Uitkomst
 
     /**
      * A verzoek whose instrument has not appeared in the plan yet. [aangevraagdOp]
@@ -145,6 +168,10 @@ class InstrumentAanvraagService(
         val soort: String,
         val objecttype: String?,
         val typeVersion: Int,
+        /** The form of a `formulier` actie: the actie's url (`direct_url` in Open Product). */
+        val url: String? = null,
+        val prefillObjecttype: String? = null,
+        val prefillTypeVersion: Int = 1,
         /** Static items other than the control ones; copied into the verzoek data. */
         val statics: Map<String, Any?>,
         /** Per source (`plan`, `doel`, `producttype`): field name → path into that object. */
@@ -152,15 +179,34 @@ class InstrumentAanvraagService(
     )
 
     /**
-     * Files the verzoek for a product under a doel, now. [startdatum] is the
-     * planned start of the instrument; an earlier date (one that passed
-     * while the plan was in concept) becomes today, since an instrument does
-     * not start before it is requested. [ingeplandInstrumentId] marks the
-     * verzoek of an ingepland instrument, so a retry finds it
-     * ([isIngediend]). Refused (409) for a plan in concept, a doel or plan
+     * Requests a product under a doel, now: files the verzoek, or for a
+     * `formulier` product puts the prefill object in place and returns the
+     * form; [aangevraagdDoor] (the user's login) goes into the prefill
+     * object. [startdatum] is the planned start of the instrument; an
+     * earlier date (one that passed while the plan was in concept) becomes
+     * today, since an instrument does not start before it is requested; a
+     * form starts today. Refused (409) for a plan in concept, a doel or plan
      * that no longer runs and a doel and product with an open verzoek.
      */
-    fun start(doelUuid: UUID, producttypeUuid: UUID, startdatum: LocalDate? = null, ingeplandInstrumentId: UUID? = null): Verzoek {
+    fun start(doelUuid: UUID, producttypeUuid: UUID, startdatum: LocalDate? = null, aangevraagdDoor: String? = null): Uitkomst =
+        vraagAan(doelUuid, producttypeUuid, startdatum, null, aangevraagdDoor)
+
+    /**
+     * Files the verzoek of an ingepland instrument, as [start] does;
+     * [ingeplandInstrumentId] marks the verzoek, so a retry finds it
+     * ([isIngediend]). A product that became a `formulier` product after it
+     * was ingepland is refused (422).
+     */
+    fun startIngepland(doelUuid: UUID, producttypeUuid: UUID, startdatum: LocalDate, ingeplandInstrumentId: UUID): Verzoek =
+        vraagAan(doelUuid, producttypeUuid, startdatum, ingeplandInstrumentId, null) as Verzoek
+
+    private fun vraagAan(
+        doelUuid: UUID,
+        producttypeUuid: UUID,
+        startdatum: LocalDate?,
+        ingeplandInstrumentId: UUID?,
+        aangevraagdDoor: String?
+    ): Uitkomst {
         val (doel, plan) = lopend(doelUuid)
         if (planConcept.inConcept(plan.uuid)) {
             throw ResponseStatusException(
@@ -173,7 +219,13 @@ class InstrumentAanvraagService(
         val vandaag = LocalDate.now()
         val start = startdatum?.takeIf { it.isAfter(vandaag) } ?: vandaag
         return requestLocks.withLock("$doelUuid $productUrn") {
-            fileVerzoek(doel, plan, producttypeUuid, producttype, productUrn, start, ingeplandInstrumentId)
+            weigerAlsOpen(doelUuid, productUrn, titel(producttypeUuid, producttype))
+            val actie = aanvraagbaar(producttypeUuid, producttype, voorInplannen = ingeplandInstrumentId != null || start.isAfter(vandaag))
+            if (actie.soort == SOORT_FORMULIER) {
+                prepareFormulier(actie, doel, plan, producttypeUuid, producttype, productUrn, aangevraagdDoor)
+            } else {
+                fileVerzoek(actie, doel, plan, producttypeUuid, producttype, productUrn, start, ingeplandInstrumentId)
+            }
         }
     }
 
@@ -199,23 +251,41 @@ class InstrumentAanvraagService(
 
     /**
      * The start recipe of a producttype, checked: it has a [START_ACTIE]
-     * actie of soort `verzoek` that names the verzoek objecttype. 422 with
-     * the reason otherwise.
+     * actie of soort `verzoek` that names the verzoek objecttype, or of soort
+     * `formulier` with a url and the prefill objecttype. A `formulier`
+     * product cannot be ingepland ([voorInplannen]). 422 with the reason
+     * otherwise.
      */
-    fun aanvraagbaar(producttypeUuid: UUID, producttype: ProductType): StartActie {
-        val titel = producttype.naam ?: producttype.code ?: producttypeUuid.toString()
+    fun aanvraagbaar(producttypeUuid: UUID, producttype: ProductType, voorInplannen: Boolean = false): StartActie {
+        val titel = titel(producttypeUuid, producttype)
         val actie = startActie(producttypeUuid, titel)
-        if (actie.soort != SOORT_VERZOEK) {
-            throw ResponseStatusException(
-                HttpStatus.UNPROCESSABLE_ENTITY,
-                "De startactie van '$titel' heeft soort '${actie.soort}'; alleen 'verzoek' wordt ondersteund"
-            )
-        }
-        if (actie.objecttype == null) {
-            throw ResponseStatusException(
-                HttpStatus.UNPROCESSABLE_ENTITY,
-                "De actie $START_ACTIE van '$titel' noemt geen objecttype van het verzoek " +
-                    "(static 'type' in de mapping); vul die in Open Product in"
+        fun onvolledig(reden: String): Nothing = throw ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, reden)
+        when (actie.soort) {
+            SOORT_VERZOEK -> if (actie.objecttype == null) {
+                onvolledig(
+                    "De actie $START_ACTIE van '$titel' noemt geen objecttype van het verzoek " +
+                        "(static 'type' in de mapping); vul die in Open Product in"
+                )
+            }
+            SOORT_FORMULIER -> {
+                if (actie.url == null) {
+                    onvolledig("De actie $START_ACTIE van '$titel' heeft geen formulier-url (direct_url in Open Product)")
+                }
+                if (actie.prefillObjecttype == null) {
+                    onvolledig(
+                        "De actie $START_ACTIE van '$titel' noemt geen objecttype van het prefill-object " +
+                            "(static 'prefillType' in de mapping); vul die in Open Product in"
+                    )
+                }
+                if (voorInplannen) {
+                    onvolledig(
+                        "'$titel' wordt via een formulier aangevraagd en kan niet worden ingepland; " +
+                            "open het formulier op de dag dat het instrument start, als het plan is vastgesteld"
+                    )
+                }
+            }
+            else -> onvolledig(
+                "De startactie van '$titel' heeft soort '${actie.soort}'; alleen 'verzoek' en 'formulier' worden ondersteund"
             )
         }
         return actie
@@ -226,8 +296,23 @@ class InstrumentAanvraagService(
         objectenGateway.listObjects(mapOf("type" to VERZOEK_TYPE, "data__ingeplandInstrumentId" to ingeplandInstrumentId.toString()))
             .isNotEmpty()
 
-    /** Files the verzoek for [doel] and [producttype], unless one is open already (409); runs under the lock of [start]. */
+    private fun titel(producttypeUuid: UUID, producttype: ProductType): String =
+        producttype.naam ?: producttype.code ?: producttypeUuid.toString()
+
+    /** 409 when a verzoek for this doel and product is open; runs under the lock of [start]. */
+    private fun weigerAlsOpen(doelUuid: UUID, productUrn: String, titel: String) {
+        openVerzoekVoor(doelUuid, productUrn)?.let { open ->
+            throw ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "'$titel' is voor dit doel al aangevraagd${open.aangevraagdOp?.let { " (${weergave(it)})" } ?: ""}; " +
+                    "het instrument verschijnt zodra GZAC het instrumentdossier heeft aangemaakt"
+            )
+        }
+    }
+
+    /** Files the verzoek for [doel] and [producttype]; runs under the lock of [start]. */
     private fun fileVerzoek(
+        actie: StartActie,
         doel: Doel,
         plan: Plan,
         producttypeUuid: UUID,
@@ -236,21 +321,70 @@ class InstrumentAanvraagService(
         startdatum: LocalDate,
         ingeplandInstrumentId: UUID?
     ): Verzoek {
+        val objecttype = checkNotNull(actie.objecttype) { "checked by aanvraagbaar" }
+        val verzoek = verzoekObject(actie, doel, plan, producttypeUuid, producttype, productUrn, startdatum, ingeplandInstrumentId)
+        val created = objectenGateway.createObject(
+            NewObject(
+                type = objecttype,
+                record = NewObjectRecord(typeVersion = actie.typeVersion, startAt = LocalDate.now().toString(), data = verzoek)
+            )
+        )
+        val code = producttype.code ?: producttypeUuid.toString()
+        log.info("Verzoek for product '$code' filed for doel ${doel.uuid} of plan ${plan.uuid}: ${created.url ?: "(no url)"}")
+        return Verzoek(created.url, titel(producttypeUuid, producttype))
+    }
+
+    /**
+     * Puts the prefill object of a `formulier` product in place: the verzoek
+     * as [fileVerzoek] would file it, plus [aangevraagdDoor], of the prefill
+     * objecttype. Returns the form url with the object's uuid; runs under
+     * the lock of [start].
+     */
+    private fun prepareFormulier(
+        actie: StartActie,
+        doel: Doel,
+        plan: Plan,
+        producttypeUuid: UUID,
+        producttype: ProductType,
+        productUrn: String,
+        aangevraagdDoor: String?
+    ): Formulier {
+        val url = checkNotNull(actie.url) { "checked by aanvraagbaar" }
+        val objecttype = checkNotNull(actie.prefillObjecttype) { "checked by aanvraagbaar" }
+        val prefill = verzoekObject(actie, doel, plan, producttypeUuid, producttype, productUrn, LocalDate.now(), null)
+        aangevraagdDoor?.let { prefill["aangevraagdDoor"] = it }
+        val created = objectenGateway.createObject(
+            NewObject(
+                type = objecttype,
+                record = NewObjectRecord(typeVersion = actie.prefillTypeVersion, startAt = LocalDate.now().toString(), data = prefill)
+            )
+        )
+        val uuid = created.uuid?.toString() ?: created.url?.trimEnd('/')?.substringAfterLast('/')
+            ?: throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "De Objecten API gaf het prefill-object geen uuid terug")
+        val code = producttype.code ?: producttypeUuid.toString()
+        log.info("Prefill object for product '$code' created for doel ${doel.uuid} of plan ${plan.uuid}: ${created.url ?: uuid}")
+        return Formulier(
+            url = url + (if ('?' in url) "&" else "?") + "$PREFILL_PARAMETER=$uuid",
+            productTitel = titel(producttypeUuid, producttype),
+            prefillObjectUrl = created.url
+        )
+    }
+
+    /** The verzoek's record data: `{type, bsn?, data}` with the plan, doel, subject, product and the recipe's values. */
+    private fun verzoekObject(
+        actie: StartActie,
+        doel: Doel,
+        plan: Plan,
+        producttypeUuid: UUID,
+        producttype: ProductType,
+        productUrn: String,
+        startdatum: LocalDate,
+        ingeplandInstrumentId: UUID?
+    ): MutableMap<String, Any?> {
         val doelUuid = doel.uuid
         val planUuid = plan.uuid
         val code = producttype.code ?: producttypeUuid.toString()
         val titel = producttype.naam ?: code
-        openVerzoekVoor(doelUuid, productUrn)?.let { open ->
-            throw ResponseStatusException(
-                HttpStatus.CONFLICT,
-                "'$titel' is voor dit doel al aangevraagd${open.aangevraagdOp?.let { " (${weergave(it)})" } ?: ""}; " +
-                    "het instrument verschijnt zodra GZAC het instrumentdossier heeft aangemaakt"
-            )
-        }
-
-        val actie = aanvraagbaar(producttypeUuid, producttype)
-        val objecttype = checkNotNull(actie.objecttype) { "checked by aanvraagbaar" }
-
         val (subjectId, bsn) = subjectOf(plan, doel)
         val data = linkedMapOf<String, Any?>(
             "planUuid" to planUuid.toString(),
@@ -279,14 +413,7 @@ class InstrumentAanvraagService(
         val verzoek = linkedMapOf<String, Any?>("type" to VERZOEK_TYPE)
         bsn?.let { verzoek["bsn"] = it }
         verzoek["data"] = data.filterValues { it != null }
-        val created = objectenGateway.createObject(
-            NewObject(
-                type = objecttype,
-                record = NewObjectRecord(typeVersion = actie.typeVersion, startAt = LocalDate.now().toString(), data = verzoek)
-            )
-        )
-        log.info("Verzoek for product '$code' filed for doel $doelUuid of plan $planUuid: ${created.url ?: "(no url)"}")
-        return Verzoek(created.url, titel)
+        return verzoek
     }
 
     // ------------------------------------------------------- open verzoeken
@@ -378,11 +505,11 @@ class InstrumentAanvraagService(
                 HttpStatus.UNPROCESSABLE_ENTITY,
                 "Producttype '$titel' heeft geen actie '$START_ACTIE' in Open Product en kan niet worden aangevraagd"
             )
-        return parseStartActie(actie.mapping)
+        return parseStartActie(actie.mapping, actie.url)
     }
 
-    /** Reads the start recipe out of an actie's mapping (Open Product's DMN-mapping shape, see the class doc). */
-    fun parseStartActie(mapping: JsonNode?): StartActie {
+    /** Reads the start recipe out of an actie's mapping (Open Product's DMN-mapping shape, see the class doc) and url. */
+    fun parseStartActie(mapping: JsonNode?, url: String? = null): StartActie {
         val root = mapping?.takeIf { it.isObject }
         val statics = root?.path("static")?.takeIf { it.isArray }.orEmpty()
             .mapNotNull { item ->
@@ -403,6 +530,9 @@ class InstrumentAanvraagService(
             soort = (statics["soort"] as? String)?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: SOORT_VERZOEK,
             objecttype = (statics["type"] as? String)?.trim()?.takeIf { it.isNotBlank() },
             typeVersion = statics["typeVersion"]?.toString()?.trim()?.toIntOrNull() ?: 1,
+            url = url?.trim()?.takeIf { it.isNotBlank() },
+            prefillObjecttype = (statics["prefillType"] as? String)?.trim()?.takeIf { it.isNotBlank() },
+            prefillTypeVersion = statics["prefillTypeVersion"]?.toString()?.trim()?.toIntOrNull() ?: 1,
             statics = statics.filterKeys { it !in CONTROL_STATICS },
             mappings = mappings
         )

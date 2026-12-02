@@ -27,6 +27,11 @@
   white-space: normal;
 }
 
+.pdca-menu-item:disabled {
+  cursor: not-allowed;
+  color: var(--cds-text-disabled, #a8a8a8);
+}
+
 /* Goal/Action cards */
 .pdca-goal-card {
   background: var(--cds-layer-01, #fff);

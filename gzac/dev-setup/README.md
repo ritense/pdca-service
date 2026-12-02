@@ -78,7 +78,7 @@ step.
 | Step | What | GZAC API |
 |---|---|---|
 | Name resolution | warns when this machine does not resolve `host.docker.internal` (below) | — |
-| Verzoek objecttype | `registers/setup-registers.sh`: the objecttype `InstrumentVerzoek` (fixed uuid `00000000-0000-4000-8000-0000dca00001`, published version 1 with `../objecttypen/instrument-verzoek.schema.json`) in the stack's Objecttypen API, registered in its Objecten API with read/write for the stack's API token; Django shells in the containers through `docker exec` | — |
+| Verzoek and prefill objecttypes | `registers/setup-registers.sh`: the objecttypes `InstrumentVerzoek` (fixed uuid `00000000-0000-4000-8000-0000dca00001`, published version 1 with `../objecttypen/instrument-verzoek.schema.json`) and `InstrumentPrefill` (`00000000-0000-4000-8000-0000dca00007`, with `../objecttypen/instrument-prefill.schema.json`) in the stack's Objecttypen API, registered in its Objecten API with read/write for the stack's API token; Django shells in the containers through `docker exec` | — |
 | Register plugins | uploads `plugins/<name>/dist/<name>-<version>.zip` of `openplan`, `openproduct`, `openklant` and `objecten` to the stack's plugin host (a package with other content replaces the one of the same version), waits for their discovery and creates or updates their configurations | `POST …/external-plugin/host/{id}/upload`, `GET …/definition`, `POST`/`PUT …/configuration` |
 | Verzoek route | an Objecttypen API configuration at `host.docker.internal:8011` and an Objecten API configuration at `host.docker.internal:8010` (below), the object management `InstrumentVerzoek`, the Verzoek plugin configuration (type `instrument` → case and process `instrument-verzoek`, copy strategy full) and the callback URL of the dev app's Notificaties API configuration | `/api/v1/plugin/configuration`, `/api/v1/object/management/configuration` |
 | Epistola templates | imports each catalog of `../epistola/catalogs/` (`pdca-documenten`, zipped from its `catalog.json` and `resources/`) into the Epistola Suite tenant as `local/<namespace>/<slug>`, the namespace being the tenant key padded with `0` to 3 characters; the import installs the release of its `catalog.json`; a catalog whose release the Suite has is left alone | Epistola Suite (API v2, `application/vnd.epistola.v2+json`): `GET /tenants/{tenant}/catalogs`, `POST …/catalogs/import` |
@@ -110,7 +110,8 @@ GZAC. Values written as `${NAME:default}` take the environment variable
 |---|---|---|
 | `PDCA_OPENPLAN_URL`, `PDCA_OPENPRODUCT_URL`, `PDCA_OPENKLANT_URL` and their `…_TOKEN` | the PDCA stack's registers as the plugin host container reaches them, their dev tokens | register plugin configurations |
 | `PDCA_OBJECTEN_URL`, `VALTIMO_OBJECTEN_API_TOKEN` | the stack's Objecten API, its fixture token | `objecten` plugin configuration |
-| `PDCA_VERZOEK_OBJECTTYPE_URL` | `http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001` | the objecttype the `objecten` plugin serves |
+| `PDCA_VERZOEK_OBJECTTYPE_URL` | `http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001` | the verzoek objecttype the `objecten` plugin serves |
+| `PDCA_PREFILL_OBJECTTYPE_URL` | `http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00007` | the prefill objecttype the `objecten` plugin may also create objects of |
 | `PDCA_APP_URL` | `http://localhost:7500` | the app as GZAC reaches it |
 | `PDCA_HOST_SECRET` | `dev-only-insecure-secret` | the secret GZAC signs its calls to the app with; the app's own default, so they match |
 | `PDCA_GZAC_CALLBACK_URL` | `http://localhost:8080` | GZAC as the app reaches it |

@@ -66,16 +66,22 @@ export function doelenActies(model: DoelenModel) {
 
   return {
     /**
-     * Requests a product from a startdatum. For today on a plan past concept
-     * the app files a verzoek and creates nothing in the plan itself; GZAC's
-     * instrument dossier picks it up and creates the instrument. Otherwise
-     * the backend plans it, and it is requested on its date.
+     * Requests a product from a startdatum (default today). For today on a
+     * plan past concept the app files a verzoek and creates nothing in the
+     * plan itself; GZAC's instrument dossier picks it up and creates the
+     * instrument. For a `formulier` product it returns the prefilled form
+     * instead, which files the verzoek once submitted; only the opening is
+     * recorded, the filing does not pass through here. Otherwise the backend
+     * plans it, and it is requested on its date.
      */
-    async vraagProductAan(producttype: ProductType, doelUuid: string, startdatum: string) {
+    async vraagProductAan(producttype: ProductType, doelUuid: string, startdatum?: string) {
       const aanvraag = await pdca.instrumenten.start(doelUuid, producttype.uuid, startdatum);
       const doel = { uuid: doelUuid, titel: model.doelTitel(doelUuid) ?? '' };
       if (aanvraag.verzoek) subdoel(doel, 'PRODUCT_AANGEVRAAGD', { naarWaarde: aanvraag.verzoek.productTitel });
-      else subdoel(doel, 'PRODUCT_INGEPLAND', { naarWaarde: `${producttype.naam} vanaf ${formatDate(startdatum)}` });
+      else if (aanvraag.formulier) subdoel(doel, 'PRODUCT_FORMULIER_GEOPEND', { naarWaarde: aanvraag.formulier.productTitel });
+      else if (aanvraag.ingepland) {
+        subdoel(doel, 'PRODUCT_INGEPLAND', { naarWaarde: `${producttype.naam} vanaf ${formatDate(aanvraag.ingepland.startdatum)}` });
+      }
       return aanvraag;
     },
 

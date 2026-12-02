@@ -1,19 +1,19 @@
 {
   "pluginId": "objecten",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "provider": "Ritense",
   "translations": {
     "en": {
       "name": "Objecten API",
-      "description": "Gives other plugins access to the verzoeken (objects of one objecttype) in an Objecten API (Objects API v2) through the contract nl.ritense.objecten@2.",
+      "description": "Gives other plugins access to the verzoeken (objects of one objecttype) in an Objecten API (Objects API v2) through the contract nl.ritense.objecten@2, and lets them create the prefill objects of Open Formulieren forms.",
       "contracts.nl.ritense.objecten@2.title": "Objecten API v2",
       "contracts.nl.ritense.objecten@2.operations.list.title": "List verzoeken",
-      "contracts.nl.ritense.objecten@2.operations.create.title": "Create a verzoek",
+      "contracts.nl.ritense.objecten@2.operations.create.title": "Create a verzoek or prefill object",
       "config.title.label": "Configuration name",
       "config.title.placeholder": "e.g. Objecten API production",
       "config.title.required": "Enter a name for this configuration",
       "config.connection.heading": "Connection to Objecten API",
-      "config.connection.intro": "The plugin lists and creates the objects of one objecttype in the Objects API v2 of this Objecten API, on behalf of the plugins bound to it.",
+      "config.connection.intro": "The plugin lists and creates the objects of the verzoek objecttype in the Objects API v2 of this Objecten API, and creates those of the prefill objecttype, on behalf of the plugins bound to it.",
       "config.objectenUrl.label": "Objecten API URL",
       "config.objectenUrl.help": "Base URL without /api/v2, as seen from the plugin host.",
       "config.objectenUrl.invalid": "Enter an absolute http(s) URL",
@@ -24,23 +24,26 @@
       "config.objectenToken.show": "Show token",
       "config.objectenToken.hide": "Hide token",
       "config.verzoekObjecttypeUrl.label": "Verzoek objecttype URL",
-      "config.verzoekObjecttypeUrl.help": "The objecttype of the verzoeken, as the Objecten API stores it on its objects. The plugin only lists and creates objects of this objecttype.",
+      "config.verzoekObjecttypeUrl.help": "The objecttype of the verzoeken, as the Objecten API stores it on its objects. The plugin only lists objects of this objecttype, and creates them.",
       "config.verzoekObjecttypeUrl.invalid": "Enter an absolute http(s) URL",
+      "config.prefillObjecttypeUrl.label": "Prefill objecttype URL (optional)",
+      "config.prefillObjecttypeUrl.help": "The objecttype of the prefill objects for Open Formulieren forms (products requested through a form). The plugin only creates objects of this objecttype, it never lists them. Leave empty when no product is requested through a form.",
+      "config.prefillObjecttypeUrl.invalid": "Enter an absolute http(s) URL, or leave empty",
       "config.localDefaults.button": "Use local development values",
       "config.egress.title": "Outbound access",
       "config.egress.subtitle": "The plugin may only call the Objecten API URL entered here; it is listed as a destination on the permissions step."
     },
     "nl": {
       "name": "Objecten API",
-      "description": "Geeft andere plugins toegang tot de verzoeken (objecten van één objecttype) in een Objecten API (Objects API v2) via het contract nl.ritense.objecten@2.",
+      "description": "Geeft andere plugins toegang tot de verzoeken (objecten van één objecttype) in een Objecten API (Objects API v2) via het contract nl.ritense.objecten@2, en laat ze de prefill-objecten van Open Formulieren-formulieren aanmaken.",
       "contracts.nl.ritense.objecten@2.title": "Objecten API v2",
       "contracts.nl.ritense.objecten@2.operations.list.title": "Verzoeken opvragen",
-      "contracts.nl.ritense.objecten@2.operations.create.title": "Verzoek aanmaken",
+      "contracts.nl.ritense.objecten@2.operations.create.title": "Verzoek of prefill-object aanmaken",
       "config.title.label": "Configuratienaam",
       "config.title.placeholder": "bijv. Objecten API productie",
       "config.title.required": "Geef deze configuratie een naam",
       "config.connection.heading": "Verbinding met Objecten API",
-      "config.connection.intro": "De plugin vraagt de objecten van één objecttype op in de Objects API v2 van deze Objecten API en maakt ze aan, namens de plugins die eraan gekoppeld zijn.",
+      "config.connection.intro": "De plugin vraagt de objecten van het verzoek-objecttype op in de Objects API v2 van deze Objecten API en maakt ze aan, en maakt die van het prefill-objecttype aan, namens de plugins die eraan gekoppeld zijn.",
       "config.objectenUrl.label": "Objecten API-URL",
       "config.objectenUrl.help": "Basis-URL zonder /api/v2, zoals de pluginhost die bereikt.",
       "config.objectenUrl.invalid": "Vul een absolute http(s)-URL in",
@@ -51,8 +54,11 @@
       "config.objectenToken.show": "Token tonen",
       "config.objectenToken.hide": "Token verbergen",
       "config.verzoekObjecttypeUrl.label": "Objecttype-URL van de verzoeken",
-      "config.verzoekObjecttypeUrl.help": "Het objecttype van de verzoeken, zoals de Objecten API het bij zijn objecten opslaat. De plugin vraagt alleen objecten van dit objecttype op en maakt alleen zulke objecten aan.",
+      "config.verzoekObjecttypeUrl.help": "Het objecttype van de verzoeken, zoals de Objecten API het bij zijn objecten opslaat. De plugin vraagt alleen objecten van dit objecttype op, en maakt ze aan.",
       "config.verzoekObjecttypeUrl.invalid": "Vul een absolute http(s)-URL in",
+      "config.prefillObjecttypeUrl.label": "Objecttype-URL van de prefill-objecten (optioneel)",
+      "config.prefillObjecttypeUrl.help": "Het objecttype van de prefill-objecten voor Open Formulieren-formulieren (producten die via een formulier worden aangevraagd). De plugin maakt alleen objecten van dit objecttype aan en vraagt ze nooit op. Laat leeg als geen product via een formulier wordt aangevraagd.",
+      "config.prefillObjecttypeUrl.invalid": "Vul een absolute http(s)-URL in, of laat leeg",
       "config.localDefaults.button": "Lokale ontwikkelwaarden gebruiken",
       "config.egress.title": "Uitgaande toegang",
       "config.egress.subtitle": "De plugin mag alleen de hier ingevulde Objecten API-URL aanroepen; die staat als bestemming bij de stap met rechten."
@@ -80,8 +86,15 @@
         "type": "string",
         "format": "uri",
         "title": "Verzoek objecttype URL",
-        "description": "URL of the objecttype of the verzoeken in the Objecttypen API, exactly as the Objecten API stores it on its objects (e.g. http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001 for the local dev stack). The plugin only lists and creates objects of this objecttype.",
+        "description": "URL of the objecttype of the verzoeken in the Objecttypen API, exactly as the Objecten API stores it on its objects (e.g. http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001 for the local dev stack). The plugin only lists objects of this objecttype, and creates them.",
         "default": "http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001"
+      },
+      "prefillObjecttypeUrl": {
+        "type": "string",
+        "format": "uri",
+        "title": "Prefill objecttype URL",
+        "description": "Optional. URL of the objecttype of the prefill objects for Open Formulieren forms in the Objecttypen API, exactly as the Objecten API stores it on its objects (e.g. http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00007 for the local dev stack). The plugin also creates objects of this objecttype, but never lists them.",
+        "default": "http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00007"
       }
     },
     "required": [
@@ -113,7 +126,7 @@
         },
         {
           "key": "create",
-          "title": "Create a verzoek",
+          "title": "Create a verzoek or prefill object",
           "outputs": [
             "status",
             "body"

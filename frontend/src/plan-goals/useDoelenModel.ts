@@ -57,7 +57,7 @@ export function useDoelenData(plan: Plan, details: PlanDetails) {
   const voortgangOpties = useResource(() => pdca.voortgangStatussen(plan.uuid), [plan.uuid]);
   const caseConfig = useCaseConfig(details.caseDefinitionKey);
   const producttypen = useResource(() => openproduct.producttypen.list(), []);
-  const { verzoeken, volg } = useOpenVerzoeken(plan.uuid, planData.reload);
+  const { verzoeken, volg, volgFormulier } = useOpenVerzoeken(plan.uuid, planData.reload);
   const ingepland = useResource(() => pdca.instrumenten.ingepland(plan.uuid), [plan.uuid]);
 
   const herlaadPlanData = planData.reload;
@@ -77,6 +77,7 @@ export function useDoelenData(plan: Plan, details: PlanDetails) {
     verzoeken,
     ingepland,
     volgVerzoek: volg,
+    volgFormulier,
     herlaad,
   };
 }

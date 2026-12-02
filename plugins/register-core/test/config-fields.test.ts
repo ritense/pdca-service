@@ -21,6 +21,7 @@ const FIELDS: ConfigField[] = [
   {key: "registerUrl", kind: "baseUrl", localDefault: "http://localhost:1"},
   {key: "registerToken", kind: "secret", localDefault: "t"},
   {key: "typeUrl", kind: "url", localDefault: "http://localhost:2/types/1"},
+  {key: "extraUrl", kind: "url", optional: true, localDefault: "http://localhost:2/types/2"},
 ];
 
 describe("configuration screen logic", () => {
@@ -37,5 +38,13 @@ describe("configuration screen logic", () => {
     expect(fieldValid(FIELDS[2], "not a url", false)).toBe(false);
     expect(fieldValid(FIELDS[1], "", false)).toBe(false);
     expect(fieldValid(FIELDS[1], "", true)).toBe(true);
+  });
+
+  it("leaves an empty optional URL out, but checks one that is entered", () => {
+    expect(fieldValid(FIELDS[3], " ", false)).toBe(true);
+    expect(fieldValid(FIELDS[3], "not a url", false)).toBe(false);
+    expect(configurationData(FIELDS, {registerUrl: "http://r", typeUrl: "http://t", extraUrl: " "})).not.toHaveProperty("extraUrl");
+    expect(configurationData(FIELDS, {registerUrl: "http://r", typeUrl: "http://t", extraUrl: " http://e/2 "}))
+      .toMatchObject({extraUrl: "http://e/2"});
   });
 });

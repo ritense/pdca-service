@@ -1,7 +1,7 @@
 import React, { Dispatch } from 'react';
 import { AccordionItem, Button, Checkbox, Select, SelectItem, Tag, TextInput } from '@carbon/react';
 import { Add, TrashCan } from '@carbon/react/icons';
-import { heeftStartActie, ProductType } from '../shared/api';
+import { heeftStartActie, ProductType, startSoort } from '../shared/api';
 import { formatDate, vandaag } from '../shared/dates';
 import { doelgroepVoorSubject, producttypenVoorDoel, subdoelTypenVoorHoofddoel } from '../shared/labels';
 import { subjectUrn } from '../shared/urn';
@@ -124,12 +124,14 @@ export function InstrumentenSectie(props: SectieProps) {
   /**
    * The producttypen that can be requested under the row's subdoel, as on
    * the plan page: scoped to the subdoel and the subject's doelgroep, and
-   * requestable (a StartInstrument actie in Open Product).
+   * requestable (a StartInstrument actie in Open Product). Not those
+   * requested through a form: the intake plans its instruments, and a form
+   * product cannot be planned.
    */
   const productOpties = (rij: InstrumentRij): ProductType[] => {
     const doelNaam = rij.doel || gekozenSubdoelen[0];
     return producttypenVoorDoel(registers.producttypen, registers.doeltypen.find(t => t.doelType === doelNaam), doelgroep)
-      .filter(heeftStartActie)
+      .filter(p => heeftStartActie(p) && startSoort(p) === 'verzoek')
       .sort((a, b) => a.naam.localeCompare(b.naam));
   };
   const wijzig = (key: number, wijziging: Record<string, unknown>) => dispatch({ type: 'wijzigRij', sectie: 'instrumenten', key, wijziging });

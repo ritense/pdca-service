@@ -187,9 +187,10 @@ export function SubdoelCard({ doel, model, producttypen, verzoeken, ingepland, h
                 {/* Producttypen with a StartInstrument actie in Open Product that fit
                     this subdoel: choosing one asks its startdatum. For today on a plan
                     past concept a verzoek is filed and the instrument appears once
-                    GZAC's instrument dossier has created it; otherwise it is gepland. */}
+                    GZAC's instrument dossier has created it; otherwise it is gepland.
+                    A product requested through a form opens that form instead. */}
                 {aanvraagbaar && aanvraagbaar.length > 0 && (
-                  <ProductMenu producttypen={aanvraagbaar}
+                  <ProductMenu producttypen={aanvraagbaar} planInConcept={handlers.planInConcept}
                     disabled={!actief ? 'Alleen bij een actief doel' : handlers.vergrendeld ? VERGRENDELD_HINT : null}
                     onKies={p => handlers.kiesProduct(p, doel.uuid)} />
                 )}

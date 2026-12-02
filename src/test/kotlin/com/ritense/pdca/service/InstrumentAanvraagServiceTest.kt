@@ -204,7 +204,7 @@ class InstrumentAanvraagServiceTest {
         val ingeplandId = UUID.randomUUID()
         val volgendeWeek = LocalDate.now().plusDays(7)
 
-        service.start(doelUuid, producttypeUuid, volgendeWeek, ingeplandId)
+        service.startIngepland(doelUuid, producttypeUuid, volgendeWeek, ingeplandId)
         service.start(doelUuid, producttypeUuid, LocalDate.now().minusDays(3))
 
         val data = filed.map { tree(it.record.data).path("data") }
@@ -212,6 +212,98 @@ class InstrumentAanvraagServiceTest {
         assertEquals(ingeplandId.toString(), data[0].path("ingeplandInstrumentId").asText())
         assertEquals(LocalDate.now().toString(), data[1].path("startdatum").asText())
         assertTrue(data[1].path("ingeplandInstrumentId").isMissingNode)
+    }
+
+    private fun formulierProduct(producttypeUuid: UUID, url: String? = "http://formulieren/instrument-aanvraag/", prefillType: String? = PREFILL_TYPE) {
+        `when`(openPlan.getDoel(doelUuid)).thenReturn(Doel(uuid = doelUuid, status = "actief", plannen = listOf(PlanRef(planUuid, "actief"))))
+        `when`(openPlan.getPlan(planUuid)).thenReturn(Plan(uuid = planUuid, status = "actief"))
+        `when`(openPlan.listInstrumenten(doelUuid)).thenReturn(emptyList())
+        `when`(openProduct.getProducttype(producttypeUuid)).thenReturn(ProductType(producttypeUuid, "FINANCIELE-INTAKE", "Financiele Intake"))
+        val statics = listOfNotNull(
+            mapOf("name" to "soort", "value" to "formulier"),
+            prefillType?.let { mapOf("name" to "prefillType", "value" to it) },
+            mapOf("name" to "prefillTypeVersion", "value" to "2"),
+            mapOf("name" to "kanaal", "value" to "plan")
+        )
+        `when`(openProduct.listActies(producttypeUuid)).thenReturn(
+            listOf(Actie(naam = InstrumentAanvraagService.START_ACTIE, url = url, mapping = tree(mapOf("static" to statics))))
+        )
+    }
+
+    @Test
+    fun `a form product gets a prefill object with the verzoek's data and who opened it, and no verzoek`() {
+        val producttypeUuid = UUID.randomUUID()
+        formulierProduct(producttypeUuid)
+        val created = CopyOnWriteArrayList<NewObject>()
+        `when`(objecten.createObject(anyValue())).thenAnswer {
+            created += it.arguments[0] as NewObject
+            ObjectRef(url = "http://objecten/api/v2/objects/$PREFILL_UUID", uuid = UUID.fromString(PREFILL_UUID))
+        }
+
+        val uitkomst = service.start(doelUuid, producttypeUuid, aangevraagdDoor = "procesbegeleider")
+
+        val formulier = uitkomst as InstrumentAanvraagService.Formulier
+        assertEquals("http://formulieren/instrument-aanvraag/?initial_data_reference=$PREFILL_UUID", formulier.url)
+        assertEquals("Financiele Intake", formulier.productTitel)
+        val prefill = created.single()
+        assertEquals(PREFILL_TYPE, prefill.type)
+        assertEquals(2, prefill.record.typeVersion)
+        val record = tree(prefill.record.data)
+        assertEquals("instrument", record.path("type").asText())
+        assertEquals("procesbegeleider", record.path("aangevraagdDoor").asText())
+        val data = record.path("data")
+        assertEquals(doelUuid.toString(), data.path("doelUuid").asText())
+        assertEquals("urn:pdca:openproduct:producttype:FINANCIELE-INTAKE", data.path("productUrn").asText())
+        assertEquals(LocalDate.now().toString(), data.path("startdatum").asText())
+        assertEquals("plan", data.path("kanaal").asText())
+        assertTrue(data.path("prefillType").isMissingNode && data.path("soort").isMissingNode)
+    }
+
+    @Test
+    fun `the prefill reference joins a form url that has a query already`() {
+        val producttypeUuid = UUID.randomUUID()
+        formulierProduct(producttypeUuid, url = "http://formulieren/aanvraag/?taal=nl")
+        `when`(objecten.createObject(anyValue())).thenReturn(ObjectRef(url = "http://objecten/api/v2/objects/$PREFILL_UUID"))
+
+        val formulier = service.start(doelUuid, producttypeUuid) as InstrumentAanvraagService.Formulier
+
+        assertEquals("http://formulieren/aanvraag/?taal=nl&initial_data_reference=$PREFILL_UUID", formulier.url)
+    }
+
+    @Test
+    fun `a form product is refused without url or prefill objecttype, for an ingepland instrument and with an open verzoek`() {
+        val zonderUrl = UUID.randomUUID().also { formulierProduct(it, url = null) }
+        assertTrue(assertFailsWith<ResponseStatusException> { service.start(doelUuid, zonderUrl) }.reason!!.contains("geen formulier-url"))
+
+        val zonderPrefill = UUID.randomUUID().also { formulierProduct(it, prefillType = null) }
+        assertTrue(assertFailsWith<ResponseStatusException> { service.start(doelUuid, zonderPrefill) }.reason!!.contains("'prefillType'"))
+
+        val ingepland = UUID.randomUUID().also { formulierProduct(it) }
+        val fout = assertFailsWith<ResponseStatusException> { service.startIngepland(doelUuid, ingepland, LocalDate.now(), UUID.randomUUID()) }
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, fout.statusCode)
+        assertTrue(fout.reason!!.contains("kan niet worden ingepland"), fout.reason)
+
+        `when`(objecten.listObjects(mapOf("type" to "instrument", "data__doelUuid" to doelUuid.toString()))).thenReturn(
+            listOf(RegisterObject(record = ObjectRecord(data = tree(mapOf("type" to "instrument", "data" to mapOf(
+                "doelUuid" to doelUuid.toString(), "productUrn" to "urn:pdca:openproduct:producttype:FINANCIELE-INTAKE"
+            ))))))
+        )
+        assertEquals(HttpStatus.CONFLICT, assertFailsWith<ResponseStatusException> { service.start(doelUuid, ingepland) }.statusCode)
+        verify(objecten, never()).createObject(anyValue())
+    }
+
+    @Test
+    fun `a form product cannot be ingepland, a verzoek product can`() {
+        val producttypeUuid = UUID.randomUUID().also { formulierProduct(it) }
+        val producttype = openProduct.getProducttype(producttypeUuid)
+
+        assertEquals("formulier", service.aanvraagbaar(producttypeUuid, producttype).soort)
+        val fout = assertFailsWith<ResponseStatusException> { service.aanvraagbaar(producttypeUuid, producttype, voorInplannen = true) }
+        assertEquals(
+            "'Financiele Intake' wordt via een formulier aangevraagd en kan niet worden ingepland; " +
+                "open het formulier op de dag dat het instrument start, als het plan is vastgesteld",
+            fout.reason
+        )
     }
 
     private fun verzoek(productUrn: String, op: OffsetDateTime) =
@@ -284,6 +376,11 @@ class InstrumentAanvraagServiceTest {
         val data = service.resolveMappings(actie, mapOf("producttype" to objectMapper.valueToTree(producttype)))
 
         assertEquals(mapOf<String, Any?>("doelgroep" to "burgers"), data)
+    }
+
+    private companion object {
+        const val PREFILL_TYPE = "http://objecttypen/api/v2/objecttypes/prefill"
+        const val PREFILL_UUID = "44444444-4444-4444-4444-444444444444"
     }
 
     private fun tree(value: Any) = objectMapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(value)

@@ -1,6 +1,6 @@
 {
   "name": "objecten-plugin",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Valtimo external plugin providing the nl.ritense.objecten@2 contract on top of Objecten API",
   "private": true,
   "scripts": {

@@ -134,8 +134,12 @@ class GzacConfigurationTest {
         assertEquals(Register.entries.map { it.key }.toSet(), devValues.pluginHost.configurations.map { it.pluginId }.toSet())
         devValues.pluginHost.configurations.forEach { configuration ->
             val manifest = objectMapper.readTree(File("plugins/${configuration.pluginId}/manifest.json"))
-            val required = manifest.path("configurationSchema").path("required").map { it.asText() }.toSet()
-            assertEquals(required, configuration.properties.fieldNames().asSequence().toSet(), "properties of ${configuration.pluginId}")
+            val schema = manifest.path("configurationSchema")
+            val required = schema.path("required").map { it.asText() }.toSet()
+            val declared = schema.path("properties").fieldNames().asSequence().toSet()
+            val configured = configuration.properties.fieldNames().asSequence().toSet()
+            assertTrue(configured.containsAll(required), "required properties of ${configuration.pluginId}: $required, configured: $configured")
+            assertTrue(declared.containsAll(configured), "properties of ${configuration.pluginId} the manifest does not declare: ${configured - declared}")
             assertEquals(
                 manifest.path("permissions").path("capabilities").map { it.asText() }.toSet(),
                 configuration.grantedCapabilities.toSet(),

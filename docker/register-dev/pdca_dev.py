@@ -1,5 +1,5 @@
-# Local-dev settings for the Open Plan, Open Product and Open Klant containers
-# in docker-compose.yml. Mounted as `<register>/conf/pdca_dev.py` and selected
+# Local-dev settings for the Open Plan, Open Product, Open Klant and Open
+# Formulieren containers in docker-compose.yml. Mounted as `<register>/conf/pdca_dev.py` and selected
 # with DJANGO_SETTINGS_MODULE=<register>.conf.pdca_dev; it extends the
 # register's own `docker` settings next to it.
 #
@@ -7,8 +7,9 @@
 # 1. gives every register its own CSRF cookie. The registers all run on
 #    localhost and browsers share cookies across ports, so the default
 #    `csrftoken` of one admin would invalidate the open forms of another.
-# 2. honours DISABLE_2FA, which Open Plan's `docker` settings ignore (only
-#    its `dev` settings read it), so its admin does not demand a 2FA setup.
+# 2. honours DISABLE_2FA, which the `docker` settings of Open Plan and Open
+#    Formulieren ignore (only their `dev` settings read it), so the admin
+#    does not demand a 2FA setup.
 # 3. with PDCA_ADMIN_AUTOLOGIN=true, logs every visitor of /admin/ in as the
 #    dev superuser `admin`, so the admin pages open logged in.
 import importlib

@@ -17,8 +17,8 @@
 import {renderConfigForm} from "../../register-core/frontend/config-form";
 
 // Local GZAC stack (gzac-docker-compose): Objecten API on host port 8010 with its fixture token, and
-// the InstrumentVerzoek objecttype gzac/dev-setup/registers/setup-registers.sh creates in the stack's
-// Objecttypen API; all seen from the plugin host container.
+// the InstrumentVerzoek and InstrumentPrefill objecttypes gzac/dev-setup/registers/setup-registers.sh
+// creates in the stack's Objecttypen API; all seen from the plugin host container.
 renderConfigForm({
   defaultTitle: "Objecten API",
   fields: [
@@ -29,6 +29,13 @@ renderConfigForm({
       kind: "url",
       placeholder: "https://objecttypen.example.nl/api/v2/objecttypes/<uuid>",
       localDefault: "http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001",
+    },
+    {
+      key: "prefillObjecttypeUrl",
+      kind: "url",
+      optional: true,
+      placeholder: "https://objecttypen.example.nl/api/v2/objecttypes/<uuid>",
+      localDefault: "http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00007",
     },
   ],
 });
