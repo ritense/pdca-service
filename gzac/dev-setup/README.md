@@ -43,7 +43,7 @@ Configure GZAC for PDCA? [y/n]
   the Verzoek plugin configuration and Notificaties API callback URL, the
   Epistola catalog `pdca-documenten` with the release of its `catalog.json`
   in the Epistola Suite (or that the Suite does not answer), the PDCA app's
-  registration and configuration with its four contract bindings and its
+  registration and configuration with its five contract bindings and its
   properties (`documentProces`), the case definitions, imported and active,
   and the system process `pdca-document`, imported with its process links
   on the PDCA configuration and an existing Epistola configuration.
@@ -79,12 +79,12 @@ step.
 |---|---|---|
 | Name resolution | warns when this machine does not resolve `host.docker.internal` (below) | — |
 | Verzoek and prefill objecttypes | `registers/setup-registers.sh`: the objecttypes `InstrumentVerzoek` (fixed uuid `00000000-0000-4000-8000-0000dca00001`, published version 1 with `../objecttypen/instrument-verzoek.schema.json`) and `InstrumentPrefill` (`00000000-0000-4000-8000-0000dca00007`, with `../objecttypen/instrument-prefill.schema.json`) in the stack's Objecttypen API, registered in its Objecten API with read/write for the stack's API token; Django shells in the containers through `docker exec` | — |
-| Register plugins | uploads `plugins/<name>/dist/<name>-<version>.zip` of `openplan`, `openproduct`, `openklant` and `objecten` to the stack's plugin host (a package with other content replaces the one of the same version), waits for their discovery and creates or updates their configurations | `POST …/external-plugin/host/{id}/upload`, `GET …/definition`, `POST`/`PUT …/configuration` |
+| Register plugins | uploads `plugins/<name>/dist/<name>-<version>.zip` of `openplan`, `openproduct`, `openklant`, `openorganisatie` and `objecten` to the stack's plugin host (a package with other content replaces the one of the same version), waits for their discovery and creates or updates their configurations | `POST …/external-plugin/host/{id}/upload`, `GET …/definition`, `POST`/`PUT …/configuration` |
 | Verzoek route | an Objecttypen API configuration at `host.docker.internal:8011` and an Objecten API configuration at `host.docker.internal:8010` (below), the object management `InstrumentVerzoek`, the Verzoek plugin configuration (type `instrument` → case and process `instrument-verzoek`, copy strategy full) and the callback URL of the dev app's Notificaties API configuration | `/api/v1/plugin/configuration`, `/api/v1/object/management/configuration` |
 | Epistola templates | imports each catalog of `../epistola/catalogs/` (`pdca-documenten`, zipped from its `catalog.json` and `resources/`) into the Epistola Suite tenant as `local/<namespace>/<slug>`, the namespace being the tenant key padded with `0` to 3 characters; the import installs the release of its `catalog.json`; a catalog whose release the Suite has is left alone | Epistola Suite (API v2, `application/vnd.epistola.v2+json`): `GET /tenants/{tenant}/catalogs`, `POST …/catalogs/import` |
 | PDCA app | registers the app as external app (URL app) with its secret, callback URL and frontend origin, or re-applies them | `POST …/host`, `PATCH …/host/{id}/connection` |
 | Building blocks | imports the task building block `../bouwblokken/pdca-taak.zip` when GZAC does not hold its version yet, before the case definitions that link it; its PDCA links name no configuration (the app maps the plan case types' links itself) | `POST …/building-block/import`, `GET …/building-block/{key}/version/{tag}` |
-| PDCA configuration *(needs the app)* | waits until GZAC has discovered the app's manifest (accepting a changed manifest of the same version), then creates or updates the configuration with exactly the manifest's grants and the four contract bindings | `GET …/definition`, `POST`/`PUT …/configuration` |
+| PDCA configuration *(needs the app)* | waits until GZAC has discovered the app's manifest (accepting a changed manifest of the same version), then creates or updates the configuration with exactly the manifest's grants and the five contract bindings | `GET …/definition`, `POST`/`PUT …/configuration` |
 | Case definitions *(needs the app)* | imports the five zips of `../case-definitions/` that GZAC does not hold yet, mapping their placeholder configuration id to the PDCA configuration, activates them, and gives `instrument-verzoek` its zaak type link | `POST /api/management/v1/case/import`, `POST …/case-definition/{key}/version/{tag}/active` |
 | Document process *(needs the app)* | imports `../system-processes/pdca-document.zip`, mapping its PDCA placeholder to the PDCA configuration and its Epistola placeholder to the dev app's Epistola plugin configuration (looked up, not assumed by id; without one the step fails: the Valtimo dev app only has it on the Epistola branch) | `POST …/process-definition/import`, `GET …/process-definition/key/{key}` |
 
@@ -108,7 +108,7 @@ GZAC. Values written as `${NAME:default}` take the environment variable
 
 | Variable | Default | What |
 |---|---|---|
-| `PDCA_OPENPLAN_URL`, `PDCA_OPENPRODUCT_URL`, `PDCA_OPENKLANT_URL` and their `…_TOKEN` | the PDCA stack's registers as the plugin host container reaches them, their dev tokens | register plugin configurations |
+| `PDCA_OPENPLAN_URL`, `PDCA_OPENPRODUCT_URL`, `PDCA_OPENKLANT_URL`, `PDCA_OPENORGANISATIE_URL` and their `…_TOKEN` | the PDCA stack's registers as the plugin host container reaches them, their dev tokens | register plugin configurations |
 | `PDCA_OBJECTEN_URL`, `VALTIMO_OBJECTEN_API_TOKEN` | the stack's Objecten API, its fixture token | `objecten` plugin configuration |
 | `PDCA_VERZOEK_OBJECTTYPE_URL` | `http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001` | the verzoek objecttype the `objecten` plugin serves |
 | `PDCA_PREFILL_OBJECTTYPE_URL` | `http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00007` | the prefill objecttype the `objecten` plugin may also create objects of |

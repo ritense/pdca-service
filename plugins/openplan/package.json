@@ -1,7 +1,7 @@
 {
   "name": "openplan-plugin",
-  "version": "2.0.0",
-  "description": "Valtimo external plugin providing the nl.ritense.openplan@2 contract on top of Open Plan",
+  "version": "3.0.0",
+  "description": "Valtimo external plugin providing the nl.ritense.openplan@3 contract on top of Open Plan",
   "private": true,
   "scripts": {
     "build": "valtimo-plugin-build --input src/plugin.ts --output dist/plugin.wasm",

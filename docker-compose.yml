@@ -4,6 +4,7 @@
 #   openplan-*       Maykin Open Plan   (plannen register, http://localhost:7501)
 #   openproduct-*    Maykin Open Product (producttypen register, http://localhost:7502)
 #   openklant-*      Maykin Open Klant  (klantinteracties register, http://localhost:7504)
+#   openorganisatie-* Maykin Open Organisatie (medewerkers register, http://localhost:7506)
 #   openforms-*      Open Formulieren with the demo form of the form route
 #                    (http://localhost:7505/instrument-aanvraag/)
 #   pdca-app         The app itself (http://localhost:7500) — only with --profile app
@@ -13,25 +14,27 @@
 #   docker compose up -d                           # deps only, app via ./gradlew bootRun
 #   docker compose --profile app up -d --build     # entire stack in Docker
 #
-# The 7500-7505 block (app itself on 7500) deliberately avoids every port used
+# The 7500-7506 block (app itself on 7500) deliberately avoids every port used
 # by the Valtimo project and its dependencies: GZAC stack (8001-8012, 8080,
 # 8081), plugin host samples (8090-8108), module databases (33xx, 543xx),
 # opensearch (3920x) and rabbitmq (4567x, 5567x).
 #
 # Open Plan has no published Docker image yet, so it is built from GitHub source
 # (pinned commit) on first `docker compose up`; subsequent runs use the cached
-# image. Open Product and Open Klant are pulled from Docker Hub. The app never
-# calls the registers itself: it reaches them through GZAC and the register
-# plugins (openplan, openproduct, openklant). A plugin host running in Docker
-# on this machine reaches the registers at http://host.docker.internal:7501,
-# :7502 and :7504 (the URLs configured in those plugins).
+# image. Open Product, Open Klant and Open Organisatie are pulled from Docker
+# Hub. The app never calls the registers itself: it reaches them through GZAC
+# and the register plugins (openplan, openproduct, openklant, openorganisatie).
+# A plugin host running in Docker on this machine reaches the registers at
+# http://host.docker.internal:7501, :7502, :7504 and :7506 (the URLs
+# configured in those plugins).
 #
 # The *-init one-shot services run migrations, create an `admin`/`admin`
 # superuser and provision fixed dev API tokens (see docker/*/init.py) that match
 # the local development values of the register plugins — no manual setup needed.
 #
 # Admin UIs: http://localhost:7501/admin/, http://localhost:7502/admin/,
-# http://localhost:7504/admin/ and http://localhost:7505/admin/ (admin/admin).
+# http://localhost:7504/admin/, http://localhost:7506/admin/ and
+# http://localhost:7505/admin/ (admin/admin).
 # The registers and Open Formulieren run with the dev settings in
 # docker/register-dev/pdca_dev.py: a CSRF cookie per register,
 # DISABLE_2FA honoured, and every admin visitor logged in as `admin` unless
@@ -298,6 +301,78 @@ services:
       openklant-init:
         condition: service_completed_successfully
 
+  # ------------------------- Open Organisatie -------------------------
+  # The image is published for linux/amd64 only (emulated on Apple silicon).
+
+  openorganisatie-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - ./docker/openorganisatie/init-db.sql:/docker-entrypoint-initdb.d/init_db.sql:ro
+      - openorganisatie-db-data:/var/lib/postgresql/data
+
+  openorganisatie-redis:
+    image: redis:7-alpine
+
+  openorganisatie-init:
+    image: maykinmedia/open-organisatie:0.2.0
+    platform: linux/amd64
+    environment: &openorganisatie-env
+      DJANGO_SETTINGS_MODULE: openorganisatie.conf.pdca_dev
+      PDCA_ADMIN_AUTOLOGIN: ${PDCA_ADMIN_AUTOLOGIN:-true}
+      SECRET_KEY: pdca-dev-only-openorganisatie-secret
+      DB_NAME: openorganisatie
+      DB_USER: openorganisatie
+      DB_HOST: openorganisatie-db
+      ALLOWED_HOSTS: "*"
+      CACHE_DEFAULT: openorganisatie-redis:6379/0
+      CACHE_AXES: openorganisatie-redis:6379/1
+      CELERY_BROKER_URL: redis://openorganisatie-redis:6379/2
+      CELERY_RESULT_BACKEND: redis://openorganisatie-redis:6379/2
+      NOTIFICATIONS_DISABLED: "true"
+      DISABLE_2FA: "true"
+      OTEL_SDK_DISABLED: "true"
+      PGHOST: openorganisatie-db
+      PGPORT: "5432"
+    volumes:
+      - ./docker/register-dev/pdca_dev.py:/app/src/openorganisatie/conf/pdca_dev.py:ro
+      - ./docker/openorganisatie/init.py:/init/init.py:ro
+      - ./docker/openorganisatie/reference_data.py:/init/reference_data.py:ro
+    command:
+      - sh
+      - -c
+      - >-
+        until pg_isready; do echo 'waiting for openorganisatie-db...'; sleep 1; done
+        && python src/manage.py migrate
+        && python src/manage.py shell -c "exec(open('/init/init.py').read())"
+        && python src/manage.py shell -c "exec(open('/init/reference_data.py').read())"
+    restart: "no"
+    depends_on:
+      - openorganisatie-db
+
+  openorganisatie:
+    image: maykinmedia/open-organisatie:0.2.0
+    platform: linux/amd64
+    environment: *openorganisatie-env
+    volumes:
+      - ./docker/register-dev/pdca_dev.py:/app/src/openorganisatie/conf/pdca_dev.py:ro
+    ports:
+      - "7506:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/admin/login/')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      openorganisatie-db:
+        condition: service_started
+      openorganisatie-redis:
+        condition: service_started
+      openorganisatie-init:
+        condition: service_completed_successfully
+
   # --------------------------- Open Formulieren ---------------------------
   # The form of the form route (ARCHITECTURE §6.2): FINANCIELE-INTAKE is
   # requested through http://localhost:7505/instrument-aanvraag/, which reads
@@ -403,4 +478,5 @@ volumes:
   openplan-db-data:
   openproduct-db-data:
   openklant-db-data:
+  openorganisatie-db-data:
   openforms-db-data:

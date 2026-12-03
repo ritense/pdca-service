@@ -31,7 +31,7 @@ function call(operation: Parameters<typeof handleOperation>[1], payload: unknown
   return {out, calls};
 }
 
-describe("nl.ritense.openplan@2", () => {
+describe("nl.ritense.openplan@3", () => {
   it("declares in its manifest exactly what it serves", () => {
     expectManifestMatchesSpec(manifest, OPENPLAN, pkg.version);
   });

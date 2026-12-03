@@ -1,16 +1,17 @@
 # Register plugins
 
-Four Valtimo external plugins (Wasm, built with `@valtimo/plugin-sdk`) that give the PDCA app
+Five Valtimo external plugins (Wasm, built with `@valtimo/plugin-sdk`) that give the PDCA app
 access to the registers through GZAC's contract broker (see [`ARCHITECTURE.md`](../ARCHITECTURE.md)
 §3.3). Each plugin holds its register's URL and token; callers never see either. The caller names
 the contract, and the GZAC administrator binds it to a configuration of the plugin.
 
 | Plugin | Contract | Register API | Surface |
 |---|---|---|---|
-| [`openplan`](openplan/README.md) | `nl.ritense.openplan@2` | Open Plan, Plannen API v0 | the plan data the app manages, reference data read-only |
+| [`openplan`](openplan/README.md) | `nl.ritense.openplan@3` | Open Plan, Plannen API v0 | the plan data the app manages, reference data read-only |
 | [`openproduct`](openproduct/README.md) | `nl.ritense.openproduct@2` | Open Product, Producttypen API v1 | read-only: producttypen, their acties and the facettypen |
 | [`openklant`](openklant/README.md) | `nl.ritense.openklant@2` | Open Klant, Klantinteracties API v1 | klantcontacten and partijen, no deletes |
 | [`objecten`](objecten/README.md) | `nl.ritense.objecten@2` | Objecten API, Objects API v2 | list and create, confined to the configured verzoek objecttype (create also to the optional prefill objecttype) |
+| [`openorganisatie`](openorganisatie/README.md) | `nl.ritense.openorganisatie@1` | Open Organisatie, Organisatie API v0 | read-only: medewerkers (with their functies) and organisatorische eenheden |
 
 ## The shared core
 
@@ -70,8 +71,8 @@ first build. The core and the plugins are one npm workspace (`package.json` here
 From the repository root:
 
 ```bash
-./gradlew buildPlugins          # -> plugins/<name>/dist/<name>-<version>.zip, all four
-./gradlew buildOpenPlanPlugin   # one plugin (also OpenProduct, OpenKlant, Objecten)
+./gradlew buildPlugins          # -> plugins/<name>/dist/<name>-<version>.zip, all five
+./gradlew buildOpenPlanPlugin   # one plugin (also OpenProduct, OpenKlant, Objecten, OpenOrganisatie)
 ./gradlew testPlugins           # unit tests of the core and the plugins
 ```
 

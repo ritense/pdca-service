@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import java.io.File
 
 /**
- * The four register plugins on the stack's plugin host: upload the built
+ * The five register plugins on the stack's plugin host: upload the built
  * packages, wait for GZAC to discover them and create or update their
  * configurations (Admin → Plugins → Upload plugin / Add configuration).
  */

@@ -1,0 +1,18 @@
+{
+  "name": "openorganisatie-plugin",
+  "version": "1.0.0",
+  "description": "Valtimo external plugin providing the nl.ritense.openorganisatie@1 contract on top of Open Organisatie",
+  "private": true,
+  "scripts": {
+    "build": "valtimo-plugin-build --input src/plugin.ts --output dist/plugin.wasm",
+    "build:frontend": "node ../register-core/build-frontend.mjs",
+    "pack": "valtimo-plugin-pack --wasm dist/plugin.wasm --output dist",
+    "build:pack": "npm run build && npm run build:frontend && npm run pack",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "EUPL-1.2"
+}

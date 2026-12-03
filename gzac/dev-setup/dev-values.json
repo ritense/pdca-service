@@ -30,6 +30,15 @@
                 "grantedCapabilities": ["http_request", "log"]
             },
             {
+                "pluginId": "openorganisatie",
+                "title": "Open Organisatie (PDCA dev)",
+                "properties": {
+                    "openOrganisatieUrl": "${PDCA_OPENORGANISATIE_URL:http://host.docker.internal:7506}",
+                    "openOrganisatieToken": "${PDCA_OPENORGANISATIE_TOKEN:pdca-openorganisatie-dev-token-012345678}"
+                },
+                "grantedCapabilities": ["http_request", "log"]
+            },
+            {
                 "pluginId": "objecten",
                 "title": "Objecten API (PDCA dev)",
                 "properties": {
@@ -70,10 +79,11 @@
                 {"method": "GET", "pattern": "/api/v1/admin-settings/accent-colors"}
             ],
             "contractBindings": [
-                {"contract": "nl.ritense.openplan@2", "pluginId": "openplan"},
+                {"contract": "nl.ritense.openplan@3", "pluginId": "openplan"},
                 {"contract": "nl.ritense.openproduct@2", "pluginId": "openproduct"},
                 {"contract": "nl.ritense.openklant@2", "pluginId": "openklant"},
-                {"contract": "nl.ritense.objecten@2", "pluginId": "objecten"}
+                {"contract": "nl.ritense.objecten@2", "pluginId": "objecten"},
+                {"contract": "nl.ritense.openorganisatie@1", "pluginId": "openorganisatie"}
             ]
         }
     },

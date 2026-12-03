@@ -15,7 +15,6 @@ from openplan.plannen.models.doeltype import DoelType
 from openplan.plannen.models.instrumenttype import InstrumentType
 from openplan.plannen.models.overkoepelendplan import OverkoepelendPlan
 from openplan.plannen.models.plantype import PlanType
-from openplan.plannen.models.relatietype import RelatieType
 
 for t in ("werk", "pip", "inkomen"):
     PlanType.objects.get_or_create(type=t)
@@ -85,17 +84,10 @@ for uid, naam, categorieen in SUBDOELTYPEN:
 for t in ("training", "coaching", "financiele_ondersteuning"):
     InstrumentType.objects.get_or_create(instrument_type=t)
 
-for naam in (
-    "Procesbegeleider", "Regiebehandelaar", "Arbeidscoach", "Schuldhulpverlener",
-    "Inwoner / Eigenaar", "Projectleider", "Brandveiligheidsadviseur",
-    "Gebouwbeheerder", "Inspecteur", "Aanbieder", "Coach",
-):
-    RelatieType.objects.get_or_create(naam=naam)
-
 OverkoepelendPlan.objects.get_or_create(
     uuid=UUID("10000000-0000-0000-0000-000000000001"),
     defaults={"titel": "PDCA Prototype", "status": "actief"},
 )
 
 print(f"[openplan-reference-data] Reference data present ({DoelType.objects.count()} doeltypen, "
-      f"{RelatieType.objects.count()} relatietypen, {PlanType.objects.count()} plantypen)")
+      f"{InstrumentType.objects.count()} instrumenttypen, {PlanType.objects.count()} plantypen)")
