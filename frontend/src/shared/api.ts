@@ -27,11 +27,12 @@
  */
 
 import { get, HttpError, listAll, send } from './http';
-import type {
-  Actie, AfsluitCheck, Betrokkene, BrpPersoon, CompletedEvaluation, ContactmomentDetails, Doel, DoelDetails,
-  DocumentAanvraag, DocumentInhoud, DocumentInstellingen, DocumentSoort, DoelType, HoofddoelWissel, IngeplandInstrument, Instrument, InstrumentAanvraag, InstrumentDetails, Klantcontact, LevenscyclusResultaat,
-  NewContactmoment, ObjectRecord, OpenVerzoek, PhaseConfig, Plan, PlanDetails, PlanType, ProductType, RelatieType,
-  Resultaat, VoortgangStatusOptie,
+import {
+  type Actie, type AfsluitCheck, type Betrokkene, type BrpPersoon, type CompletedEvaluation, type ContactmomentDetails, type Doel, type DoelDetails,
+  type DocumentAanvraag, type DocumentInhoud, type DocumentInstellingen, type DocumentSoort, type DoelType, DOELCATEGORIE_FACET, type FacetType,
+  type HoofddoelWissel, type IngeplandInstrument, type Instrument, type InstrumentAanvraag, type InstrumentDetails, type Klantcontact,
+  type LevenscyclusResultaat, type NewContactmoment, type ObjectRecord, type OpenVerzoek, type PhaseConfig, type Plan, type PlanDetails,
+  type PlanType, type ProductType, type RelatieType, type Resultaat, type VoortgangStatusOptie,
 } from './types';
 
 export * from './types';
@@ -70,9 +71,33 @@ export const openplan = {
 
 // --------------------------------------------------------- Open Product API
 
+/** Open Product has no facettype of the name the catalog is scoped by; nothing can be requested until it exists. */
+export class FacettypeOntbreekt extends Error {
+  constructor() {
+    super(`Open Product kent geen facettype '${DOELCATEGORIE_FACET}'`);
+  }
+}
+
+/** The facettypen with this name (Open Product does not keep the name unique). */
+const listFacettypen = (naam: string) => listAll<FacetType>(`${OPENPRODUCT}/facettypen`, { naam__iexact: naam });
+
 export const openproduct = {
+  facettypen: { listByNaam: listFacettypen },
   producttypen: {
-    list: () => listAll<ProductType>(`${OPENPRODUCT}/producttypen`),
+    /**
+     * The catalog a plan chooses from: the producttypen carrying a value of
+     * the facettype `doelcategorie`, read in two steps (the facettype's
+     * values, then the producttypen with any of them, filtered by Open
+     * Product). Rejects with [FacettypeOntbreekt] without that facettype; a
+     * facettype without values is an empty catalog.
+     */
+    listVoorDoelcategorieen: async (): Promise<ProductType[]> => {
+      const facettypen = await listFacettypen(DOELCATEGORIE_FACET);
+      if (facettypen.length === 0) throw new FacettypeOntbreekt();
+      const waarden = facettypen.flatMap(f => f.waarden.map(w => w.uuid));
+      if (waarden.length === 0) return [];
+      return listAll<ProductType>(`${OPENPRODUCT}/producttypen`, { facetwaarden__uuid__in: waarden.join(',') });
+    },
   },
 };
 

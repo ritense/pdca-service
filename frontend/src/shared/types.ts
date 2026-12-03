@@ -120,35 +120,58 @@ export interface ProductType {
   samenvatting?: string;
   doelgroep?: string;
   themas: { uuid?: string; naam: string }[];
-  organisaties: { uuid?: string; naam: string; code?: string; stad?: string }[];
+  /** The organisaties behind the producttype, each in its rol (e.g. `leverancier`). */
+  organisaties: { rol?: string; organisatie: { uuid?: string; naam: string; code?: string; stad?: string } }[];
+  /** The facet values of the producttype; those of the facettype `doelcategorie` scope it to subdoelen (`labels.ts`). */
+  facetwaarden: { uuid: string; naam: string; omschrijving?: string; actief: boolean; facet_type: { uuid: string; naam: string } }[];
   keywords: string[];
   parameters: { naam: string; waarde: string }[];
   /**
    * The producttype's acties; the one named StartInstrument makes it
-   * requestable from the plan page, its mapping's static `soort` says how.
+   * requestable from the plan page, its type says how.
    */
-  acties?: { uuid: string; naam: string; url?: string; mapping?: { static?: { name?: string; value?: unknown }[] } | null }[];
+  acties?: { uuid: string; naam: string; type?: string; method?: string; url?: string; mapping?: unknown }[];
   gepubliceerd?: boolean;
+}
+
+/**
+ * The Open Product facettype whose values are the doeltype categories a
+ * producttype is offered under: the link between the catalog and the
+ * subdoelen (`producttypenVoorDoel` in `labels.ts`, ARCHITECTURE §6.2).
+ */
+export const DOELCATEGORIE_FACET = 'doelcategorie';
+
+/** An Open Product facettype with its values. */
+export interface FacetType {
+  uuid: string;
+  naam: string;
+  waarden: { uuid: string; naam: string; actief: boolean }[];
 }
 
 /** Name of the Open Product actie that says how a product is started from a plan. */
 const START_ACTIE = 'StartInstrument';
 
+/** The actie types the app starts a product with: an `api` actie files a verzoek, a `formulier` actie opens a form. */
+const START_TYPES = ['api', 'formulier'];
+
 const startActie = (producttype: ProductType) =>
   (producttype.acties ?? []).find(a => a.naam.toLowerCase() === START_ACTIE.toLowerCase());
 
-/** Can this producttype be requested from the plan page? Decided by Open Product: it carries a StartInstrument actie. */
-export const heeftStartActie = (producttype: ProductType) => startActie(producttype) !== undefined;
+const startType = (producttype: ProductType) => startActie(producttype)?.type?.trim().toLowerCase();
 
 /**
- * How a producttype is requested, from the static `soort` of its
- * StartInstrument actie: `formulier` opens a prefilled Open Formulieren
- * form, anything else files a verzoek. Shapes the menu only; the backend
- * decides.
+ * Can this producttype be requested from the plan page? Decided by Open
+ * Product: it carries a StartInstrument actie of a type the app starts.
+ */
+export const heeftStartActie = (producttype: ProductType) => START_TYPES.includes(startType(producttype) ?? '');
+
+/**
+ * How a producttype is requested, from the type of its StartInstrument
+ * actie: `formulier` opens a prefilled Open Formulieren form, `api` files a
+ * verzoek. Shapes the menu only; the backend decides.
  */
 export function startSoort(producttype: ProductType): 'verzoek' | 'formulier' {
-  const soort = startActie(producttype)?.mapping?.static?.find(s => s.name === 'soort')?.value;
-  return typeof soort === 'string' && soort.trim().toLowerCase() === 'formulier' ? 'formulier' : 'verzoek';
+  return startType(producttype) === 'formulier' ? 'formulier' : 'verzoek';
 }
 
 /** The producttype an instrument's `product` URN names (by code). */

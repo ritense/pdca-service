@@ -332,7 +332,9 @@ input of the `create-plan` prefill:
 - **Products** in the selects are producttypen seeded in Open Product, all
   with a `StartInstrument` actie (`renovatie-intake` offers only the
   objectdomein ones); the demo defaults put each under a subdoel with a
-  matching thema, so the create-plan step offers them as requestable.
+  matching doelcategorie (a `doelcategorie` facet value of the producttype
+  equal to a category of the subdoel's doeltype), so the create-plan step
+  offers them as requestable.
 - **Procesbegeleider**: a checkbox column in the betrokkenen grid. At most
   one betrokkene can be marked (custom validation on the grid); that
   betrokkene becomes the plan's procesbegeleider.
@@ -489,19 +491,33 @@ parts: Objecten API on 8010, Objecttypen API on 8011, Open Notificaties on
 ### Making a product requestable
 
 A producttype can be requested from the plan page when it carries an actie
-named **`StartInstrument`** in Open Product. The actie's mapping is the start
-recipe: static item `soort` = `verzoek`, static item `type` = the objecttype
-URL of step 1 (optionally `typeVersion`); every other static item is copied
-into the verzoek data, and items under the keys `plan`, `doel` or
-`producttype` map a value of that register object (`regex` = its path, e.g.
-`$.uuid`) onto a field (`name`) of the verzoek data. The producttype
-parameter `startStatus` (`actief` or `gepland`) is the status the instrument
-starts with in the plan, the parameter `instrumenttype` (name or uuid of an
-Open Plan instrumenttype) its instrumenttype; without a matching one the
+named **`StartInstrument`** in Open Product (1.10 or later) and a value of
+the facettype **`doelcategorie`** for each subdoel it is offered under (the
+category names of the doeltypen in Open Plan; the dev seed creates the
+facettype with those values). The actie is the start recipe: type **`api`**,
+method `post`, as url the Objecten API the verzoek lands in, and a mapping
+in the shape Open Product validates for an api actie:
+
+```json
+{
+  "variabelen": { "producttype": { "productTitel": "$.naam" } },
+  "static": { "objecttype": "<objecttype URL of step 1>", "objecttypeVersion": "1" }
+}
+```
+
+`static` holds the objecttype of step 1 (`objecttypeVersion` optional,
+default 1); every other static entry is copied into the verzoek data.
+`variabelen` maps, under the sources `plan`, `doel` or `producttype`, a field
+of the verzoek data onto a value of that register object (its path, e.g.
+`$.uuid`); the app fills the standard fields itself, so one variable is
+enough (Open Product requires at least one). The producttype parameter
+`startStatus` (`actief` or `gepland`) is the status the instrument starts
+with in the plan, the parameter `instrumenttype` (name or uuid of an Open
+Plan instrumenttype) its instrumenttype; without a matching one the
 instrument gets the register's first instrumenttype and the app logs a
 warning. The dev seed (`docker/openproduct/reference_data.py`) creates the
-actie and both parameters for every producttype and takes the objecttype
-URL from `PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE`.
+actie, the facet values and both parameters for every producttype and takes
+the objecttype URL from `PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE`.
 
 ### Requesting a product through a form
 
@@ -530,10 +546,11 @@ route above is unchanged (ARCHITECTURE §6.2, "The form route").
    product needs ask the rest. Registration: Objects API v2, objecttype
    `InstrumentVerzoek` v1, `type` = `instrument`, `bsn` and `data` from the
    prefill plus the form's own fields under `data`.
-3. **The actie** — the producttype's `StartInstrument` actie gets static
-   `soort` = `formulier`, static `prefillType` = the URL of step 1
-   (optionally `prefillTypeVersion`) and as its url (`direct_url`) the
-   form's address. The app adds `initial_data_reference=<uuid>` to it.
+3. **The actie** — the producttype's `StartInstrument` actie gets type
+   `formulier`, as its url (`direct_url`) the form's address and in the
+   `static` of its mapping `prefillObjecttype` = the URL of step 1
+   (optionally `prefillObjecttypeVersion`). The app adds
+   `initial_data_reference=<uuid>` to the url.
 4. **The new tab** — enter the address of Open Formulieren as *Open
    Formulieren* (`formulierenUrl`) in the PDCA configuration. GZAC opens a
    form for the plan page only within that address (the manifest marks the

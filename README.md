@@ -64,7 +64,7 @@ In two steps instead: `docker compose up -d`, then `./gradlew bootRun`.
 | Service | Address | Notes |
 |---|---|---|
 | Open Plan | <http://localhost:7501> | built from GitHub source on first `up` (no published image; pinned commit); admin `admin`/`admin` |
-| Open Product | <http://localhost:7502> | `maykinmedia/open-product:1.8.0`; admin `admin`/`admin` |
+| Open Product | <http://localhost:7502> | `maykinmedia/open-product:1.10.0`; admin `admin`/`admin` |
 | pdca-database | localhost:7503 | PostgreSQL 17 for the overlay (db/user/password `pdca`) |
 | Open Klant | <http://localhost:7504> | `maykinmedia/open-klant:2.19.1` (linux/amd64, emulated on Apple silicon); admin `admin`/`admin` |
 | Open Formulieren | <http://localhost:7505> | `openformulieren/open-forms:3.1.6` (linux/amd64, emulated) with the form of the form route, <http://localhost:7505/instrument-aanvraag/>; admin `admin`/`admin` |
@@ -74,9 +74,10 @@ The `*-init` one-shot containers migrate, create the admin users, provision
 fixed dev API tokens (matching the register plugins' local defaults;
 `docker/*/init.py`) and seed the reference data (`docker/*/reference_data.py`):
 plantypen, doeltypen (fixed uuids; category `Hoofddoel` marks hoofddoel
-types, the other categories are themas), instrumenttypen and relatietypen in
-Open Plan, and the producttypen with their themas and `StartInstrument`
-actie in Open Product. No plans are seeded: they are created through the
+types, the other categories are the doelcategorieën), instrumenttypen and
+relatietypen in Open Plan, and in Open Product the facettype `doelcategorie`
+with those categories as its values and the producttypen with their themas,
+facet values and `StartInstrument` actie. No plans are seeded: they are created through the
 intake case types. `FINANCIELE-INTAKE` is requested through the form in Open
 Formulieren (`docker/openforms/setup.py`: the services of the GZAC stack's
 Objecten and Objecttypen API, an Objects API group and the form
@@ -167,7 +168,7 @@ A few steps in the GZAC admin; the PDCA side provisions itself.
    ([Registers outside docker compose](#registers-outside-docker-compose)).
    For products requested through a prefilled form, also the
    `InstrumentPrefill` objecttype, an Open Formulieren form per product
-   (3.0 or later) and that product's actie of soort `formulier`
+   (3.0 or later) and that product's actie of type `formulier`
    ("Requesting a product through a form" in the same README).
 6. **Document process** — for the evaluatieverslag: import the Epistola
    catalog `gzac/epistola/catalogs/pdca-documenten/` into the Suite tenant
@@ -232,6 +233,7 @@ Variables of the local stack and tooling, not of the app:
 |---|---|---|
 | `PDCA_ADMIN_AUTOLOGIN` | compose register services | `false` turns the admin auto-login off |
 | `PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the `InstrumentVerzoek` objecttype URL written into the `StartInstrument` acties; the compose default is the local GZAC stack's objecttype; without it a product request reports the missing objecttype |
+| `PDCA_OBJECTEN_URL` | `docker/openproduct/reference_data.py` | the Objecten API written as the url of the `StartInstrument` acties of type `api` (default `http://host.docker.internal:8010`); informational, the app files through its `objecten` contract |
 | `PDCA_FORMULIER_URL` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the Open Formulieren form `FINANCIELE-INTAKE` is requested through (compose default: the stack's `http://localhost:7505/instrument-aanvraag/`); set it empty to make it a verzoek product like the others |
 | `PDCA_FORMULIER_OBJECTEN_API_URL`, `PDCA_FORMULIER_OBJECTTYPEN_API_URL`, `VALTIMO_OBJECTEN_API_TOKEN`, `VALTIMO_OBJECTTYPEN_API_TOKEN` | compose `openforms-*`, `docker/openforms/setup.py` | the Objecten and Objecttypen API the form reads and writes and their tokens (defaults: the GZAC stack at `host.docker.internal:8010`/`8011`, its fixture tokens); the Objecten API must be the address GZAC's object management uses |
 | `PDCA_INSTRUMENT_PREFILL_OBJECTTYPE` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the `InstrumentPrefill` objecttype URL written into that form product's actie; the compose default is the local GZAC stack's objecttype |
@@ -313,9 +315,11 @@ kubectl exec -i <openproduct-pod> -- env PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE=<obj
 ```
 
 Rerunning the Open Product seed with the variable updates the existing
-`StartInstrument` acties. With `PDCA_FORMULIER_URL` and
-`PDCA_INSTRUMENT_PREFILL_OBJECTTYPE` as well, `FINANCIELE-INTAKE` becomes a
-product requested through that form.
+`StartInstrument` acties (also from the shape before Open Product 1.10) and
+tags the seeded producttypen with the facettype `doelcategorie`. With
+`PDCA_FORMULIER_URL` and `PDCA_INSTRUMENT_PREFILL_OBJECTTYPE` as well,
+`FINANCIELE-INTAKE` becomes a product requested through that form;
+`PDCA_OBJECTEN_URL` is the Objecten API the acties name as their url.
 
 ### Upgrade notes
 
@@ -373,11 +377,27 @@ product requested through that form.
   Formulieren* (`formulierenUrl`, marked `x-external-link`), to fill with
   the address of Open Formulieren (`./gradlew gzacDevSetup` does all of
   this locally). `POST /instrumenten/start` answers 200 `{formulier}` for
-  a product whose `StartInstrument` actie has soort `formulier`; such a
+  a product whose `StartInstrument` actie has type `formulier`; such a
   product cannot be ingepland (422), also not by an intake. Opening the
   form in a new tab needs a GZAC with the plugin SDK's `openExternal`
   (ARCHITECTURE §8); on any other GZAC the plan page shows the form's link
   to copy.
+- **Open Product 1.10** — upgrade the register to 1.10.0 or later (its
+  migrations run on start). Its typed acties replace the start recipe: a
+  `StartInstrument` actie is of type `api` (method `post`, the Objecten API
+  as url, `static` `objecttype` and `objecttypeVersion`) or `formulier`
+  (the form as url, `static` `prefillObjecttype` and
+  `prefillObjecttypeVersion`), with the verzoek fields under `variabelen`
+  (gzac/case-definitions/README.md, "Making a product requestable"). Rerun
+  `docker/openproduct/reference_data.py` with its variables to convert the
+  seeded acties, or edit the others in the Open Product admin; until then a
+  request answers 422 with the reason (the register's migration types an
+  old actie as `formulier` without prefill objecttype). The catalog is
+  scoped by the facettype `doelcategorie`: the seed creates it with the
+  doeltype categories as values and tags the seeded producttypen; tag any
+  other producttype in the admin, as no subdoel offers an untagged one.
+  Upload `openproduct` plugin 2.1.0 (it serves `facettypen`); until then
+  the plan page cannot load the catalog.
 
 ## Development
 

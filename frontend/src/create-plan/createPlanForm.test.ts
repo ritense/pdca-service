@@ -10,7 +10,7 @@ const doeltype = (doelType: string, categorie = 'Werk'): DoelType => ({
 });
 
 const producttype = (code: string): ProductType => ({
-  uuid: `pt-${code}`, code, naam: code, themas: [], organisaties: [], keywords: [], parameters: [],
+  uuid: `pt-${code}`, code, naam: code, themas: [], organisaties: [], facetwaarden: [], keywords: [], parameters: [],
 });
 
 const REGISTERS: Registers = {

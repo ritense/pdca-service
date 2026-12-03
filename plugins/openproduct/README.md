@@ -2,8 +2,9 @@
 
 Serves the contract **`nl.ritense.openproduct@2`** on an
 [Open Product](https://github.com/maykinmedia/open-product) instance (Producttypen API v1). The
-PDCA app reads the requestable products and their start recipes through it. Build, results, error
-codes and installation are shared by the register plugins: see [`../README.md`](../README.md).
+PDCA app reads the requestable products, their start recipes and the facettype that scopes the
+catalog to the subdoelen through it. Build, results, error codes and installation are shared by the
+register plugins: see [`../README.md`](../README.md).
 
 ## Contract surface
 
@@ -13,6 +14,7 @@ Read-only:
 |---|---|
 | `producttypen` | `list`, `get` |
 | `acties` | `list` |
+| `facettypen` | `list` |
 
 ## Configuration
 

@@ -22,10 +22,12 @@ for t in ("werk", "pip", "inkomen"):
 
 # Doeltype categories carry two things. The marker "Hoofddoel" separates
 # hoofddoel types (a plan has exactly one) from subdoel types. Every other
-# category is a THEME and scopes the product catalog: under a subdoel the
-# plan page only offers producttypen from Open Product carrying one of those
-# themes. The inwonerdomein uses the five W&P portfolio themes, the
-# objectdomein its own; the names match docker/openproduct/reference_data.py.
+# category is a DOELCATEGORIE and scopes the product catalog: under a subdoel
+# the plan page only offers producttypen from Open Product that carry one of
+# those categories as a value of the facettype "doelcategorie". The
+# inwonerdomein uses the five W&P portfolio themes as categories, the
+# objectdomein its own; the names match the facet values
+# docker/openproduct/reference_data.py seeds.
 HOOFDDOEL_CATEGORIE = "Hoofddoel"
 
 
@@ -57,9 +59,9 @@ HOOFDDOELTYPEN = [
     # objectdomein
     ("88888888-8888-8888-8888-888888888811", "Object structureel veilig in gebruik"),
 ]
-# (uuid, naam, themes) — the themes scope the producttypen offered under the subdoel.
+# (uuid, naam, doelcategorieen) — the categories scope the producttypen offered under the subdoel.
 SUBDOELTYPEN = [
-    # inwonerdomein: the five W&P portfolio themes
+    # inwonerdomein: the five W&P portfolio themes as categories
     ("88888888-8888-8888-8888-888888889901", "Financiele situatie in kaart brengen", ("Randvoorwaarden",)),
     ("88888888-8888-8888-8888-888888889902", "Competenties en werkervaring beoordelen", ("Perspectief",)),
     ("88888888-8888-8888-8888-888888889903", "Werkfit vaardigheden ontwikkelen", ("Persoonlijke vermogens",)),
@@ -77,8 +79,8 @@ SUBDOELTYPEN = [
 ]
 for uid, naam in HOOFDDOELTYPEN:
     doeltype(uid, naam, (HOOFDDOEL_CATEGORIE,))
-for uid, naam, themas in SUBDOELTYPEN:
-    doeltype(uid, naam, themas)
+for uid, naam, categorieen in SUBDOELTYPEN:
+    doeltype(uid, naam, categorieen)
 
 for t in ("training", "coaching", "financiele_ondersteuning"):
     InstrumentType.objects.get_or_create(instrument_type=t)

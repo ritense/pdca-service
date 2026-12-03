@@ -4,7 +4,7 @@
  * domain values the plan tabs show.
  */
 
-import type { VoortgangBetekenis, VoortgangStatusOptie } from './types';
+import { DOELCATEGORIE_FACET, type VoortgangBetekenis, type VoortgangStatusOptie } from './types';
 import { isVerlopen } from './dates';
 import { parseSubject } from './urn';
 
@@ -206,7 +206,7 @@ export function subdoelTypen(doeltypen: DoelTypeLike[]): DoelTypeLike[] {
  *
  * Unscoped — all subdoeltypen — when there is no mapping, no hoofddoel, or
  * no entry for this hoofddoel: the same "empty = always" convention as the
- * themas of a doeltype.
+ * categories of a doeltype.
  */
 export function subdoelTypenVoorHoofddoel(
   doeltypen: DoelTypeLike[], hoofddoelNaam: string | null | undefined, subdoelMapping?: string | null,
@@ -223,31 +223,36 @@ export function subdoelTypenVoorHoofddoel(
   return alle.filter(t => toegestaan.includes(t.doelType));
 }
 
-type ProductTypeLike = { themas: { naam: string }[]; doelgroep?: string };
+type ProductTypeLike = { facetwaarden: { naam: string; actief: boolean; facet_type: { naam: string } }[]; doelgroep?: string };
 
 /**
- * Themas of a doeltype: its categories minus the Hoofddoel marker. Doeltype
- * themas carry the same names as the Open Product themas (W&P portfolio
- * themes in the inwonerdomein, own themes in the objectdomein) and are the
- * link between a subdoel and the product catalog.
+ * Categories of a doeltype: its categories minus the Hoofddoel marker (W&P
+ * portfolio themes in the inwonerdomein, own categories in the
+ * objectdomein). A producttype carries the categories it is offered under
+ * as values of the facettype `doelcategorie`, by the same names.
  */
-export function doelTypeThemas(doelType: DoelTypeLike | undefined): string[] {
+export function doelTypeCategorieen(doelType: DoelTypeLike | undefined): string[] {
   return (doelType?.categorieen ?? []).map(c => c.naam).filter(n => n !== HOOFDDOEL_CATEGORIE);
 }
 
+/** The doelcategorieën of a producttype: its active values of the facettype `doelcategorie`. */
+export function doelcategorieenVan(producttype: ProductTypeLike): string[] {
+  return producttype.facetwaarden.filter(f => f.actief && f.facet_type.naam === DOELCATEGORIE_FACET).map(f => f.naam);
+}
+
 /**
- * The producttypen that fit under a doel: thema overlap with the doeltype,
- * within the doelgroep of the plan subject. A doeltype without themas
- * scopes nothing and a producttype without doelgroep fits everywhere
- * ("empty = always").
+ * The producttypen that fit under a doel: a doelcategorie among the
+ * doeltype's categories, within the doelgroep of the plan subject. A
+ * doeltype without categories scopes nothing and a producttype without
+ * doelgroep fits everywhere ("empty = always").
  */
 export function producttypenVoorDoel<T extends ProductTypeLike>(
   producttypen: T[], doelType: DoelTypeLike | undefined, doelgroep?: string,
 ): T[] {
-  const themas = doelTypeThemas(doelType);
+  const categorieen = doelTypeCategorieen(doelType);
   return producttypen.filter(p =>
     (!doelgroep || !p.doelgroep || p.doelgroep === doelgroep) &&
-    (themas.length === 0 || p.themas.some(t => themas.includes(t.naam))));
+    (categorieen.length === 0 || doelcategorieenVan(p).some(c => categorieen.includes(c))));
 }
 
 /**

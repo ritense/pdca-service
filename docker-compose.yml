@@ -163,7 +163,7 @@ services:
     image: redis:7-alpine
 
   openproduct-init:
-    image: maykinmedia/open-product:1.8.0
+    image: maykinmedia/open-product:1.10.0
     environment: &openproduct-env
       DJANGO_SETTINGS_MODULE: openproduct.conf.pdca_dev
       PDCA_ADMIN_AUTOLOGIN: ${PDCA_ADMIN_AUTOLOGIN:-true}
@@ -208,7 +208,7 @@ services:
       - openproduct-db
 
   openproduct:
-    image: maykinmedia/open-product:1.8.0
+    image: maykinmedia/open-product:1.10.0
     environment: *openproduct-env
     volumes:
       - ./docker/register-dev/pdca_dev.py:/app/src/openproduct/conf/pdca_dev.py:ro

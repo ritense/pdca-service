@@ -132,8 +132,8 @@ class InstrumentAanvraagServiceTest {
         `when`(openProduct.listActies(producttypeUuid)).thenReturn(
             listOf(
                 Actie(
-                    naam = InstrumentAanvraagService.START_ACTIE,
-                    mapping = tree(mapOf("static" to listOf(mapOf("name" to "type", "value" to "http://objecttypen/api/v2/objecttypes/verzoek"))))
+                    naam = InstrumentAanvraagService.START_ACTIE, type = "api", method = "post",
+                    mapping = tree(mapOf("static" to mapOf("objecttype" to "http://objecttypen/api/v2/objecttypes/verzoek")))
                 )
             )
         )
@@ -191,8 +191,8 @@ class InstrumentAanvraagServiceTest {
         `when`(openProduct.listActies(producttypeUuid)).thenReturn(
             listOf(
                 Actie(
-                    naam = InstrumentAanvraagService.START_ACTIE,
-                    mapping = tree(mapOf("static" to listOf(mapOf("name" to "type", "value" to "http://objecttypen/api/v2/objecttypes/verzoek"))))
+                    naam = InstrumentAanvraagService.START_ACTIE, type = "api", method = "post",
+                    mapping = tree(mapOf("static" to mapOf("objecttype" to "http://objecttypen/api/v2/objecttypes/verzoek")))
                 )
             )
         )
@@ -214,19 +214,18 @@ class InstrumentAanvraagServiceTest {
         assertTrue(data[1].path("ingeplandInstrumentId").isMissingNode)
     }
 
-    private fun formulierProduct(producttypeUuid: UUID, url: String? = "http://formulieren/instrument-aanvraag/", prefillType: String? = PREFILL_TYPE) {
+    private fun formulierProduct(producttypeUuid: UUID, url: String? = "http://formulieren/instrument-aanvraag/", prefillObjecttype: String? = PREFILL_TYPE) {
         `when`(openPlan.getDoel(doelUuid)).thenReturn(Doel(uuid = doelUuid, status = "actief", plannen = listOf(PlanRef(planUuid, "actief"))))
         `when`(openPlan.getPlan(planUuid)).thenReturn(Plan(uuid = planUuid, status = "actief"))
         `when`(openPlan.listInstrumenten(doelUuid)).thenReturn(emptyList())
         `when`(openProduct.getProducttype(producttypeUuid)).thenReturn(ProductType(producttypeUuid, "FINANCIELE-INTAKE", "Financiele Intake"))
         val statics = listOfNotNull(
-            mapOf("name" to "soort", "value" to "formulier"),
-            prefillType?.let { mapOf("name" to "prefillType", "value" to it) },
-            mapOf("name" to "prefillTypeVersion", "value" to "2"),
-            mapOf("name" to "kanaal", "value" to "plan")
-        )
+            prefillObjecttype?.let { "prefillObjecttype" to it },
+            "prefillObjecttypeVersion" to "2",
+            "kanaal" to "plan"
+        ).toMap()
         `when`(openProduct.listActies(producttypeUuid)).thenReturn(
-            listOf(Actie(naam = InstrumentAanvraagService.START_ACTIE, url = url, mapping = tree(mapOf("static" to statics))))
+            listOf(Actie(naam = InstrumentAanvraagService.START_ACTIE, type = "formulier", url = url, mapping = tree(mapOf("static" to statics))))
         )
     }
 
@@ -256,7 +255,7 @@ class InstrumentAanvraagServiceTest {
         assertEquals("urn:pdca:openproduct:producttype:FINANCIELE-INTAKE", data.path("productUrn").asText())
         assertEquals(LocalDate.now().toString(), data.path("startdatum").asText())
         assertEquals("plan", data.path("kanaal").asText())
-        assertTrue(data.path("prefillType").isMissingNode && data.path("soort").isMissingNode)
+        assertTrue(data.path("prefillObjecttype").isMissingNode && data.path("prefillObjecttypeVersion").isMissingNode)
     }
 
     @Test
@@ -275,8 +274,8 @@ class InstrumentAanvraagServiceTest {
         val zonderUrl = UUID.randomUUID().also { formulierProduct(it, url = null) }
         assertTrue(assertFailsWith<ResponseStatusException> { service.start(doelUuid, zonderUrl) }.reason!!.contains("geen formulier-url"))
 
-        val zonderPrefill = UUID.randomUUID().also { formulierProduct(it, prefillType = null) }
-        assertTrue(assertFailsWith<ResponseStatusException> { service.start(doelUuid, zonderPrefill) }.reason!!.contains("'prefillType'"))
+        val zonderPrefill = UUID.randomUUID().also { formulierProduct(it, prefillObjecttype = null) }
+        assertTrue(assertFailsWith<ResponseStatusException> { service.start(doelUuid, zonderPrefill) }.reason!!.contains("'prefillObjecttype'"))
 
         val ingepland = UUID.randomUUID().also { formulierProduct(it) }
         val fout = assertFailsWith<ResponseStatusException> { service.startIngepland(doelUuid, ingepland, LocalDate.now(), UUID.randomUUID()) }
@@ -297,7 +296,7 @@ class InstrumentAanvraagServiceTest {
         val producttypeUuid = UUID.randomUUID().also { formulierProduct(it) }
         val producttype = openProduct.getProducttype(producttypeUuid)
 
-        assertEquals("formulier", service.aanvraagbaar(producttypeUuid, producttype).soort)
+        assertEquals("formulier", service.aanvraagbaar(producttypeUuid, producttype).type)
         val fout = assertFailsWith<ResponseStatusException> { service.aanvraagbaar(producttypeUuid, producttype, voorInplannen = true) }
         assertEquals(
             "'Financiele Intake' wordt via een formulier aangevraagd en kan niet worden ingepland; " +
@@ -310,24 +309,26 @@ class InstrumentAanvraagServiceTest {
         InstrumentAanvraagService.VerzoekRecord(null, planUuid, doelUuid, productUrn, null, op)
 
     @Test
-    fun `the start recipe comes out of the actie mapping`() {
+    fun `the start recipe comes out of the actie's type, method and mapping`() {
         val mapping = mapOf(
-            "static" to listOf(
-                mapOf("name" to "soort", "classType" to "String", "value" to "Verzoek"),
-                mapOf("name" to "type", "classType" to "String", "value" to "http://objecttypen/api/v2/objecttypes/abc"),
-                mapOf("name" to "typeVersion", "classType" to "Integer", "value" to "2"),
-                mapOf("name" to "kanaal", "classType" to "String", "value" to "plan")
+            "static" to mapOf(
+                "objecttype" to "http://objecttypen/api/v2/objecttypes/abc",
+                "objecttypeVersion" to "2",
+                "kanaal" to "plan"
             ),
-            "plan" to listOf(mapOf("name" to "data.planid", "classType" to "String", "regex" to "$.uuid")),
-            "productType" to listOf(mapOf("name" to "code", "classType" to "String", "regex" to "$.code"))
+            "variabelen" to mapOf(
+                "plan" to mapOf("data.planid" to "$.uuid"),
+                "productType" to mapOf("code" to "$.code")
+            )
         )
 
-        val actie = service.parseStartActie(objectMapper.valueToTree(mapping))
+        val actie = service.parseStartActie(Actie(naam = "StartInstrument", type = "API", method = "Post", mapping = tree(mapping)))
 
-        assertEquals("verzoek", actie.soort)
+        assertEquals("api", actie.type)
+        assertEquals("post", actie.method)
         assertEquals("http://objecttypen/api/v2/objecttypes/abc", actie.objecttype)
-        assertEquals(2, actie.typeVersion)
-        assertEquals(mapOf<String, Any?>("kanaal" to "plan"), actie.statics)
+        assertEquals(2, actie.objecttypeVersion)
+        assertEquals(mapOf("kanaal" to "plan"), actie.statics)
 
         val data = service.resolveMappings(
             actie, mapOf("plan" to tree(mapOf("uuid" to "plan-1")), "producttype" to tree(mapOf("code" to "CV")))
@@ -336,12 +337,12 @@ class InstrumentAanvraagServiceTest {
     }
 
     @Test
-    fun `without a mapping the recipe is a verzoek without objecttype`() {
-        val actie = service.parseStartActie(null)
+    fun `without a mapping the recipe names no objecttype`() {
+        val actie = service.parseStartActie(Actie(naam = "StartInstrument", type = "api", method = "post"))
 
-        assertEquals("verzoek", actie.soort)
+        assertEquals("api", actie.type)
         assertNull(actie.objecttype)
-        assertEquals(1, actie.typeVersion)
+        assertEquals(1, actie.objecttypeVersion)
         assertTrue(actie.statics.isEmpty())
         assertTrue(actie.mappings.isEmpty())
     }
@@ -349,13 +350,15 @@ class InstrumentAanvraagServiceTest {
     @Test
     fun `an unknown source and a missing value are skipped`() {
         val actie = service.parseStartActie(
-            tree(mapOf(
-                "inwonersprofiel" to listOf(mapOf("name" to "belastbaarheid", "regex" to "$.situatie.belastbaarheid")),
-                "doel" to listOf(
-                    mapOf("name" to "doeltype", "regex" to "$.doeltype.naam"),
-                    mapOf("name" to "ontbreekt", "regex" to "$.nergens.te.vinden")
-                )
-            ))
+            Actie(
+                naam = "StartInstrument", type = "api", method = "post",
+                mapping = tree(mapOf(
+                    "variabelen" to mapOf(
+                        "inwonersprofiel" to mapOf("belastbaarheid" to "$.situatie.belastbaarheid"),
+                        "doel" to mapOf("doeltype" to "$.doeltype.naam", "ontbreekt" to "$.nergens.te.vinden")
+                    )
+                ))
+            )
         )
 
         val data = service.resolveMappings(actie, mapOf("doel" to tree(mapOf("doeltype" to mapOf("naam" to "Werk")))))
@@ -370,12 +373,40 @@ class InstrumentAanvraagServiceTest {
             ProductType::class.java
         )
         val actie = service.parseStartActie(
-            tree(mapOf("productType" to listOf(mapOf("name" to "doelgroep", "regex" to "$.doelgroep"))))
+            Actie(
+                naam = "StartInstrument", type = "api", method = "post",
+                mapping = tree(mapOf("variabelen" to mapOf("productType" to mapOf("doelgroep" to "$.doelgroep"))))
+            )
         )
 
         val data = service.resolveMappings(actie, mapOf("producttype" to objectMapper.valueToTree(producttype)))
 
         assertEquals(mapOf<String, Any?>("doelgroep" to "burgers"), data)
+    }
+
+    @Test
+    fun `only an api actie with method post or a formulier actie can be requested`() {
+        fun product(code: String, actie: Actie): Pair<UUID, ProductType> {
+            val uuid = UUID.randomUUID()
+            val producttype = ProductType(uuid, code, code)
+            `when`(openProduct.getProducttype(uuid)).thenReturn(producttype)
+            `when`(openProduct.listActies(uuid)).thenReturn(listOf(actie))
+            return uuid to producttype
+        }
+        val (dmnUuid, dmn) = product("DMN", Actie(naam = "StartInstrument", type = "dmn", url = "http://dmn/tabel"))
+        val (getUuid, get) = product(
+            "GET", Actie(naam = "StartInstrument", type = "api", method = "get", mapping = tree(mapOf("static" to mapOf("objecttype" to "http://objecttypen/x"))))
+        )
+        val (zonderTypeUuid, zonderType) = product("OUD", Actie(naam = "StartInstrument", mapping = tree(mapOf("static" to mapOf("objecttype" to "http://objecttypen/x")))))
+
+        val dmnFout = assertFailsWith<ResponseStatusException> { service.aanvraagbaar(dmnUuid, dmn) }
+        val getFout = assertFailsWith<ResponseStatusException> { service.aanvraagbaar(getUuid, get) }
+        val zonderTypeFout = assertFailsWith<ResponseStatusException> { service.aanvraagbaar(zonderTypeUuid, zonderType) }
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, dmnFout.statusCode)
+        assertEquals("De actie StartInstrument van 'DMN' heeft type 'dmn'; alleen 'api' (een verzoek) en 'formulier' worden ondersteund", dmnFout.reason)
+        assertEquals("De actie StartInstrument van 'GET' heeft method 'get'; een api-actie die een verzoek indient heeft method 'post'", getFout.reason)
+        assertEquals("De actie StartInstrument van 'OUD' heeft geen type; alleen 'api' (een verzoek) en 'formulier' worden ondersteund", zonderTypeFout.reason)
     }
 
     private companion object {
