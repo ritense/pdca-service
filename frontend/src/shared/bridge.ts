@@ -62,6 +62,7 @@ export interface PanelOffer {
 }
 
 const HOST_THEMES: HostTheme[] = ['white', 'g10', 'g90', 'g100'];
+/** How long a `/data` call waits for GZAC's answer unless the caller allows more (`timeoutMs`). */
 const PLUGIN_DATA_TIMEOUT_MS = 30000;
 /** GZAC answers `openExternal` at once; one that does not know the event never does. */
 const OPEN_EXTERNAL_TIMEOUT_MS = 2000;
@@ -256,12 +257,14 @@ export function openExternalHost(url: string): Promise<OpenExternalResult> {
  * token and posts `{method, path, query, body}` to the app's `/data` route,
  * which verifies the user, checks access and answers with the handler's
  * status and body. Without an answer within 30 seconds (or outside GZAC) it
- * resolves with status 0 and a message, so a caller never waits forever.
+ * resolves with status 0 and a message, so a caller never waits forever; a
+ * use case that legitimately takes longer (plan creation) passes its own
+ * `timeoutMs`.
  */
 export function pluginData<T>(
   method: HttpMethod,
   path: string,
-  options: { query?: Record<string, string>; body?: unknown } = {}
+  options: { query?: Record<string, string>; body?: unknown; timeoutMs?: number } = {}
 ): Promise<PluginDataResult<T>> {
   if (!embedded) {
     return Promise.resolve({ status: 0, body: { detail: 'PDCA werkt alleen binnen GZAC' } as T });
@@ -272,7 +275,7 @@ export function pluginData<T>(
     setTimeout(() => {
       if (!pendingRequests.delete(correlationId)) return;
       resolve({ status: 0, body: { detail: 'Geen antwoord van GZAC' } as T });
-    }, PLUGIN_DATA_TIMEOUT_MS);
+    }, options.timeoutMs ?? PLUGIN_DATA_TIMEOUT_MS);
     postToHost('proxyRequest', {
       correlationId,
       target: 'plugin',

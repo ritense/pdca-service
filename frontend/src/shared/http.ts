@@ -58,11 +58,15 @@ export function foutmelding(error: unknown, context: FoutContext = 'algemeen'): 
 export const isHttpStatus = (error: unknown, ...statuses: number[]): error is HttpError =>
   error instanceof HttpError && statuses.includes(error.status);
 
-/** Sends one call; resolves with the body (undefined for 204), rejects with an [HttpError]. */
+/**
+ * Sends one call; resolves with the body (undefined for 204), rejects with
+ * an [HttpError]. `timeoutMs` lengthens the wait for GZAC's answer beyond
+ * the bridge's default for a call that is known to take long.
+ */
 export async function request<T>(
   method: HttpMethod,
   path: string,
-  options: { query?: Query; body?: unknown } = {},
+  options: { query?: Query; body?: unknown; timeoutMs?: number } = {},
 ): Promise<T> {
   const { status, body } = await pluginData<T>(method, path, options);
   if (status < 200 || status >= 300) throw new HttpError(status, detailVan(body), body);
@@ -71,7 +75,8 @@ export async function request<T>(
 }
 
 export const get = <T>(path: string, query?: Query) => request<T>('GET', path, { query });
-export const send = <T>(method: HttpMethod, path: string, body?: unknown) => request<T>(method, path, { body });
+export const send = <T>(method: HttpMethod, path: string, body?: unknown, timeoutMs?: number) =>
+  request<T>(method, path, { body, timeoutMs });
 
 interface Paginated<T> {
   next: string | null;

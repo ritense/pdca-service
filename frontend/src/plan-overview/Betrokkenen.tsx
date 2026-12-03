@@ -95,7 +95,7 @@ function ToevoegenModal({ open, casemanager, onClose, onSave }: {
     if (await submit(() => onSave({ medewerker, isPrimary }))) onClose();
   };
   return (
-    <Modal open={open} modalHeading="Betrokkene toevoegen" size="sm"
+    <Modal open={open} modalHeading="Betrokkene toevoegen" size="sm" className="pdca-modal--kiezer"
       primaryButtonText={saving ? 'Toevoegen…' : 'Toevoegen'} secondaryButtonText="Annuleren"
       primaryButtonDisabled={saving || !medewerker}
       onRequestClose={onClose} onRequestSubmit={opslaan} onSecondarySubmit={onClose}>

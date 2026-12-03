@@ -1548,8 +1548,10 @@ incident.
 ### 7.5 Frontend
 
 A bundle's call resolves with status 0 when GZAC does not answer within 30
-seconds, so no page waits forever. Every data source on a page has its own
-state; a failure is never turned into an empty list (§13.2).
+seconds, so no page waits forever; the one call known to take longer, plan
+creation from an intake (§6.1), waits up to three minutes, within the
+backend's claim lease. Every data source on a page has its own state; a
+failure is never turned into an empty list (§13.2).
 
 ## 8. Platform dependencies
 
