@@ -1,5 +1,5 @@
 /*
- * Copyright 2015-2024 Ritense BV, the Netherlands.
+ * Copyright 2015-2026 Ritense BV, the Netherlands.
  *
  * Licensed under EUPL, Version 1.2 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,8 +24,12 @@ import java.time.LocalDateTime
 import java.util.UUID
 
 /**
- * Local contact card for a plan in Open Plan. [role] holds the naam of an
- * Open Plan relatietype (see /api/v1/pdca/bootstrap).
+ * A betrokkene of a plan: a reference to a medewerker of Open Organisatie
+ * ([medewerkerUuid]), once per plan. Name, functie and contact details are
+ * the register's and are read from it when shown (`MedewerkerService`).
+ * The betrokkene with [isPrimary] is the plan's casemanager, at most one
+ * per plan (partial unique index), mirrored to Open Plan's
+ * `plan.medewerker`.
  */
 @Entity
 @Table(name = "involved_party")
@@ -36,20 +40,8 @@ data class InvolvedParty(
     @Column(name = "plan_uuid", nullable = false)
     val planUuid: UUID,
 
-    @Column(nullable = false)
-    var name: String,
-
-    @Column(nullable = false)
-    var role: String,
-
-    @Column
-    var email: String? = null,
-
-    @Column
-    var phone: String? = null,
-
-    @Column
-    var organization: String? = null,
+    @Column(name = "medewerker_uuid", nullable = false)
+    val medewerkerUuid: UUID,
 
     @Column(name = "is_primary", nullable = false)
     var isPrimary: Boolean = false,

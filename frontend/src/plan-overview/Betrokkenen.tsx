@@ -1,35 +1,36 @@
 import React, { useState } from 'react';
 import {
-  Button, Checkbox, ContainedList, ContainedListItem, InlineNotification, Layer, Modal, Select, SelectItem,
-  Tag, TextInput, Tile,
+  Button, Checkbox, ContainedList, ContainedListItem, InlineNotification, Layer, Modal, Tag, Tile,
 } from '@carbon/react';
 import { TrashCan } from '@carbon/react/icons';
-import type { Betrokkene, RelatieType } from '../shared/api';
-import { NietGeladen } from '../shared/Meldingen';
-import type { Resource } from '../shared/useResource';
+import type { Betrokkene, Medewerker } from '../shared/api';
+import { MedewerkerKiezer } from '../shared/MedewerkerKiezer';
 import { useSubmit } from '../shared/useSubmit';
 import type { NieuweBetrokkene } from './overzichtActies';
 
 /** Tag tints the initials tile cycles through, so a plan's betrokkenen stay apart. */
 const TINTS = ['blue', 'purple', 'green', 'teal', 'cyan', 'magenta'] as const;
 
-/** First letter of the first two words: "S. Jansen" -> "SJ". */
-const initialen = (naam: string) => naam.trim().split(/\s+/).slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase();
+/** First letter of the first two words: "Sanne Jansen" -> "SJ"; "?" without a name. */
+const initialen = (naam: string) => naam.trim().split(/\s+/).slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase() || '?';
+
+/** How a betrokkene is named in texts: the register's name, or the reference when the register no longer knows it. */
+export const betrokkeneNaam = (b: Betrokkene) => (b.bekend ? b.naam : `Onbekende medewerker (${b.medewerkerUuid})`);
 
 /**
- * The plan's betrokkenen (roles from the Open Plan relatietype
- * register); one of them is the plan's procesbegeleider.
+ * The plan's betrokkenen: medewerkers of Open Organisatie added to the
+ * plan, shown with what that register knows about them; one of them is the
+ * plan's casemanager.
  */
-export function Betrokkenen({ betrokkenen, relatietypen, onToevoegen, onVerwijderen }: {
+export function Betrokkenen({ betrokkenen, onToevoegen, onVerwijderen }: {
   betrokkenen: Betrokkene[];
-  relatietypen: Resource<RelatieType[]>;
   /** Throw on failure, so the modal keeps the error and stays open. */
   onToevoegen: (invoer: NieuweBetrokkene) => Promise<void>;
   onVerwijderen: (betrokkene: Betrokkene) => Promise<void>;
 }) {
   const [toevoegen, setToevoegen] = useState(false);
   const [teVerwijderen, setTeVerwijderen] = useState<Betrokkene | null>(null);
-  const procesbegeleider = betrokkenen.find(b => b.isPrimary) ?? null;
+  const casemanager = betrokkenen.find(b => b.isPrimary) ?? null;
 
   return (
     <Tile className="pdca-card">
@@ -41,80 +42,76 @@ export function Betrokkenen({ betrokkenen, relatietypen, onToevoegen, onVerwijde
               <span className="pdca-empty">Geen betrokkenen</span>
             </ContainedListItem>
           ) : betrokkenen.map((betrokkene, i) => {
-            const contact = [betrokkene.email, betrokkene.phone].filter(Boolean).join(' / ');
+            const functie = [betrokkene.functie, betrokkene.organisatie].filter(Boolean).join(' · ');
+            const contact = [betrokkene.email, betrokkene.telefoon].filter(Boolean).join(' / ');
             return (
               <ContainedListItem key={betrokkene.id} className={`pdca-betrokkene pdca-betrokkene--${TINTS[i % TINTS.length]}`}
-                renderIcon={() => <span aria-hidden="true">{initialen(betrokkene.name)}</span>}
+                renderIcon={() => <span aria-hidden="true">{initialen(betrokkene.naam)}</span>}
                 action={(
                   <Button size="sm" kind="danger--ghost" hasIconOnly renderIcon={TrashCan}
-                    iconDescription={`${betrokkene.name} verwijderen`} tooltipPosition="left"
+                    iconDescription={`${betrokkeneNaam(betrokkene)} verwijderen`} tooltipPosition="left"
                     onClick={() => setTeVerwijderen(betrokkene)} />
                 )}>
                 <span className="pdca-betrokkene-naam">
-                  {betrokkene.name}
-                  {betrokkene.id === procesbegeleider?.id && <Tag size="sm" type="green">Procesbegeleider</Tag>}
+                  {betrokkene.bekend ? betrokkene.naam : 'Onbekende medewerker'}
+                  {betrokkene.id === casemanager?.id && <Tag size="sm" type="green">Casemanager</Tag>}
                 </span>
-                <span className="pdca-betrokkene-rol">{betrokkene.role}</span>
-                {contact && <span className="pdca-betrokkene-contact">{contact}</span>}
+                {betrokkene.bekend
+                  ? <>
+                    {functie && <span className="pdca-betrokkene-rol">{functie}</span>}
+                    {contact && <span className="pdca-betrokkene-contact">{contact}</span>}
+                  </>
+                  : <span className="pdca-betrokkene-contact">Niet (meer) bekend in Open Organisatie: {betrokkene.medewerkerUuid}</span>}
               </ContainedListItem>
             );
           })}
         </ContainedList>
       </Layer>
-      <ToevoegenModal open={toevoegen} procesbegeleider={procesbegeleider} relatietypen={relatietypen}
-        onClose={() => setToevoegen(false)} onSave={onToevoegen} />
+      <ToevoegenModal open={toevoegen} casemanager={casemanager} onClose={() => setToevoegen(false)} onSave={onToevoegen} />
       <VerwijderenModal betrokkene={teVerwijderen} onClose={() => setTeVerwijderen(null)} onSubmit={onVerwijderen} />
     </Tile>
   );
 }
 
-const LEEG: NieuweBetrokkene = { name: '', role: '', email: '', phone: '', isPrimary: false };
-
-/** Adds a betrokkene; a plan without procesbegeleider gets its first one as procesbegeleider by default. */
-function ToevoegenModal({ open, procesbegeleider, relatietypen, onClose, onSave }: {
-  open: boolean; procesbegeleider: Betrokkene | null; relatietypen: Resource<RelatieType[]>;
+/** Adds a medewerker as betrokkene; a plan without casemanager gets its first one as casemanager by default. */
+function ToevoegenModal({ open, casemanager, onClose, onSave }: {
+  open: boolean; casemanager: Betrokkene | null;
   onClose: () => void; onSave: (invoer: NieuweBetrokkene) => Promise<void>;
 }) {
-  const [form, setForm] = useState<NieuweBetrokkene>(LEEG);
+  const [medewerker, setMedewerker] = useState<Medewerker | null>(null);
+  const [isPrimary, setIsPrimary] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
   const { saving, fout, submit, reset } = useSubmit();
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setForm({ ...LEEG, isPrimary: !procesbegeleider });
+      setMedewerker(null);
+      setIsPrimary(!casemanager);
       reset();
     }
   }
-  const wijzig = (deel: Partial<NieuweBetrokkene>) => setForm(f => ({ ...f, ...deel }));
   const opslaan = async () => {
-    if (!form.name.trim() || !form.role) return;
-    if (await submit(() => onSave(form))) onClose();
+    if (!medewerker) return;
+    if (await submit(() => onSave({ medewerker, isPrimary }))) onClose();
   };
   return (
     <Modal open={open} modalHeading="Betrokkene toevoegen" size="sm"
       primaryButtonText={saving ? 'Toevoegen…' : 'Toevoegen'} secondaryButtonText="Annuleren"
-      primaryButtonDisabled={saving || !form.name.trim() || !form.role}
+      primaryButtonDisabled={saving || !medewerker}
       onRequestClose={onClose} onRequestSubmit={opslaan} onSecondarySubmit={onClose}>
       <div className="pdca-modal-form">
         {fout && <InlineNotification kind="error" title="Toevoegen mislukt" subtitle={fout} lowContrast hideCloseButton />}
-        <TextInput id="party-name" labelText="Naam *" placeholder="Volledige naam" value={form.name}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => wijzig({ name: e.target.value })} />
-        {relatietypen.error != null && !relatietypen.data
-          ? <NietGeladen wat="De rollen (relatietype-register)" error={relatietypen.error} onRetry={relatietypen.reload} />
-          : (
-            <Select id="party-role" labelText="Rol *" value={form.role}
-              onChange={(e: React.ChangeEvent<HTMLSelectElement>) => wijzig({ role: e.target.value })}>
-              <SelectItem value="" text={relatietypen.data ? 'Selecteer een rol...' : 'Rollen laden…'} />
-              {(relatietypen.data ?? []).map(r => <SelectItem key={r.uuid} value={r.naam} text={r.naam} />)}
-            </Select>
-          )}
-        <Checkbox id="party-primary" labelText="Procesbegeleider" checked={form.isPrimary}
-          helperText={procesbegeleider && form.isPrimary ? `Vervangt ${procesbegeleider.name} als procesbegeleider` : undefined}
-          onChange={(_: unknown, { checked }: { checked: boolean }) => wijzig({ isPrimary: checked })} />
-        <TextInput id="party-email" labelText="E-mail" placeholder="email@voorbeeld.nl" value={form.email}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => wijzig({ email: e.target.value })} />
-        <TextInput id="party-phone" labelText="Telefoon" placeholder="06-12345678" value={form.phone}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => wijzig({ phone: e.target.value })} />
+        <p className="pdca-field-hint">Een betrokkene is een medewerker uit Open Organisatie; functie en contactgegevens komen daaruit.</p>
+        <MedewerkerKiezer id="party-medewerker" label="Medewerker *" value={medewerker} onChange={setMedewerker} />
+        {medewerker && (
+          <p className="pdca-field-hint">
+            {[medewerker.functie, medewerker.organisatie].filter(Boolean).join(' · ') || 'Geen functie bekend'}
+            {medewerker.email && ` · ${medewerker.email}`}
+          </p>
+        )}
+        <Checkbox id="party-primary" labelText="Casemanager" checked={isPrimary}
+          helperText={casemanager && isPrimary ? `Vervangt ${betrokkeneNaam(casemanager)} als casemanager` : undefined}
+          onChange={(_: unknown, { checked }: { checked: boolean }) => setIsPrimary(checked)} />
       </div>
     </Modal>
   );
@@ -139,8 +136,9 @@ function VerwijderenModal({ betrokkene, onClose, onSubmit }: {
       <div className="pdca-modal-form">
         {fout && <InlineNotification kind="error" title="Verwijderen mislukt" subtitle={fout} lowContrast hideCloseButton />}
         <p>
-          <strong>{betrokkene?.name}</strong> ({betrokkene?.role}) wordt verwijderd als betrokkene bij dit plan.
-          {betrokkene?.isPrimary && ' Het plan heeft daarna geen procesbegeleider meer.'}
+          <strong>{betrokkene && betrokkeneNaam(betrokkene)}</strong>{betrokkene?.functie && ` (${betrokkene.functie})`} wordt
+          verwijderd als betrokkene bij dit plan.
+          {betrokkene?.isPrimary && ' Het plan heeft daarna geen casemanager meer.'}
         </p>
       </div>
     </Modal>

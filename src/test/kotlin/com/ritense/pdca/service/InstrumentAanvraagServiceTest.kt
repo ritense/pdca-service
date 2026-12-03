@@ -239,7 +239,7 @@ class InstrumentAanvraagServiceTest {
             ObjectRef(url = "http://objecten/api/v2/objects/$PREFILL_UUID", uuid = UUID.fromString(PREFILL_UUID))
         }
 
-        val uitkomst = service.start(doelUuid, producttypeUuid, aangevraagdDoor = "procesbegeleider")
+        val uitkomst = service.start(doelUuid, producttypeUuid, aangevraagdDoor = "casemanager")
 
         val formulier = uitkomst as InstrumentAanvraagService.Formulier
         assertEquals("http://formulieren/instrument-aanvraag/?initial_data_reference=$PREFILL_UUID", formulier.url)
@@ -249,7 +249,7 @@ class InstrumentAanvraagServiceTest {
         assertEquals(2, prefill.record.typeVersion)
         val record = tree(prefill.record.data)
         assertEquals("instrument", record.path("type").asText())
-        assertEquals("procesbegeleider", record.path("aangevraagdDoor").asText())
+        assertEquals("casemanager", record.path("aangevraagdDoor").asText())
         val data = record.path("data")
         assertEquals(doelUuid.toString(), data.path("doelUuid").asText())
         assertEquals("urn:pdca:openproduct:producttype:FINANCIELE-INTAKE", data.path("productUrn").asText())

@@ -30,9 +30,12 @@ enum class Register(
     val contract: String,
     val apiPath: String
 ) {
-    OPENPLAN("openplan", "Open Plan", "nl.ritense.openplan@2", "/plannen/api/v0"),
+    OPENPLAN("openplan", "Open Plan", "nl.ritense.openplan@3", "/plannen/api/v0"),
     OPENPRODUCT("openproduct", "Open Product", "nl.ritense.openproduct@2", "/producttypen/api/v1"),
     OPENKLANT("openklant", "Open Klant", "nl.ritense.openklant@2", "/klantinteracties/api/v1"),
+
+    /** Open Organisatie, the medewerkers a plan's betrokkenen refer to (ARCHITECTURE §6.9); backend only. */
+    OPENORGANISATIE("openorganisatie", "Open Organisatie", "nl.ritense.openorganisatie@1", "/organisatie/api/v0"),
 
     /** The Objecten API that holds the verzoeken (product requests, ARCHITECTURE §6.2); backend only. */
     OBJECTEN("objecten", "Objecten API", "nl.ritense.objecten@2", "/api/v2");

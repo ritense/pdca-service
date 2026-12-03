@@ -15,10 +15,10 @@ import type { SubjectData } from './useOverzicht';
  * the plan is locked it cannot go back to its concept status: that would
  * lift the lock outside an evaluation.
  */
-export function PlanKop({ plan, details, procesbegeleider, planStatusOpties, vergrendeld, onWeergaveStatus, onPlanActie }: {
+export function PlanKop({ plan, details, casemanager, planStatusOpties, vergrendeld, onWeergaveStatus, onPlanActie }: {
   plan: Plan;
   details: PlanDetails;
-  procesbegeleider: Betrokkene | null;
+  casemanager: Betrokkene | null;
   planStatusOpties: string[];
   vergrendeld: boolean;
   onWeergaveStatus: (status: string) => void;
@@ -50,7 +50,7 @@ export function PlanKop({ plan, details, procesbegeleider, planStatusOpties, ver
             )}
           </MenuButton>
         </div>
-        {procesbegeleider && <Tag size="sm" type="green">Procesbegeleider: {procesbegeleider.name}</Tag>}
+        {casemanager && <Tag size="sm" type="green">Casemanager: {casemanager.bekend ? casemanager.naam : 'onbekende medewerker'}</Tag>}
         {plan.plantype && <Tag size="sm" type="cool-gray">Dienstverlening: {dienstverleningLabel(plan.plantype.type)}</Tag>}
         {details.subdoelgroep && <Tag size="sm" type="teal">Subdoelgroep: {details.subdoelgroep}</Tag>}
         {details.beginPositie && <Tag size="sm" type="purple">Positie: {details.beginPositie}</Tag>}

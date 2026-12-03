@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CaseConfig } from '../shared/caseConfig';
-import type { DoelType, ProductType } from '../shared/types';
+import type { DoelType, Medewerker, ProductType } from '../shared/types';
 import {
-  beginState, BetrokkeneRij, EvaluatieRij, FormActie, formReducer, FormState, maakRequest, ontbreekt, Registers, vulVoor,
+  beginState, BetrokkeneRij, EvaluatieRij, FormActie, formReducer, FormState, maakRequest, ontbreekt, Registers, vulVoor, zoekMedewerker,
 } from './createPlanForm';
 
 const doeltype = (doelType: string, categorie = 'Werk'): DoelType => ({
@@ -16,8 +16,11 @@ const producttype = (code: string): ProductType => ({
 const REGISTERS: Registers = {
   plantypen: [{ uuid: 'p1', type: 'Participatie' }, { uuid: 'p2', type: 'Schulddienstverlening' }],
   doeltypen: [doeltype('Werk vinden', 'Hoofddoel'), doeltype('Cv maken'), doeltype('Taalcursus')],
-  relatietypen: [{ uuid: 'r1', naam: 'Klantmanager' }],
   producttypen: [producttype('SCHULDHULP'), producttype('TAAL')],
+};
+
+const SANNE: Medewerker = {
+  uuid: 'm-1', naam: 'Sanne Jansen', email: 's.jansen@denhaag.nl', telefoon: '', functie: 'Regiebehandelaar', organisatie: 'Werk en Inkomen', actief: true,
 };
 
 const CONFIG: CaseConfig = {
@@ -120,18 +123,18 @@ describe('formReducer', () => {
     expect(na.betrokkenen).toEqual([state.betrokkenen[1]]);
   });
 
-  it('keeps exactly one procesbegeleider', () => {
+  it('keeps exactly one casemanager', () => {
     const state = doe(beginState(),
       { type: 'toevoegen', sectie: 'betrokkenen' },
       { type: 'toevoegen', sectie: 'betrokkenen' });
     const [a, b] = state.betrokkenen.map(r => r.key);
-    const vlag = (s: FormState) => s.betrokkenen.map((r: BetrokkeneRij) => r.procesbegeleider);
+    const vlag = (s: FormState) => s.betrokkenen.map((r: BetrokkeneRij) => r.casemanager);
 
-    const metA = doe(state, { type: 'procesbegeleider', key: a, gekozen: true });
+    const metA = doe(state, { type: 'casemanager', key: a, gekozen: true });
     expect(vlag(metA)).toEqual([true, false]);
-    const metB = doe(metA, { type: 'procesbegeleider', key: b, gekozen: true });
+    const metB = doe(metA, { type: 'casemanager', key: b, gekozen: true });
     expect(vlag(metB)).toEqual([false, true]);
-    const geen = doe(metB, { type: 'procesbegeleider', key: b, gekozen: false });
+    const geen = doe(metB, { type: 'casemanager', key: b, gekozen: false });
     expect(vlag(geen)).toEqual([false, false]);
   });
 
@@ -199,7 +202,7 @@ describe('vulVoor', () => {
       doelen: [{ doelType: 'Cv maken', beschrijving: 'Cv af', status: 'gestart', voortgang: 50, toelichting: 'blijft' }],
       instrumenten: [{ product: 'TAAL', doel: 'Cv maken', titel: 'genegeerd' }],
       contactmomenten: [{ datum: '2026-02-10T09:00:00', status: 'afgerond', notitie: 'Gesprek', kanaal: 'telefoon' }],
-      betrokkenen: [{ naam: 'Piet', rol: 'Klantmanager', organisatie: 'Gemeente', email: 'p@example.org', procesbegeleider: true, telefoon: '06' }],
+      betrokkenen: [{ naam: 'Piet', email: ' p@example.org ', casemanager: true, telefoon: '06' }],
     }, REGISTERS, CONFIG);
 
     expect(state).toMatchObject({
@@ -215,7 +218,7 @@ describe('vulVoor', () => {
       datum: '2026-02-10', status: 'afgerond', notitie: 'Gesprek', auto: false, extra: { kanaal: 'telefoon' },
     })]);
     expect(state.betrokkenen).toEqual([expect.objectContaining({
-      naam: 'Piet', procesbegeleider: true, extra: { telefoon: '06' },
+      naam: 'Piet', email: 'p@example.org', medewerker: null, casemanager: true, extra: { telefoon: '06' },
     })]);
     expect(state.open).toEqual({ subdoelen: false, instrumenten: false, evaluaties: false, betrokkenen: false });
     expect(melding).toEqual({
@@ -266,11 +269,19 @@ describe('vulVoor', () => {
     expect(vulVoor({}, REGISTERS, CONFIG).state.titel).toBe('');
   });
 
-  it('keeps only the first procesbegeleider', () => {
+  it('keeps only the first casemanager and drops a betrokkene without name or e-mail', () => {
     const { state } = vulVoor({
-      betrokkenen: [{ naam: 'A', procesbegeleider: true }, { naam: 'B', procesbegeleider: true }, { naam: 'C', procesbegeleider: 'ja' }],
+      betrokkenen: [{ naam: 'A', casemanager: true }, { naam: 'B', casemanager: true }, { naam: 'C', casemanager: 'ja' }, { naam: ' ' }],
     }, REGISTERS, CONFIG);
-    expect(state.betrokkenen.map(b => b.procesbegeleider)).toEqual([true, false, false]);
+    expect(state.betrokkenen.map(b => [b.naam, b.casemanager])).toEqual([['A', true], ['B', false], ['C', false]]);
+  });
+
+  it('requires a medewerker for every betrokkene before the plan can be created', () => {
+    const { state } = vulVoor({ subjectId: '999993653', titel: 'Plan', hoofddoel: 'Werk vinden', betrokkenen: [{ naam: 'A' }] }, REGISTERS, CONFIG);
+    expect(ontbreekt(state)).toEqual(['medewerker uit Open Organisatie bij 1 betrokkene']);
+    const gekozen = doe(state, { type: 'wijzigRij', sectie: 'betrokkenen', key: state.betrokkenen[0].key, wijziging: { medewerker: SANNE } });
+    expect(ontbreekt(gekozen)).toEqual([]);
+    expect(doe(state, { type: 'poging' }).open.betrokkenen).toBe(true);
   });
 
   it('skips list entries that are not objects and an unknown subdoel status', () => {
@@ -294,9 +305,12 @@ describe('maakRequest', () => {
     const { state } = vulVoor({
       subjectId: '999993653', titel: ' Plan ', hoofddoel: 'Werk vinden',
       doelen: [{ doelType: 'Cv maken', beschrijving: 'Cv', toelichting: 'blijft', startdatum: '2027-07-01' }],
-      betrokkenen: [{ naam: ' Piet ', email: ' p@example.org ' }, { naam: '  ' }],
+      betrokkenen: [{ naam: ' Sanne Jansen ', email: ' s.jansen@denhaag.nl ', casemanager: true }, { naam: 'Onbekend' }],
     }, REGISTERS, CONFIG);
-    const zonderDatum = doe(state, { type: 'toevoegen', sectie: 'evaluaties' });
+    const zonderDatum = doe(
+      doe(state, { type: 'toevoegen', sectie: 'evaluaties' }),
+      { type: 'wijzigRij', sectie: 'betrokkenen', key: state.betrokkenen[0].key, wijziging: { medewerker: SANNE } },
+    );
 
     const request = maakRequest(zonderDatum, 'doc-1', 'Jan', 'Actief');
     expect(request).toMatchObject({
@@ -309,8 +323,19 @@ describe('maakRequest', () => {
       instrumenten: [],
     });
     expect(request.contactmomenten).toEqual([{ datum: '2026-02-26', status: 'gepland', notitie: '' }]);
-    expect(request.betrokkenen).toEqual([
-      { naam: 'Piet', rol: '', organisatie: '', email: 'p@example.org', procesbegeleider: false },
-    ]);
+    expect(request.betrokkenen).toEqual([{ medewerkerUuid: SANNE.uuid, casemanager: true }]);
+  });
+});
+
+describe('zoekMedewerker', () => {
+  const mark: Medewerker = { ...SANNE, uuid: 'm-2', naam: 'Mark de Boer', email: 'm.deboer@werkse.nl' };
+  const sanne2: Medewerker = { ...SANNE, uuid: 'm-3', email: 's.jansen@werk.nl' };
+
+  it('matches on e-mail first, then on the exact name, and never guesses', () => {
+    expect(zoekMedewerker({ naam: 'S. Jansen', email: 'S.Jansen@denhaag.nl' }, [SANNE, mark])).toBe(SANNE);
+    expect(zoekMedewerker({ naam: 'sanne jansen', email: '' }, [SANNE, mark])).toBe(SANNE);
+    expect(zoekMedewerker({ naam: 'Sanne Jansen', email: '' }, [SANNE, sanne2])).toBeNull();
+    expect(zoekMedewerker({ naam: 'S. Jansen', email: 'onbekend@denhaag.nl' }, [SANNE, mark])).toBeNull();
+    expect(zoekMedewerker({ naam: '', email: '' }, [SANNE])).toBeNull();
   });
 });

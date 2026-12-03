@@ -16,7 +16,8 @@
  * - The PDCA overlay (/api/v1/pdca) stores only what the registers don't
  *   model: fase/voortgang/notities per doel and instrument,
  *   deelnemers/actiepunten per contactmoment, completed evaluations with
- *   their plan changes, acties, betrokkenen, phase-configs and the
+ *   their plan changes, acties, betrokkenen (references to medewerkers of
+ *   Open Organisatie, which the backend reads for the bundles), phase-configs and the
  *   documents generated for the plan (the evaluatieverslag). Its PUT
  *   endpoints are partial updates: an absent field keeps its value, null
  *   clears it.
@@ -31,8 +32,8 @@ import {
   type Actie, type AfsluitCheck, type Betrokkene, type BrpPersoon, type CompletedEvaluation, type ContactmomentDetails, type Doel, type DoelDetails,
   type DocumentAanvraag, type DocumentInhoud, type DocumentInstellingen, type DocumentSoort, type DoelType, DOELCATEGORIE_FACET, type FacetType,
   type HoofddoelWissel, type IngeplandInstrument, type Instrument, type InstrumentAanvraag, type InstrumentDetails, type Klantcontact,
-  type LevenscyclusResultaat, type NewContactmoment, type ObjectRecord, type OpenVerzoek, type PhaseConfig, type Plan, type PlanDetails,
-  type PlanType, type ProductType, type RelatieType, type Resultaat, type VoortgangStatusOptie,
+  type LevenscyclusResultaat, type Medewerker, type NewContactmoment, type ObjectRecord, type OpenVerzoek, type PhaseConfig, type Plan,
+  type PlanDetails, type PlanType, type ProductType, type Resultaat, type VoortgangStatusOptie,
 } from './types';
 
 export * from './types';
@@ -65,7 +66,6 @@ export const openplan = {
         : listAll<Instrument>(`${OPENPLAN}/instrument`, { doelen__uuid__in: doelUuids.join(',') }),
   },
   doeltypen: { list: () => listAll<DoelType>(`${OPENPLAN}/doeltype`) },
-  relatietypen: { list: () => listAll<RelatieType>(`${OPENPLAN}/relatietype`) },
   plantypen: { list: () => listAll<PlanType>(`${OPENPLAN}/plantype`) },
 };
 
@@ -179,12 +179,20 @@ export const pdca = {
   },
   betrokkenen: {
     listByPlan: (planUuid: string) => get<Betrokkene[]>(`${PDCA}/betrokkenen`, { planUuid }),
-    create: (data: Partial<Betrokkene> & { planUuid: string; name: string; role: string }) =>
+    /** Adds a medewerker of Open Organisatie to the plan; with isPrimary it becomes the casemanager. */
+    create: (data: { planUuid: string; medewerkerUuid: string; isPrimary: boolean }) =>
       send<Betrokkene>('POST', `${PDCA}/betrokkenen`, data),
-    /** Makes this betrokkene the plan's procesbegeleider; returns the plan's betrokkenen. */
-    setProcesbegeleider: (id: string) =>
-      send<Betrokkene[]>('PUT', `${PDCA}/betrokkenen/${id}/procesbegeleider`),
+    /** Makes this betrokkene the plan's casemanager; returns the plan's betrokkenen. */
+    setCasemanager: (id: string) =>
+      send<Betrokkene[]>('PUT', `${PDCA}/betrokkenen/${id}/casemanager`),
     delete: (id: string) => send<void>('DELETE', `${PDCA}/betrokkenen/${id}`),
+  },
+  /** The medewerkers of Open Organisatie, read by the backend (ARCHITECTURE §6.9). */
+  medewerkers: {
+    /** The active medewerkers whose name or e-mail contains the text (blank: the first by name), at most 20. */
+    zoek: (zoek: string) => get<Medewerker[]>(`${PDCA}/medewerkers`, zoek.trim() ? { zoek: zoek.trim() } : undefined),
+    /** One medewerker, also one that has left; 404 when Open Organisatie does not know it. */
+    get: (uuid: string) => get<Medewerker>(`${PDCA}/medewerkers/${uuid}`),
   },
   dossiers: {
     /** This plan dossier's plan (direct link in the overlay); 404 when there is none. */

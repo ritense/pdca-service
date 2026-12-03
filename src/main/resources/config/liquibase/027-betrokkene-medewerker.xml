@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A betrokkene refers to a medewerker of Open Organisatie instead of holding
+  a contact card of its own: name, functie and contact details are read from
+  that register. The procesbegeleider is called the casemanager. Existing
+  betrokkenen are free-text cards that name no medewerker, so they are
+  removed.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <changeSet id="027-01-involved-party-medewerker" author="pdca">
+        <delete tableName="involved_party"/>
+        <dropColumn tableName="involved_party">
+            <column name="name"/>
+            <column name="role"/>
+            <column name="email"/>
+            <column name="phone"/>
+            <column name="organization"/>
+        </dropColumn>
+        <addColumn tableName="involved_party">
+            <column name="medewerker_uuid" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <addUniqueConstraint tableName="involved_party" columnNames="plan_uuid, medewerker_uuid"
+                             constraintName="uq_involved_party_medewerker"/>
+    </changeSet>
+
+    <changeSet id="027-02-involved-party-casemanager-index" author="pdca">
+        <sql>DROP INDEX IF EXISTS uq_involved_party_procesbegeleider</sql>
+        <sql>
+            CREATE UNIQUE INDEX uq_involved_party_casemanager
+                ON involved_party (plan_uuid) WHERE is_primary
+        </sql>
+    </changeSet>
+
+    <changeSet id="027-03-evaluation-change-casemanager" author="pdca">
+        <sql>UPDATE evaluation_change SET soort = 'CASEMANAGER' WHERE soort = 'PROCESBEGELEIDER'</sql>
+    </changeSet>
+
+</databaseChangeLog>

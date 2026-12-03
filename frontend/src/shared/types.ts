@@ -85,11 +85,6 @@ export interface Persoon {
   bsn?: string;
 }
 
-export interface RelatieType {
-  uuid: string;
-  naam: string;
-}
-
 // ------------------------------------------------------- Open Klant types
 
 /**
@@ -397,16 +392,40 @@ export interface AfsluitCheck {
   ingeplandeInstrumenten: number;
 }
 
+/**
+ * A medewerker of Open Organisatie as the app shows one: name, contact
+ * details, the functie(s) held today and their organisatie. `actief` is
+ * false once the medewerker has left; such a medewerker is still named on
+ * the plans that refer to it but is no longer offered.
+ */
+export interface Medewerker {
+  uuid: string;
+  naam: string;
+  email: string;
+  telefoon: string;
+  functie: string;
+  organisatie: string;
+  actief: boolean;
+}
+
+/**
+ * A betrokkene of a plan: a reference to a medewerker of Open Organisatie
+ * with what that register knows about it. `bekend` is false (and the
+ * register fields empty) when Open Organisatie no longer knows the
+ * medewerker.
+ */
 export interface Betrokkene {
   id: string;
   planUuid: string;
-  name: string;
-  role: string;
-  email?: string;
-  phone?: string;
-  organization?: string;
-  /** The plan's procesbegeleider (at most one per plan). */
+  medewerkerUuid: string;
+  /** The plan's casemanager (at most one per plan). */
   isPrimary: boolean;
+  bekend: boolean;
+  naam: string;
+  email: string;
+  telefoon: string;
+  functie: string;
+  organisatie: string;
 }
 
 export interface PhaseConfig {

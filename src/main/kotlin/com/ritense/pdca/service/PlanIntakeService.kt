@@ -100,6 +100,7 @@ class PlanIntakeService(
     private val doelDetailsRepository: DoelDetailsRepository,
     private val contactmomentDetailsRepository: ContactmomentDetailsRepository,
     private val involvedPartyRepository: InvolvedPartyRepository,
+    private val medewerkerService: MedewerkerService,
     private val klantcontactService: KlantcontactService,
     private val instrumentAanvraagService: InstrumentAanvraagService,
     private val ingeplandInstrumentService: IngeplandInstrumentService,
@@ -331,9 +332,12 @@ class PlanIntakeService(
             }
             datum(cm.datum, "evaluatiedatum", fouten) ?: LocalDate.now()
         }
-        request.betrokkenen.forEachIndexed { i, b ->
-            if (b.naam.isBlank()) fouten += "betrokkene ${i + 1} heeft geen naam"
-            if (b.rol.isBlank()) fouten += "betrokkene '${b.naam.ifBlank { "${i + 1}" }}' heeft geen rol"
+        // Every betrokkene is a medewerker Open Organisatie knows, once per plan.
+        request.betrokkenen.map { it.medewerkerUuid }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys.forEach {
+            fouten += "medewerker $it staat meer dan eens bij de betrokkenen"
+        }
+        request.betrokkenen.map { it.medewerkerUuid }.distinct().forEach { medewerkerUuid ->
+            if (medewerkerService.find(medewerkerUuid) == null) fouten += "medewerker $medewerkerUuid is niet bekend in Open Organisatie"
         }
         if (request.subjectType == "OBJECT" && request.subjectId.isBlank()) fouten += "het object-ID ontbreekt"
 
@@ -456,11 +460,11 @@ class PlanIntakeService(
         val request = intake.request
         val hervat = claim.hervat
         val warnings = intake.warnings.toMutableList()
-        val procesbegeleider = request.betrokkenen.firstOrNull { it.procesbegeleider }
+        val casemanager = request.betrokkenen.firstOrNull { it.casemanager }
 
         val persoonUuid = ensurePersoon(intake.bsn)
         renewClaim(claim)
-        val planUuid = ensurePlan(intake, procesbegeleider?.naam, claim)
+        val planUuid = ensurePlan(intake, casemanager?.medewerkerUuid, claim)
         renewClaim(claim)
         ensurePlanDetails(intake, planUuid, persoonUuid)
         val doelen = openPlanGateway.listDoelen(planUuid).toMutableList()
@@ -470,7 +474,7 @@ class PlanIntakeService(
         renewClaim(claim)
         ensureContactmomenten(intake, planUuid)
         renewClaim(claim)
-        ensureBetrokkenen(intake, planUuid, procesbegeleider)
+        ensureBetrokkenen(intake, planUuid, casemanager)
         renewClaim(claim)
         val planDossierId = dossierLinkService.ensurePlanDossier(planUuid, request.subjectNaam).first
         val ingepland = ensureIngepland(intake, planUuid, subdoelUuids, warnings) { renewClaim(claim) }
@@ -510,7 +514,7 @@ class PlanIntakeService(
      * answer got lost), otherwise a new one. The uuid is recorded in the
      * reservation right away, under [claim].
      */
-    private fun ensurePlan(intake: Intake, procesbegeleider: String?, claim: Claim): UUID {
+    private fun ensurePlan(intake: Intake, casemanager: UUID?, claim: Claim): UUID {
         val request = intake.request
         val reservering = planIntakeRepository.findById(request.documentId).orElseThrow()
         reservering.planUuid?.let { bekend ->
@@ -535,7 +539,7 @@ class PlanIntakeService(
                     plantypeUuid = intake.plantypeUuid,
                     overkoepelendPlanUuid = intake.overkoepelendPlanUuid,
                     domeinregister = domeinregister,
-                    medewerker = PdcaUrn.medewerker(procesbegeleider)
+                    medewerker = PdcaUrn.medewerker(casemanager)
                 )
             ).uuid
         if (planIntakeRepository.recordPlan(request.documentId, claim.token, planUuid, LocalDateTime.now()) != 1) throw claimLost(claim)
@@ -671,22 +675,15 @@ class PlanIntakeService(
         }
     }
 
-    /** Betrokkenen (local contact cards), all in one transaction; only the first flagged one is the procesbegeleider. */
-    private fun ensureBetrokkenen(intake: Intake, planUuid: UUID, procesbegeleider: IntakeBetrokkene?) {
+    /** Betrokkenen (references to medewerkers), all in one transaction; only the first flagged one is the casemanager. */
+    private fun ensureBetrokkenen(intake: Intake, planUuid: UUID, casemanager: IntakeBetrokkene?) {
         val betrokkenen = intake.request.betrokkenen
         if (betrokkenen.isEmpty()) return
         transactionTemplate.executeWithoutResult {
             if (involvedPartyRepository.findByPlanUuid(planUuid).isEmpty()) {
                 involvedPartyRepository.saveAll(
                     betrokkenen.map { b ->
-                        InvolvedParty(
-                            planUuid = planUuid,
-                            name = b.naam.trim(),
-                            role = b.rol,
-                            email = b.email,
-                            organization = b.organisatie,
-                            isPrimary = b === procesbegeleider
-                        )
+                        InvolvedParty(planUuid = planUuid, medewerkerUuid = b.medewerkerUuid, isPrimary = b === casemanager)
                     }
                 )
             }

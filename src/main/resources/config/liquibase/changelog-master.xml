@@ -31,5 +31,6 @@
     <include file="config/liquibase/024-voortgang-interne-externe-toelichting.xml"/>
     <include file="config/liquibase/025-ingepland-instrument.xml"/>
     <include file="config/liquibase/026-evaluatie-zonder-gespreksverslag.xml"/>
+    <include file="config/liquibase/027-betrokkene-medewerker.xml"/>
 
 </databaseChangeLog>

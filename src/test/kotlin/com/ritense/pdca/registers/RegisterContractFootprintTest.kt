@@ -22,6 +22,7 @@ import com.ritense.pdca.config.PdcaProperties
 import com.ritense.pdca.plugin.GzacAccess
 import com.ritense.pdca.registers.objecten.ObjectenGateway
 import com.ritense.pdca.registers.openklant.OpenKlantGateway
+import com.ritense.pdca.registers.openorganisatie.OpenOrganisatieGateway
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.registers.openproduct.OpenProductGateway
 import com.ritense.pdca.security.DataAccessPolicy
@@ -103,7 +104,8 @@ class RegisterContractFootprintTest {
             Register.OPENPLAN to { client -> OpenPlanGateway(client, objectMapper, properties) },
             Register.OPENPRODUCT to { client -> OpenProductGateway(client, objectMapper, properties) },
             Register.OPENKLANT to { client -> OpenKlantGateway(client, objectMapper, properties) },
-            Register.OBJECTEN to { client -> ObjectenGateway(client, objectMapper, properties) }
+            Register.OBJECTEN to { client -> ObjectenGateway(client, objectMapper, properties) },
+            Register.OPENORGANISATIE to { client -> OpenOrganisatieGateway(client, objectMapper, properties) }
         )
         assertEquals(Register.entries.toSet(), gateways.keys, "a gateway per register")
         return gateways.mapValues { (register, create) ->

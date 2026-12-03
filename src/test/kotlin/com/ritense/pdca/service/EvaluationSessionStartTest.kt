@@ -63,7 +63,7 @@ class EvaluationSessionStartTest {
     }
 
     @Test
-    fun `a new evaluation starts with the plan's inwoner and procesbegeleider as deelnemers`() {
+    fun `a new evaluation starts with the plan's inwoner and casemanager as deelnemers`() {
         `when`(namen.standaardDeelnemers(planUuid, "dossier")).thenReturn("Erika de Goede, Mila de Boer")
 
         val session = service.start("jan", "dossier", "inwonerplan")

@@ -465,93 +465,24 @@
       "defaultValue": [
         {
           "naam": "P. Bakker",
-          "rol": "Projectleider",
-          "organisatie": "Rijksvastgoedbedrijf",
           "email": "p.bakker@rijksvastgoedbedrijf.nl",
-          "procesbegeleider": true
+          "casemanager": true
         },
         {
           "naam": "K. Visser",
-          "rol": "Brandveiligheidsadviseur",
-          "organisatie": "Brandweer NL",
           "email": "k.visser@brandweer.nl",
-          "procesbegeleider": false
+          "casemanager": false
         },
         {
-          "naam": "Rijksvastgoedbedrijf Beheer",
-          "rol": "Gebouwbeheerder",
-          "organisatie": "Rijksvastgoedbedrijf",
-          "email": "",
-          "procesbegeleider": false
+          "naam": "R. van der Berg",
+          "email": "r.vanderberg@rijksvastgoedbedrijf.nl",
+          "casemanager": false
         }
       ],
       "components": [
         {
           "label": "Naam",
           "key": "naam",
-          "type": "textfield",
-          "input": true,
-          "tableView": true
-        },
-        {
-          "label": "Rol",
-          "key": "rol",
-          "type": "select",
-          "input": true,
-          "tableView": true,
-          "widget": "html5",
-          "data": {
-            "values": [
-              {
-                "label": "Procesbegeleider",
-                "value": "Procesbegeleider"
-              },
-              {
-                "label": "Regiebehandelaar",
-                "value": "Regiebehandelaar"
-              },
-              {
-                "label": "Arbeidscoach",
-                "value": "Arbeidscoach"
-              },
-              {
-                "label": "Schuldhulpverlener",
-                "value": "Schuldhulpverlener"
-              },
-              {
-                "label": "Inwoner / Eigenaar",
-                "value": "Inwoner / Eigenaar"
-              },
-              {
-                "label": "Projectleider",
-                "value": "Projectleider"
-              },
-              {
-                "label": "Brandveiligheidsadviseur",
-                "value": "Brandveiligheidsadviseur"
-              },
-              {
-                "label": "Gebouwbeheerder",
-                "value": "Gebouwbeheerder"
-              },
-              {
-                "label": "Inspecteur",
-                "value": "Inspecteur"
-              },
-              {
-                "label": "Aanbieder",
-                "value": "Aanbieder"
-              },
-              {
-                "label": "Coach",
-                "value": "Coach"
-              }
-            ]
-          }
-        },
-        {
-          "label": "Organisatie",
-          "key": "organisatie",
           "type": "textfield",
           "input": true,
           "tableView": true
@@ -564,8 +495,8 @@
           "tableView": true
         },
         {
-          "label": "Procesbegeleider",
-          "key": "procesbegeleider",
+          "label": "Casemanager",
+          "key": "casemanager",
           "type": "checkbox",
           "input": true,
           "tableView": false,
@@ -573,10 +504,10 @@
           "dataGridLabel": false
         }
       ],
-      "description": "Markeer één betrokkene als procesbegeleider.",
+      "description": "Markeer één betrokkene als casemanager. Functie en contactgegevens komen uit Open Organisatie.",
       "addAnother": "Betrokkene toevoegen",
       "validate": {
-        "custom": "var aantal = (input || []).filter(function (rij) { return rij && rij.procesbegeleider; }).length;\nvalid = aantal <= 1 ? true : 'Markeer maximaal één betrokkene als procesbegeleider.';"
+        "custom": "var aantal = (input || []).filter(function (rij) { return rij && rij.casemanager; }).length;\nvalid = aantal <= 1 ? true : 'Markeer maximaal één betrokkene als casemanager.';"
       }
     },
     {

@@ -69,9 +69,8 @@ export interface PlanIntakeRequest {
    */
   instrumenten: { product: string; doel: string; startdatum: string | null }[];
   contactmomenten: (Record<string, unknown> & { datum: string; status: EvaluatieStatus; notitie: string })[];
-  betrokkenen: (Record<string, unknown> & {
-    naam: string; rol: string; organisatie: string; email: string; procesbegeleider: boolean;
-  })[];
+  /** Medewerkers of Open Organisatie by uuid; at most one marked as the casemanager. */
+  betrokkenen: { medewerkerUuid: string; casemanager: boolean }[];
 }
 
 export interface PlanIntakeResponse {

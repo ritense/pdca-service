@@ -95,9 +95,9 @@ class IngeplandInstrumentServiceTest {
     @Test
     fun `a request for a form product returns the form, with who opened it passed on`() {
         val formulier = InstrumentAanvraagService.Formulier("http://formulieren/aanvraag/?initial_data_reference=p1", "Up to date CV", "http://objecten/p1")
-        `when`(aanvragen.start(doelUuid, producttypeUuid, vandaag, "procesbegeleider")).thenReturn(formulier)
+        `when`(aanvragen.start(doelUuid, producttypeUuid, vandaag, "casemanager")).thenReturn(formulier)
 
-        val aanvraag = service.vraagAan(doelUuid, producttypeUuid, null, "procesbegeleider")
+        val aanvraag = service.vraagAan(doelUuid, producttypeUuid, null, "casemanager")
 
         assertEquals(formulier, aanvraag.formulier)
         assertNull(aanvraag.verzoek)

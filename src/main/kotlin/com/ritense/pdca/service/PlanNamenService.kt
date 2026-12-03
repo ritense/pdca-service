@@ -28,7 +28,7 @@ import java.util.UUID
 /**
  * The names of the people around a plan, as far as the app can resolve
  * them: the plan's subject (the inwoner, or an object) and its
- * procesbegeleider (the primary betrokkene). The evaluatieverslag
+ * casemanager (the primary betrokkene, named by Open Organisatie). The evaluatieverslag
  * ([DocumentGegevensService]) and the deelnemers a new evaluation starts
  * with ([EvaluationSessionService]) both take their names from here, so they
  * name the same people the same way.
@@ -41,6 +41,7 @@ class PlanNamenService(
     private val openPlanGateway: OpenPlanGateway,
     private val stubRegisterService: StubRegisterService,
     private val involvedPartyRepository: InvolvedPartyRepository,
+    private val medewerkerService: MedewerkerService,
     private val gzacClient: GzacClient
 ) {
 
@@ -66,19 +67,20 @@ class PlanNamenService(
         return stubNaam(domeinregister) ?: dossierNaam(dossierId)
     }
 
-    /** Name of the plan's procesbegeleider (the primary betrokkene); null when the plan has none. */
-    fun procesbegeleiderNaam(planUuid: UUID): String? = bestEffort("the procesbegeleider of plan $planUuid") {
-        involvedPartyRepository.findByPlanUuid(planUuid).firstOrNull { it.isPrimary }?.name?.takeIf { it.isNotBlank() }
+    /** Name of the plan's casemanager (the primary betrokkene) as Open Organisatie knows it; null when the plan has none. */
+    fun casemanagerNaam(planUuid: UUID): String? = bestEffort("the casemanager of plan $planUuid") {
+        involvedPartyRepository.findByPlanUuid(planUuid).firstOrNull { it.isPrimary }
+            ?.let { medewerkerService.lookup(it.medewerkerUuid) }?.naam?.takeIf { it.isNotBlank() }
     }
 
     /**
      * The deelnemers a new evaluation of the plan starts with: the inwoner
-     * and the procesbegeleider, comma-separated, each once; null when
+     * and the casemanager, comma-separated, each once; null when
      * neither is known.
      */
     fun standaardDeelnemers(planUuid: UUID, dossierId: String): String? {
         val plan = bestEffort("plan $planUuid") { openPlanGateway.findPlan(planUuid) }
-        return listOfNotNull(inwonerNaam(plan, dossierId), procesbegeleiderNaam(planUuid))
+        return listOfNotNull(inwonerNaam(plan, dossierId), casemanagerNaam(planUuid))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()

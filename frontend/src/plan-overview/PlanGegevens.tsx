@@ -12,7 +12,7 @@ import { useSubmit } from '../shared/useSubmit';
 import type { PlanVeld } from './overzichtActies';
 import type { OverzichtModel } from './useOverzicht';
 
-const betrokkeneNaam = (b: Betrokkene) => `${b.name} · ${b.role}`;
+const betrokkeneNaam = (b: Betrokkene) => (b.bekend ? [b.naam, b.functie].filter(Boolean).join(' · ') : 'Onbekende medewerker');
 
 interface VeldDefinitie {
   key: PlanVeld | 'hoofddoel' | 'subdoelgroep' | 'beginPositie';
@@ -34,17 +34,17 @@ interface VeldDefinitie {
 }
 
 /**
- * The plan fields. Only the procesbegeleider (one of the plan's betrokkenen)
+ * The plan fields. Only the casemanager (one of the plan's betrokkenen)
  * and the explanation for the inwoner are edited here — the explanation,
  * once the plan is locked, only during an evaluation; hoofddoel,
  * subdoelgroep and positie are set when the plan is created from the intake
  * and shown read-only.
  */
-export function PlanGegevens({ plan, details, model, procesbegeleider, vergrendeld, onSave }: {
+export function PlanGegevens({ plan, details, model, casemanager, vergrendeld, onSave }: {
   plan: Plan;
   details: PlanDetails;
   model: OverzichtModel;
-  procesbegeleider: Betrokkene | null;
+  casemanager: Betrokkene | null;
   /** The plan's locked parts cannot change now (see isVergrendeld). */
   vergrendeld: boolean;
   /** Saves one field; throws on failure so the field stays in edit mode with the error. */
@@ -65,9 +65,9 @@ export function PlanGegevens({ plan, details, model, procesbegeleider, vergrende
       value: plan.notitie, hint: vergrendeld ? VERGRENDELD_HINT : undefined,
     },
     {
-      key: 'procesbegeleider', label: 'Procesbegeleider', emptyText: 'Nog geen procesbegeleider', icon: UserFollow,
+      key: 'casemanager', label: 'Casemanager', emptyText: 'Nog geen casemanager', icon: UserFollow,
       tint: 'purple',
-      value: procesbegeleider?.id || '', display: procesbegeleider ? betrokkeneNaam(procesbegeleider) : '',
+      value: casemanager?.id || '', display: casemanager ? betrokkeneNaam(casemanager) : '',
       options: betrokkenen.map(b => ({ value: b.id, text: betrokkeneNaam(b) })),
       placeholder: '-- Kies een betrokkene --',
       hint: betrokkenen.length === 0 ? 'Voeg eerst een betrokkene toe onder Betrokkenen.' : undefined,

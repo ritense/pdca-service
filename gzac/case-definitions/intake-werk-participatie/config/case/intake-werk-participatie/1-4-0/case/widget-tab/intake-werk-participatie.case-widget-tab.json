@@ -153,19 +153,14 @@
                             "value": "naam"
                         },
                         {
-                            "key": "rol",
-                            "title": "Rol",
-                            "value": "rol"
+                            "key": "email",
+                            "title": "E-mail",
+                            "value": "email"
                         },
                         {
-                            "key": "organisatie",
-                            "title": "Organisatie",
-                            "value": "organisatie"
-                        },
-                        {
-                            "key": "procesbegeleider",
-                            "title": "Procesbegeleider",
-                            "value": "procesbegeleider",
+                            "key": "casemanager",
+                            "title": "Casemanager",
+                            "value": "casemanager",
                             "displayProperties": {
                                 "type": "boolean"
                             }

@@ -75,13 +75,13 @@ class DocumentGegevensService(
     fun bestandsnaam(session: EvaluationSession): String =
         "evaluatieverslag-${session.startedAt.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)}.pdf"
 
-    /** The plan's titel, and its subject and procesbegeleider by name ([PlanNamenService]). */
+    /** The plan's titel, and its subject and casemanager by name ([PlanNamenService]). */
     private fun plan(planUuid: UUID, dossierId: String): Map<String, String> {
         val plan = bestEffort("plan $planUuid") { openPlanGateway.findPlan(planUuid) }
         return linkedMapOf(
             "titel" to plan?.titel.orEmpty(),
             "inwoner" to planNamenService.subjectNaam(plan, dossierId).orEmpty(),
-            "procesbegeleider" to planNamenService.procesbegeleiderNaam(planUuid).orEmpty()
+            "casemanager" to planNamenService.casemanagerNaam(planUuid).orEmpty()
         )
     }
 
@@ -125,7 +125,7 @@ class DocumentGegevensService(
 
     companion object {
         /** Version of the snapshot's structure; 2 dropped `evaluatie.uitgevoerdDoor` and added `evaluatie.geenVerslagToelichting`. */
-        const val SCHEMA_VERSIE = 2
+        const val SCHEMA_VERSIE = 3
         /** Changes for colleagues only: the internal note or toelichting never goes into a document. */
         val INTERN = setOf("INTERNE_NOTITIE", "INTERNE_TOELICHTING")
 
@@ -174,7 +174,7 @@ class DocumentGegevensService(
             "WEERGAVESTATUS" to "Planstatus",
             "POSITIE" to "Positie",
             "SUBDOELGROEP" to "Subdoelgroep",
-            "PROCESBEGELEIDER" to "Procesbegeleider",
+            "CASEMANAGER" to "Casemanager",
             "BETROKKENE_TOEGEVOEGD" to "Verantwoordelijke toegevoegd",
             "BETROKKENE_VERWIJDERD" to "Verantwoordelijke verwijderd"
         )

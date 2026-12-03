@@ -1,5 +1,5 @@
 /*
- * Copyright 2015-2024 Ritense BV, the Netherlands.
+ * Copyright 2015-2026 Ritense BV, the Netherlands.
  *
  * Licensed under EUPL, Version 1.2 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,10 +16,10 @@
 
 package com.ritense.pdca.web.rest
 
-import com.ritense.pdca.domain.InvolvedParty
 import com.ritense.pdca.service.BetrokkeneService
+import com.ritense.pdca.web.rest.dto.BetrokkeneDto
+import com.ritense.pdca.web.rest.dto.CreateBetrokkeneRequest
 import jakarta.validation.Valid
-import jakarta.validation.constraints.NotBlank
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -35,10 +35,9 @@ import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
 /**
- * Local contact cards per plan. The role values come from the Open Plan
- * relatietype register (see /api/v1/pdca/bootstrap). The primary betrokkene
- * is the plan's procesbegeleider (at most one), kept in sync with Open Plan's
- * `plan.medewerker` by [BetrokkeneService].
+ * The betrokkenen of a plan: medewerkers of Open Organisatie added to the
+ * plan. The primary betrokkene is the plan's casemanager (at most one),
+ * kept in sync with Open Plan's `plan.medewerker` by [BetrokkeneService].
  */
 @RestController
 @RequestMapping("/api/v1/pdca/betrokkenen", produces = [MediaType.APPLICATION_JSON_VALUE])
@@ -47,47 +46,25 @@ class BetrokkeneResource(
 ) {
 
     @GetMapping
-    fun list(@RequestParam(name = "planUuid") planUuid: UUID): List<InvolvedParty> =
+    fun list(@RequestParam(name = "planUuid") planUuid: UUID): List<BetrokkeneDto> =
         betrokkeneService.list(planUuid)
 
-    /** With isPrimary the new betrokkene becomes the procesbegeleider, replacing the current one. */
+    /** With isPrimary the new betrokkene becomes the casemanager, replacing the current one. */
     @PostMapping
-    fun create(@Valid @RequestBody request: CreateBetrokkeneRequest): ResponseEntity<InvolvedParty> {
-        val party = betrokkeneService.create(
-            InvolvedParty(
-                planUuid = request.planUuid,
-                name = request.name,
-                role = request.role,
-                email = request.email,
-                phone = request.phone,
-                organization = request.organization,
-                isPrimary = request.isPrimary ?: false
-            )
-        )
+    fun create(@Valid @RequestBody request: CreateBetrokkeneRequest): ResponseEntity<BetrokkeneDto> {
+        val party = betrokkeneService.create(request.planUuid!!, request.medewerkerUuid!!, request.isPrimary ?: false)
         return ResponseEntity.status(HttpStatus.CREATED).body(party)
     }
 
-    /** Makes this betrokkene the procesbegeleider; returns the plan's betrokkenen. */
-    @PutMapping("/{id}/procesbegeleider")
-    fun makeProcesbegeleider(@PathVariable(name = "id") id: UUID): List<InvolvedParty> =
-        betrokkeneService.makeProcesbegeleider(id)
+    /** Makes this betrokkene the casemanager; returns the plan's betrokkenen. */
+    @PutMapping("/{id}/casemanager")
+    fun makeCasemanager(@PathVariable(name = "id") id: UUID): List<BetrokkeneDto> =
+        betrokkeneService.makeCasemanager(id)
 
-    /** Deleting the procesbegeleider leaves the plan without one. */
+    /** Deleting the casemanager leaves the plan without one. */
     @DeleteMapping("/{id}")
     fun delete(@PathVariable(name = "id") id: UUID): ResponseEntity<Unit> {
         betrokkeneService.delete(id)
         return ResponseEntity.noContent().build()
     }
 }
-
-data class CreateBetrokkeneRequest(
-    val planUuid: UUID,
-    @field:NotBlank(message = "Vul de naam van de betrokkene in")
-    val name: String,
-    @field:NotBlank(message = "Kies de rol van de betrokkene")
-    val role: String,
-    val email: String? = null,
-    val phone: String? = null,
-    val organization: String? = null,
-    val isPrimary: Boolean? = null
-)

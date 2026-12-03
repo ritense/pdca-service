@@ -71,7 +71,7 @@
         },
         "betrokkenen": {
             "type": "array",
-            "description": "Intake-betrokkenen: naam, rol (relatietype), organisatie, email, procesbegeleider (hooguit één)",
+            "description": "Intake-betrokkenen: naam, email, casemanager (hooguit één); functie en contactgegevens komen uit Open Organisatie",
             "items": {
                 "type": "object"
             }

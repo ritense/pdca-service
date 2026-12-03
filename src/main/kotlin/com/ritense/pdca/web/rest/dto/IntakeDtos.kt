@@ -22,6 +22,7 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
+import java.util.UUID
 
 /**
  * Prefill for the create-plan task form, built from the intake dossier's
@@ -128,15 +129,14 @@ data class IntakeContactmoment(
 )
 
 /**
- * [procesbegeleider] marks the plan's procesbegeleider; only the first
+ * A betrokkene of the plan: a medewerker of Open Organisatie by uuid (the
+ * create-plan form resolves the intake's names and e-mail addresses to
+ * medewerkers). [casemanager] marks the plan's casemanager; only the first
  * flagged betrokkene becomes it.
  */
 data class IntakeBetrokkene(
-    val naam: String,
-    val rol: String,
-    val email: String? = null,
-    val organisatie: String? = null,
-    val procesbegeleider: Boolean = false
+    val medewerkerUuid: UUID,
+    val casemanager: Boolean = false
 )
 
 data class PlanIntakeResponse(

@@ -20,8 +20,8 @@ const KINDS = {
   klant: ['openklant', 'klant'],
   /** `persoon.persoonsprofiel` in Open Plan: the bsn. */
   persoonsprofiel: ['profielen', 'persoonsprofiel'],
-  /** `plan.medewerker`: the procesbegeleider's name slug. */
-  medewerker: ['medewerkers', 'medewerker'],
+  /** `plan.medewerker`: the casemanager, a medewerker of Open Organisatie, by uuid. */
+  medewerker: ['openorganisatie', 'medewerker'],
   /** `instrument.product`: the producttype code in Open Product. */
   producttype: ['openproduct', 'producttype'],
   /** `instrument.zaak`: the instrument dossier, `<caseDefinitionKey>:<documentId>`. */

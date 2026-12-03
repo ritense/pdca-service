@@ -5,7 +5,7 @@
  * Includes applying the intake's prefill and building the request.
  */
 
-import type { DoelType, PlanType, ProductType, RelatieType } from '../shared/api';
+import type { DoelType, Medewerker, PlanType, ProductType } from '../shared/api';
 import type { CaseConfig } from '../shared/caseConfig';
 import { datumDeel, formatDate, plusWeken, vandaag } from '../shared/dates';
 import { aantal, hoofddoelTypen } from '../shared/labels';
@@ -34,7 +34,12 @@ export type SubdoelRij = Rij<{ doelType: string; beschrijving: string; status: D
 export type InstrumentRij = Rij<{ product: string; doel: string; startdatum: string }>;
 /** `auto`: the default first evaluation, whose date follows the startdatum until the row is edited. */
 export type EvaluatieRij = Rij<{ datum: string; status: EvaluatieStatus; notitie: string; auto: boolean }>;
-export type BetrokkeneRij = Rij<{ naam: string; rol: string; organisatie: string; email: string; procesbegeleider: boolean }>;
+/**
+ * A betrokkene: a medewerker of Open Organisatie. `naam` and `email` are
+ * what the intake recorded (the clue to find the medewerker by);
+ * `medewerker` is the one chosen, null while the row is unresolved.
+ */
+export type BetrokkeneRij = Rij<{ naam: string; email: string; medewerker: Medewerker | null; casemanager: boolean }>;
 
 export type Sectie = 'subdoelen' | 'instrumenten' | 'evaluaties' | 'betrokkenen';
 
@@ -42,7 +47,6 @@ export type Sectie = 'subdoelen' | 'instrumenten' | 'evaluaties' | 'betrokkenen'
 export interface Registers {
   plantypen: PlanType[];
   doeltypen: DoelType[];
-  relatietypen: RelatieType[];
   producttypen: ProductType[];
 }
 
@@ -77,7 +81,7 @@ export type FormActie =
   | { type: 'toevoegen'; sectie: Sectie }
   | { type: 'wijzigRij'; sectie: Sectie; key: number; wijziging: Record<string, unknown> }
   | { type: 'verwijderRij'; sectie: Sectie; key: number }
-  | { type: 'procesbegeleider'; key: number; gekozen: boolean }
+  | { type: 'casemanager'; key: number; gekozen: boolean }
   | { type: 'open'; sectie: Sectie; open: boolean }
   | { type: 'poging' }
   | { type: 'vervang'; state: FormState };
@@ -106,7 +110,7 @@ function nieuweRij(sectie: Sectie): Lijsten[Sectie][number] {
   if (sectie === 'subdoelen') return { key: sleutel(), extra: {}, doelType: '', beschrijving: '', status: 'gepland', startdatum: '', streefEinddatum: '' };
   if (sectie === 'instrumenten') return { key: sleutel(), extra: {}, product: '', doel: '', startdatum: '' };
   if (sectie === 'evaluaties') return nieuweEvaluatie();
-  return { key: sleutel(), extra: {}, naam: '', rol: '', organisatie: '', email: '', procesbegeleider: false };
+  return { key: sleutel(), extra: {}, naam: '', email: '', medewerker: null, casemanager: false };
 }
 
 export function formReducer(state: FormState, actie: FormActie): FormState {
@@ -138,12 +142,12 @@ export function formReducer(state: FormState, actie: FormActie): FormState {
     }
     case 'verwijderRij':
       return { ...state, [actie.sectie]: (state[actie.sectie] as { key: number }[]).filter(r => r.key !== actie.key) };
-    case 'procesbegeleider':
-      // Exactly one procesbegeleider per plan.
+    case 'casemanager':
+      // Exactly one casemanager per plan.
       return {
         ...state,
         betrokkenen: state.betrokkenen.map(r => ({
-          ...r, procesbegeleider: r.key === actie.key ? actie.gekozen : actie.gekozen ? false : r.procesbegeleider,
+          ...r, casemanager: r.key === actie.key ? actie.gekozen : actie.gekozen ? false : r.casemanager,
         })),
       };
     case 'open':
@@ -156,6 +160,7 @@ export function formReducer(state: FormState, actie: FormActie): FormState {
           ...state.open,
           subdoelen: state.open.subdoelen || state.subdoelen.some(d => !d.doelType || subdoelDatumFout(d, state.streefEinddatum)),
           instrumenten: state.open.instrumenten || state.instrumenten.some(i => !i.product),
+          betrokkenen: state.open.betrokkenen || state.betrokkenen.some(b => !b.medewerker),
         },
       };
     case 'vervang':
@@ -201,6 +206,8 @@ export function ontbreekt(state: FormState): string[] {
   if (ongeldigeStart) lijst.push(`startdatum vóór de beoogde einddatum bij ${aantal(ongeldigeStart, 'subdoel', 'subdoelen')}`);
   const zonderProduct = state.instrumenten.filter(i => !i.product).length;
   if (zonderProduct) lijst.push(`instrumenttype bij ${aantal(zonderProduct, 'instrument', 'instrumenten')}`);
+  const zonderMedewerker = state.betrokkenen.filter(b => !b.medewerker).length;
+  if (zonderMedewerker) lijst.push(`medewerker uit Open Organisatie bij ${aantal(zonderMedewerker, 'betrokkene', 'betrokkenen')}`);
   return lijst;
 }
 
@@ -289,15 +296,17 @@ export function vulVoor(p: PlanPrefill, registers: Registers, cfg: CaseConfig):
   }));
   state.evaluaties = evaluaties.length > 0 ? evaluaties
     : [nieuweEvaluatie(plusWeken(state.startdatum, EERSTE_EVALUATIE_WEKEN), true)];
-  let procesbegeleiderGekozen = false;
-  state.betrokkenen = prefillRijen(p.betrokkenen).map(b => {
-    // Exactly one procesbegeleider per plan: the first one marked wins.
-    const procesbegeleider = b.procesbegeleider === true && !procesbegeleiderGekozen;
-    if (procesbegeleider) procesbegeleiderGekozen = true;
+  let casemanagerGekozen = false;
+  // The intake records who (name, e-mail); the medewerker is resolved
+  // afterwards against Open Organisatie (`zoekMedewerker`) and chosen in the form.
+  state.betrokkenen = prefillRijen(p.betrokkenen).filter(b => tekst(b.naam).trim() || tekst(b.email).trim()).map(b => {
+    // Exactly one casemanager per plan: the first one marked wins.
+    const casemanager = b.casemanager === true && !casemanagerGekozen;
+    if (casemanager) casemanagerGekozen = true;
     return {
       key: sleutel(),
-      extra: overige(b, ['naam', 'rol', 'organisatie', 'email', 'procesbegeleider']),
-      naam: tekst(b.naam), rol: tekst(b.rol), organisatie: tekst(b.organisatie), email: tekst(b.email), procesbegeleider,
+      extra: overige(b, ['naam', 'email', 'casemanager']),
+      naam: tekst(b.naam).trim(), email: tekst(b.email).trim(), medewerker: null, casemanager,
     };
   });
   velden += state.subdoelen.length + state.instrumenten.length + evaluaties.length + state.betrokkenen.length;
@@ -342,9 +351,26 @@ export function maakRequest(state: FormState, documentId: string, subjectNaam: s
     contactmomenten: state.evaluaties.filter(c => c.datum).map(c => ({
       ...c.extra, datum: c.datum, status: c.status, notitie: c.notitie,
     })),
-    betrokkenen: state.betrokkenen.filter(b => b.naam.trim()).map(b => ({
-      ...b.extra, naam: b.naam.trim(), rol: b.rol, organisatie: b.organisatie, email: b.email.trim(),
-      procesbegeleider: b.procesbegeleider,
-    })),
+    betrokkenen: state.betrokkenen.flatMap(b => (b.medewerker ? [{ medewerkerUuid: b.medewerker.uuid, casemanager: b.casemanager }] : [])),
   };
+}
+
+/**
+ * The medewerker an intake row points at, among the medewerkers Open
+ * Organisatie answered for the row's e-mail and name: the one with that
+ * e-mail address, else the one with exactly that name (case-insensitive);
+ * null when neither is unambiguous.
+ */
+export function zoekMedewerker(rij: { naam: string; email: string }, gevonden: Medewerker[]): Medewerker | null {
+  const email = rij.email.trim().toLowerCase();
+  if (email) {
+    const opEmail = gevonden.filter(m => m.email.toLowerCase() === email);
+    if (opEmail.length === 1) return opEmail[0];
+  }
+  const naam = rij.naam.trim().toLowerCase();
+  if (naam) {
+    const opNaam = gevonden.filter(m => m.naam.toLowerCase() === naam);
+    if (opNaam.length === 1) return opNaam[0];
+  }
+  return null;
 }

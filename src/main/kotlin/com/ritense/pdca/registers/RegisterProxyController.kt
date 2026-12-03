@@ -40,6 +40,9 @@ import java.net.URI
  *   /openproduct/producttypen/api/v1/...  -> Open Product
  *   /openklant/klantinteracties/api/v1/...-> Open Klant
  *
+ * Open Organisatie and the Objecten API have no proxy route: the backend
+ * reads them for the bundles (`MedewerkerService`, the verzoeken).
+ *
  * It is reachable only through `/data`, and only for the register routes of
  * the access policy (`DataAccessPolicy`: the reads the bundles make and a
  * few single-object writes, each checked against the user's plan dossier);

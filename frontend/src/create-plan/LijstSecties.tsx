@@ -1,5 +1,6 @@
 import React, { Dispatch } from 'react';
 import { AccordionItem, Button, Checkbox, Select, SelectItem, Tag, TextInput } from '@carbon/react';
+import { MedewerkerKiezer } from '../shared/MedewerkerKiezer';
 import { Add, TrashCan } from '@carbon/react/icons';
 import { heeftStartActie, ProductType, startSoort } from '../shared/api';
 import { formatDate, vandaag } from '../shared/dates';
@@ -210,45 +211,48 @@ export function EvaluatiesSectie(props: SectieProps) {
   );
 }
 
+/**
+ * The betrokkenen: medewerkers of Open Organisatie. A row the intake
+ * recorded shows who it named until a medewerker is chosen for it; the
+ * plan is created with resolved rows only.
+ */
 export function BetrokkenenSectie(props: SectieProps) {
-  const { state, dispatch, registers } = props;
+  const { state, dispatch } = props;
   const wijzig = (key: number, wijziging: Record<string, unknown>) => dispatch({ type: 'wijzigRij', sectie: 'betrokkenen', key, wijziging });
+  const naamVan = (b: FormState['betrokkenen'][number]) => b.medewerker?.naam || b.naam || 'Nog geen medewerker';
   return (
     <LijstSectie {...props} sectie="betrokkenen" titel={`Betrokkenen (${state.betrokkenen.length})`} toevoegen="Betrokkene toevoegen"
-      samenvatting={state.betrokkenen
-        .map(b => (b.procesbegeleider ? `${b.naam || 'Zonder naam'} (procesbegeleider)` : b.naam || 'Zonder naam'))
-        .join(', ') || 'Nog geen betrokkenen'}>
+      samenvatting={state.betrokkenen.map(b => (b.casemanager ? `${naamVan(b)} (casemanager)` : naamVan(b))).join(', ') || 'Nog geen betrokkenen'}
+      waarschuwing={state.poging && state.betrokkenen.some(b => !b.medewerker) ? 'Medewerker ontbreekt' : undefined}>
       {state.betrokkenen.length === 0 && <p className="cp-leeg">Nog geen betrokkenen.</p>}
-      {state.betrokkenen.length > 0 && !state.betrokkenen.some(b => b.procesbegeleider) && (
-        <p className="cp-leeg">Nog geen procesbegeleider gekozen.</p>
+      {state.betrokkenen.length > 0 && !state.betrokkenen.some(b => b.casemanager) && (
+        <p className="cp-leeg">Nog geen casemanager gekozen.</p>
       )}
-      {state.betrokkenen.map(b => (
-        <Rij key={b.key} label="Betrokkene verwijderen" onVerwijder={() => dispatch({ type: 'verwijderRij', sectie: 'betrokkenen', key: b.key })}>
-          <div className="cp-veld">
-            <TextInput id={`cp-betrokkene-${b.key}-naam`} size="sm" labelText="Naam" value={b.naam}
-              onChange={e => wijzig(b.key, { naam: e.target.value })} />
-          </div>
-          <div className="cp-veld">
-            <Select id={`cp-betrokkene-${b.key}-rol`} size="sm" labelText="Rol" value={b.rol}
-              onChange={e => wijzig(b.key, { rol: e.target.value })}>
-              <SelectItem value="" text="Kies een rol" />
-              {metGekozen(registers.relatietypen.map(rt => rt.naam), b.rol).map(n => <SelectItem key={n} value={n} text={n} />)}
-            </Select>
-          </div>
-          <div className="cp-veld">
-            <TextInput id={`cp-betrokkene-${b.key}-organisatie`} size="sm" labelText="Organisatie" value={b.organisatie}
-              onChange={e => wijzig(b.key, { organisatie: e.target.value })} />
-          </div>
-          <div className="cp-veld">
-            <TextInput id={`cp-betrokkene-${b.key}-email`} size="sm" type="email" labelText="E-mail" value={b.email}
-              onChange={e => wijzig(b.key, { email: e.target.value })} />
-          </div>
-          <div className="cp-veld cp-veld--smal cp-veld--check">
-            <Checkbox id={`cp-betrokkene-${b.key}-procesbegeleider`} labelText="Procesbegeleider" checked={b.procesbegeleider}
-              onChange={(_, { checked }) => dispatch({ type: 'procesbegeleider', key: b.key, gekozen: checked })} />
-          </div>
-        </Rij>
-      ))}
+      {state.betrokkenen.map(b => {
+        const intake = [b.naam, b.email].filter(Boolean).join(', ');
+        return (
+          <Rij key={b.key} label="Betrokkene verwijderen" onVerwijder={() => dispatch({ type: 'verwijderRij', sectie: 'betrokkenen', key: b.key })}>
+            <div className="cp-veld cp-veld--breed">
+              <MedewerkerKiezer id={`cp-betrokkene-${b.key}-medewerker`} size="sm" label="Medewerker" value={b.medewerker}
+                onChange={medewerker => wijzig(b.key, { medewerker })}
+                invalid={state.poging && !b.medewerker} invalidText="Kies een medewerker uit Open Organisatie" />
+              {intake && !b.medewerker && (
+                <p className="cp-veld-hint">Intake: {intake}. Niet gevonden in Open Organisatie; kies de medewerker of verwijder de rij.</p>
+              )}
+              {b.medewerker && (
+                <p className="cp-veld-hint">
+                  {[b.medewerker.functie, b.medewerker.organisatie].filter(Boolean).join(' · ') || 'Geen functie bekend'}
+                  {b.medewerker.email && ` · ${b.medewerker.email}`}
+                </p>
+              )}
+            </div>
+            <div className="cp-veld cp-veld--smal cp-veld--check">
+              <Checkbox id={`cp-betrokkene-${b.key}-casemanager`} labelText="Casemanager" checked={b.casemanager}
+                onChange={(_, { checked }) => dispatch({ type: 'casemanager', key: b.key, gekozen: checked })} />
+            </div>
+          </Rij>
+        );
+      })}
     </LijstSectie>
   );
 }
