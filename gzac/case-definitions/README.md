@@ -510,7 +510,7 @@ default 1); every other static entry is copied into the verzoek data.
 `variabelen` maps, under the sources `plan`, `doel` or `producttype`, a field
 of the verzoek data onto a value of that register object (its path, e.g.
 `$.uuid`); the app fills the standard fields itself, so one variable is
-enough (Open Product requires at least one). The producttype parameter
+enough (a mapping, once given, needs at least one). The producttype parameter
 `startStatus` (`actief` or `gepland`) is the status the instrument starts
 with in the plan, the parameter `instrumenttype` (name or uuid of an Open
 Plan instrumenttype) its instrumenttype; without a matching one the

@@ -768,7 +768,7 @@ sequenceDiagram
   the sources `plan`, `doel` and `producttype`, a verzoek field onto a
   value of that register object (its path, e.g. `$.uuid`; a leading
   `data.` on the field is dropped), and another source is skipped with a
-  WARN. Open Product requires at least one variable. The producttype
+  WARN; a mapping, once given, needs at least one variable. The producttype
   parameters `startStatus` (`actief`, or `gepland`) and `instrumenttype`
   (name or uuid of an Open Plan instrumenttype) shape the instrument. A
   missing actie, objecttype, form url or prefill objecttype is a 422 with

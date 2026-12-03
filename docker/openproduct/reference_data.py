@@ -20,8 +20,9 @@
 # variable PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE; without it the actie is
 # created without objecttype and the app refuses the request with a message
 # that says so — set the objecttype on the actie in the Open Product admin,
-# or run this script again with the variable set (a rerun without it keeps
-# an objecttype set by hand). The parameter "startStatus" is the status the
+# or run this script again with the variable set. A rerun without it keeps
+# the objecttype the actie has, also one from before Open Product 1.10; the
+# rest of the actie is reset. The parameter "startStatus" is the status the
 # instrument starts with in the plan (actief or gepland), the parameter
 # "instrumenttype" the Open Plan instrumenttype it gets (one of the
 # instrumenttypen docker/openplan/reference_data.py seeds).
@@ -78,17 +79,31 @@ def start_actie(code):
     return "api", "post", f"{OBJECTEN_URL}/api/v2/objects", mapping(static)
 
 
+def huidige_statics(actie):
+    """The static entries of an actie's mapping; a list is the shape from before Open Product 1.10."""
+    static = actie.mapping.get("static") if isinstance(actie.mapping, dict) else None
+    if isinstance(static, list):
+        oud = {item.get("name"): item.get("value") for item in static if isinstance(item, dict)}
+        return {
+            "objecttype": oud.get("type"),
+            "objecttypeVersion": oud.get("typeVersion"),
+            "prefillObjecttype": oud.get("prefillType"),
+            "prefillObjecttypeVersion": oud.get("prefillTypeVersion"),
+        }
+    return static if isinstance(static, dict) else {}
+
+
 def ensure_start_actie(pt):
     soort, method, url, gewenst = start_actie(pt.code)
     actie = Actie.objects.filter(producttype=pt, naam=START_ACTIE).first()
     if actie is None:
         Actie.objects.create(producttype=pt, naam=START_ACTIE, type=soort, method=method, direct_url=url, mapping=gewenst)
         return "created"
-    # Without the variable, an objecttype set by hand survives the rerun.
+    # Without the variable, the objecttype the actie has survives the rerun.
     sleutel = "prefillObjecttype" if soort == "formulier" else "objecttype"
-    huidig = (actie.mapping or {}).get("static") if isinstance(actie.mapping, dict) else None
-    if sleutel not in gewenst.get("static", {}) and isinstance(huidig, dict) and huidig.get(sleutel):
-        gewenst["static"] = {sleutel: huidig[sleutel], f"{sleutel}Version": huidig.get(f"{sleutel}Version", "1")}
+    huidig = huidige_statics(actie)
+    if sleutel not in gewenst.get("static", {}) and huidig.get(sleutel):
+        gewenst["static"] = {sleutel: str(huidig[sleutel]), f"{sleutel}Version": str(huidig.get(f"{sleutel}Version") or "1")}
     if (actie.type, actie.method, actie.direct_url, actie.mapping) != (soort, method, url, gewenst):
         actie.type, actie.method, actie.direct_url, actie.mapping = soort, method, url, gewenst
         actie.save()
@@ -113,7 +128,7 @@ def organisatie(code, naam, stad=""):
 
 
 def facettype():
-    obj = FacetType.objects.filter(naam=DOELCATEGORIE_FACET).first()
+    obj = FacetType.objects.filter(naam__iexact=DOELCATEGORIE_FACET).first()
     if obj is None:
         obj = FacetType.objects.create(
             naam=DOELCATEGORIE_FACET,

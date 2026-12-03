@@ -27,12 +27,15 @@ describe('registers', () => {
 });
 
 describe('openproduct.producttypen.listVoorDoelcategorieen', () => {
-  const facettype = (waarden: string[]) => ({ uuid: 'ft', naam: 'doelcategorie', waarden: waarden.map(uuid => ({ uuid, naam: uuid, actief: true })) });
+  const facettype = (waarden: string[], inactief: string[] = []) => ({
+    uuid: 'ft', naam: 'doelcategorie',
+    waarden: [...waarden.map(uuid => ({ uuid, naam: uuid, actief: true })), ...inactief.map(uuid => ({ uuid, naam: uuid, actief: false }))],
+  });
 
   beforeEach(() => listAllMock.mockReset());
 
-  it('lists the producttypen with any value of the facettype doelcategorie', async () => {
-    listAllMock.mockResolvedValueOnce([facettype(['w1', 'w2'])]).mockResolvedValueOnce([{ code: 'SCHULDHULP' }]);
+  it('lists the producttypen with any active value of the facettype doelcategorie', async () => {
+    listAllMock.mockResolvedValueOnce([facettype(['w1', 'w2'], ['oud'])]).mockResolvedValueOnce([{ code: 'SCHULDHULP' }]);
 
     await expect(openproduct.producttypen.listVoorDoelcategorieen()).resolves.toEqual([{ code: 'SCHULDHULP' }]);
 
@@ -40,8 +43,8 @@ describe('openproduct.producttypen.listVoorDoelcategorieen', () => {
     expect(listAllMock).toHaveBeenNthCalledWith(2, '/openproduct/producttypen/api/v1/producttypen', { facetwaarden__uuid__in: 'w1,w2' });
   });
 
-  it('is empty for a facettype without values and fails without the facettype', async () => {
-    listAllMock.mockResolvedValueOnce([facettype([])]);
+  it('is empty for a facettype without active values and fails without the facettype', async () => {
+    listAllMock.mockResolvedValueOnce([facettype([], ['oud'])]);
     await expect(openproduct.producttypen.listVoorDoelcategorieen()).resolves.toEqual([]);
     expect(listAllMock).toHaveBeenCalledTimes(1);
 

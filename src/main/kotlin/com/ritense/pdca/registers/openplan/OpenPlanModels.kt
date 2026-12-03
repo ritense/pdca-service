@@ -124,7 +124,9 @@ data class DoelCategorie(val uuid: UUID? = null, val naam: String? = null)
 
 /**
  * A doeltype from the doeltype register. The category [HOOFDDOEL_CATEGORIE]
- * marks a hoofddoel type; every other category is a thema.
+ * marks a hoofddoel type; every other category is a doelcategorie, matched
+ * by name against the `doelcategorie` facet values of the producttypen
+ * (ARCHITECTURE §6.2).
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class DoelType(

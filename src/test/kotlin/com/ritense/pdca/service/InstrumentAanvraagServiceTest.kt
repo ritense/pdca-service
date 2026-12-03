@@ -409,6 +409,27 @@ class InstrumentAanvraagServiceTest {
         assertEquals("De actie StartInstrument van 'OUD' heeft geen type; alleen 'api' (een verzoek) en 'formulier' worden ondersteund", zonderTypeFout.reason)
     }
 
+    @Test
+    fun `an actie with the mapping shape from before Open Product 1_10 names no objecttype and is refused, not broken on`() {
+        val producttypeUuid = UUID.randomUUID()
+        val producttype = ProductType(producttypeUuid, "VERZOEK", "Verzoekproduct")
+        `when`(openProduct.getProducttype(producttypeUuid)).thenReturn(producttype)
+        // Open Product's migration types an actie with a url as formulier; the static list stays as it was.
+        `when`(openProduct.listActies(producttypeUuid)).thenReturn(
+            listOf(
+                Actie(
+                    naam = "StartInstrument", type = "formulier", url = "http://objecten/api/v2/objects",
+                    mapping = tree(mapOf("static" to listOf(mapOf("name" to "type", "value" to "http://objecttypen/api/v2/objecttypes/verzoek"))))
+                )
+            )
+        )
+
+        val fout = assertFailsWith<ResponseStatusException> { service.aanvraagbaar(producttypeUuid, producttype) }
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, fout.statusCode)
+        assertTrue(fout.reason!!.contains("(static 'prefillObjecttype' in de mapping)"), fout.reason)
+    }
+
     private companion object {
         const val PREFILL_TYPE = "http://objecttypen/api/v2/objecttypes/prefill"
         const val PREFILL_UUID = "44444444-4444-4444-4444-444444444444"

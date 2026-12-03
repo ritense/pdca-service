@@ -78,23 +78,22 @@ export class FacettypeOntbreekt extends Error {
   }
 }
 
-/** The facettypen with this name (Open Product does not keep the name unique). */
+/** The facettypen with this name, matched case-insensitively (Open Product does not keep the name unique). */
 const listFacettypen = (naam: string) => listAll<FacetType>(`${OPENPRODUCT}/facettypen`, { naam__iexact: naam });
 
 export const openproduct = {
-  facettypen: { listByNaam: listFacettypen },
   producttypen: {
     /**
-     * The catalog a plan chooses from: the producttypen carrying a value of
-     * the facettype `doelcategorie`, read in two steps (the facettype's
-     * values, then the producttypen with any of them, filtered by Open
-     * Product). Rejects with [FacettypeOntbreekt] without that facettype; a
-     * facettype without values is an empty catalog.
+     * The catalog a plan chooses from: the producttypen carrying an active
+     * value of the facettype `doelcategorie`, read in two steps (the
+     * facettype's values, then the producttypen with any of them, filtered
+     * by Open Product). Rejects with [FacettypeOntbreekt] without that
+     * facettype; a facettype without active values is an empty catalog.
      */
     listVoorDoelcategorieen: async (): Promise<ProductType[]> => {
       const facettypen = await listFacettypen(DOELCATEGORIE_FACET);
       if (facettypen.length === 0) throw new FacettypeOntbreekt();
-      const waarden = facettypen.flatMap(f => f.waarden.map(w => w.uuid));
+      const waarden = facettypen.flatMap(f => f.waarden.filter(w => w.actief).map(w => w.uuid));
       if (waarden.length === 0) return [];
       return listAll<ProductType>(`${OPENPRODUCT}/producttypen`, { facetwaarden__uuid__in: waarden.join(',') });
     },

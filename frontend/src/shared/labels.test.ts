@@ -93,7 +93,9 @@ describe('producttypen voor een doel', () => {
   it('ignores inactive values, values of another facettype and the Hoofddoel marker', () => {
     const inactief = { code: 'OUD', facetwaarden: [facet('Randvoorwaarden', 'doelcategorie', false)] };
     const anderFacet = { code: 'ANDER', facetwaarden: [facet('Randvoorwaarden', 'thema')] };
-    expect(producttypenVoorDoel([inactief, anderFacet, alles], doeltype('Hoofddoel', 'Randvoorwaarden')).map(p => p.code)).toEqual(['ALLES']);
+    const andersGeschreven = { code: 'HOOFDLETTER', facetwaarden: [facet('Randvoorwaarden', 'Doelcategorie')] };
+    expect(producttypenVoorDoel([inactief, anderFacet, alles, andersGeschreven], doeltype('Hoofddoel', 'Randvoorwaarden')).map(p => p.code))
+      .toEqual(['ALLES', 'HOOFDLETTER']);
   });
 
   it('scopes nothing for a doeltype without categories or without doeltype, and without doelgroep', () => {

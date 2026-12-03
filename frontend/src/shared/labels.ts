@@ -172,7 +172,7 @@ export function aantal(n: number, enkelvoud: string, meervoud: string): string {
 /**
  * Doeltype register: DoelType.doelType carries the name
  * of the fixed, defined doel; the category "Hoofddoel" marks hoofddoel
- * types and every other category is a thema (below).
+ * types and every other category is a doelcategorie (below).
  */
 type DoelTypeLike = { uuid: string; doelType: string; categorieen: { naam: string }[] };
 
@@ -235,9 +235,11 @@ export function doelTypeCategorieen(doelType: DoelTypeLike | undefined): string[
   return (doelType?.categorieen ?? []).map(c => c.naam).filter(n => n !== HOOFDDOEL_CATEGORIE);
 }
 
-/** The doelcategorieën of a producttype: its active values of the facettype `doelcategorie`. */
+/** The doelcategorieën of a producttype: its active values of the facettype `doelcategorie` (name matched case-insensitively, as the catalog is loaded). */
 export function doelcategorieenVan(producttype: ProductTypeLike): string[] {
-  return producttype.facetwaarden.filter(f => f.actief && f.facet_type.naam === DOELCATEGORIE_FACET).map(f => f.naam);
+  return producttype.facetwaarden
+    .filter(f => f.actief && f.facet_type.naam.toLowerCase() === DOELCATEGORIE_FACET)
+    .map(f => f.naam);
 }
 
 /**
