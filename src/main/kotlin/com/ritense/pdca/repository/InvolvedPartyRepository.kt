@@ -24,5 +24,7 @@ interface InvolvedPartyRepository : JpaRepository<InvolvedParty, UUID> {
 
     fun findByPlanUuid(planUuid: UUID): List<InvolvedParty>
 
+    fun existsByPlanUuidAndMedewerkerUuid(planUuid: UUID, medewerkerUuid: UUID): Boolean
+
     fun deleteByPlanUuid(planUuid: UUID)
 }

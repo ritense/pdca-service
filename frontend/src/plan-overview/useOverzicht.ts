@@ -54,15 +54,13 @@ export interface OverzichtModel {
  * The data of the Planoverzicht. The plan data, the doeltypen (which doel is
  * the hoofddoel), the voortgangsstatussen (the Voortgang KPI) and the case
  * configuration (planstatussen, posities) are needed for the page; the
- * subject's display record and the relatietypen (roles to choose from) are
- * optional and say so when they fail.
+ * subject's display record is optional and says so when it fails.
  */
 export function useOverzicht(plan: Plan, details: PlanDetails) {
   const planData = usePlanData(plan.uuid, BRONNEN);
   const doeltypen = useResource(() => openplan.doeltypen.list(), []);
   const voortgangOpties = useResource(() => pdca.voortgangStatussen(plan.uuid), [plan.uuid]);
   const caseConfig = useCaseConfig(details.caseDefinitionKey);
-  const relatietypen = useResource(() => openplan.relatietypen.list(), []);
   const subject = useResource(() => laadSubject(plan), [plan.domeinregister]);
 
   const model = useMemo((): OverzichtModel | null => {
@@ -90,7 +88,6 @@ export function useOverzicht(plan: Plan, details: PlanDetails) {
     model,
     planData,
     vereist: [planData, doeltypen, voortgangOpties, caseConfig] as Bron[],
-    relatietypen,
     subject,
   };
 }

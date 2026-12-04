@@ -124,7 +124,6 @@ class DataAccessPolicy(private val scope: PlanScope) {
 
         // ---- register proxy: reference data
         proxy("GET", "$openPlan/doeltype", *page, requirement = anyUser)
-        proxy("GET", "$openPlan/relatietype", *page, requirement = anyUser)
         proxy("GET", "$openPlan/plantype", *page, requirement = anyUser)
         proxy("GET", "$openProduct/producttypen", *page, "facetwaarden__uuid__in", requirement = anyUser)
         proxy("GET", "$openProduct/facettypen", *page, "naam__iexact", requirement = anyUser)
@@ -216,8 +215,11 @@ class DataAccessPolicy(private val scope: PlanScope) {
         api("GET", "$pdca/betrokkenen", "planUuid", requirement = planInQuery)
         api("POST", "$pdca/betrokkenen", requirement = planInBody)
         val betrokkeneInPath: (DataCall, List<String>) -> Requirement = { _, v -> scope.plans(listOf(scope.planOfBetrokkene(uuid(v[0])))) }
-        api("PUT", "$pdca/betrokkenen/{}/procesbegeleider", requirement = betrokkeneInPath)
+        api("PUT", "$pdca/betrokkenen/{}/casemanager", requirement = betrokkeneInPath)
         api("DELETE", "$pdca/betrokkenen/{}", requirement = betrokkeneInPath)
+        // The medewerkers of Open Organisatie, for the pickers (no plan data).
+        api("GET", "$pdca/medewerkers", "zoek", requirement = anyUser)
+        api("GET", "$pdca/medewerkers/{}", requirement = anyUser)
 
         api("GET", "$pdca/dossiers/{}/plan") { _, v -> scope.dossier(v[0]) }
         api("GET", "$pdca/dossiers/{}/plan-prefill") { _, v -> scope.dossier(v[0]) }

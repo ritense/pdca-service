@@ -83,6 +83,9 @@ pdca:
     contract-permit-timeout: ${PDCA_REGISTER_CONTRACT_PERMIT_TIMEOUT:30s}
     contract-retries: ${PDCA_REGISTER_CONTRACT_RETRIES:3}
     contract-retry-backoff: ${PDCA_REGISTER_CONTRACT_RETRY_BACKOFF:200ms}
+    # How long the medewerkers read from Open Organisatie are kept before
+    # they are read again (MedewerkerService, ARCHITECTURE §6.9).
+    medewerker-directory-ttl: ${PDCA_REGISTER_MEDEWERKER_DIRECTORY_TTL:60s}
   # Rate limit of /data (the browser traffic), calls per window as a burst or
   # spread out; 0 switches a limit off. Counted in memory per replica.
   # per-user: every call of one verified user. per-client and

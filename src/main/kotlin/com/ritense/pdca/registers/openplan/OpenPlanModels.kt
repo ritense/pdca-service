@@ -70,7 +70,7 @@ data class Plan(
     val zaak: String? = null,
     /** The plan's subject as a URN (`PdcaUrn` persoon or object). */
     val domeinregister: String? = null,
-    /** The procesbegeleider as a medewerker URN; empty when there is none. */
+    /** The casemanager as a medewerker URN (`PdcaUrn.medewerker`); empty when there is none. */
     val medewerker: String? = null
 )
 

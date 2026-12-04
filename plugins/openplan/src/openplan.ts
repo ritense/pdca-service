@@ -17,12 +17,12 @@
 import type {RegisterSpec} from "../../register-core/src/contract";
 
 /**
- * The `nl.ritense.openplan@2` contract on the Open Plan Plannen API v0: exactly the resources and
+ * The `nl.ritense.openplan@3` contract on the Open Plan Plannen API v0: exactly the resources and
  * operations the PDCA app uses. Reference data is read-only, plans are never deleted, personen only
  * listed and created.
  */
 export const OPENPLAN: RegisterSpec = {
-  contract: "nl.ritense.openplan@2",
+  contract: "nl.ritense.openplan@3",
   registerName: "Open Plan",
   apiPath: "/plannen/api/v0",
   urlProperty: "openPlanUrl",
@@ -35,7 +35,6 @@ export const OPENPLAN: RegisterSpec = {
     persoon: {operations: ["list", "create"]},
     doeltype: {operations: ["list"]},
     instrumenttype: {operations: ["list"]},
-    relatietype: {operations: ["list"]},
     plantype: {operations: ["list"]},
     overkoepelendplan: {operations: ["list"]},
   },

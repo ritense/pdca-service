@@ -3,7 +3,8 @@
 Plan management along the Plan-Do-Check-Act cycle, as an overlay on Maykin's
 Common Ground registers ([Open Plan](https://github.com/maykinmedia/open-plan),
 [Open Product](https://github.com/maykinmedia/open-product),
-[Open Klant](https://github.com/maykinmedia/open-klant) and the
+[Open Klant](https://github.com/maykinmedia/open-klant),
+[Open Organisatie](https://github.com/maykinmedia/open-organisatie) and the
 [Objecten API](https://github.com/maykinmedia/objects-api)), running as an
 external plugin (URL app) in Valtimo/GZAC. The app is a Spring Boot service
 with React bundles that GZAC embeds as case tabs, a task form, an admin page
@@ -68,17 +69,22 @@ In two steps instead: `docker compose up -d`, then `./gradlew bootRun`.
 | pdca-database | localhost:7503 | PostgreSQL 17 for the overlay (db/user/password `pdca`) |
 | Open Klant | <http://localhost:7504> | `maykinmedia/open-klant:2.19.1` (linux/amd64, emulated on Apple silicon); admin `admin`/`admin` |
 | Open Formulieren | <http://localhost:7505> | `openformulieren/open-forms:3.1.6` (linux/amd64, emulated) with the form of the form route, <http://localhost:7505/instrument-aanvraag/>; admin `admin`/`admin` |
+| Open Organisatie | <http://localhost:7506> | `maykinmedia/open-organisatie:0.2.0` (linux/amd64, emulated); the medewerkers the betrokkenen refer to; admin `admin`/`admin` |
 | pdca-app | <http://localhost:7500> | only with `--profile app` ([Docker](#docker)) |
 
 The `*-init` one-shot containers migrate, create the admin users, provision
 fixed dev API tokens (matching the register plugins' local defaults;
 `docker/*/init.py`) and seed the reference data (`docker/*/reference_data.py`):
 plantypen, doeltypen (fixed uuids; category `Hoofddoel` marks hoofddoel
-types, the other categories are the doelcategorieën), instrumenttypen and
-relatietypen in Open Plan, and in Open Product the facettype `doelcategorie`
-with those categories as its values and the producttypen with their themas,
-facet values and `StartInstrument` actie. No plans are seeded: they are created through the
-intake case types. `FINANCIELE-INTAKE` is requested through the form in Open
+types, the other categories are the doelcategorieën) and instrumenttypen in
+Open Plan, in Open Product the facettype `doelcategorie` with those
+categories as its values and the producttypen with their themas, facet
+values and `StartInstrument` actie, and in Open Organisatie the medewerkers
+the demo intakes name (Sanne Jansen, Mark de Boer, Peter Bakker, Karin
+Visser and colleagues), each with a functie in an organisatorische eenheid;
+the external partners of the demos (Werkse!, Brandweer NL,
+Rijksvastgoedbedrijf) are eenheden of their own. No plans are seeded: they
+are created through the intake case types. `FINANCIELE-INTAKE` is requested through the form in Open
 Formulieren (`docker/openforms/setup.py`: the services of the GZAC stack's
 Objecten and Objecttypen API, an Objects API group and the form
 `instrument-aanvraag`, which prefills from the `InstrumentPrefill` object
@@ -86,7 +92,7 @@ and files an `InstrumentVerzoek`); the other producttypen file a verzoek.
 The form route needs the GZAC stack running and set up (its objecttypes,
 `./gradlew gzacDevSetup`).
 
-The 7500–7505 block avoids every port the Valtimo stack and its dependencies
+The 7500–7506 block avoids every port the Valtimo stack and its dependencies
 use (GZAC 8001–8012, 8080, 8081; plugin host 8090–8108; module databases
 33xx, 543xx; opensearch 3920x; rabbitmq 4567x, 5567x).
 
@@ -130,9 +136,10 @@ never changed. In any order:
 A few steps in the GZAC admin; the PDCA side provisions itself.
 
 1. **Register plugins** — build them (`./gradlew buildPlugins`) and upload
-   `plugins/<name>/dist/<name>-<version>.zip` for `openplan`, `openproduct`,
-   `openklant` (2.0.0) and `objecten` (2.1.0) onto a plugin host (*Admin →
-   Plugins → Upload plugin*). Configure each with the register URL as the
+   `plugins/<name>/dist/<name>-<version>.zip` for `openplan` (3.0.0),
+   `openproduct` and `objecten` (2.1.0), `openklant` (2.0.0) and
+   `openorganisatie` (1.0.0) onto a plugin host (*Admin → Plugins → Upload
+   plugin*). Configure each with the register URL as the
    **plugin host** reaches it and its token, accepting `http_request` and
    `log`; the `objecten` plugin also takes the URL of the
    `InstrumentVerzoek` objecttype and, for products requested through a
@@ -144,9 +151,9 @@ A few steps in the GZAC admin; the PDCA side provisions itself.
    in Docker) with `PDCA_HOST_SECRET` as its secret and the GZAC frontend
    origin as frontend origin. Create a configuration for the discovered
    "PDCA Planbeheer" plugin, accept its endpoints and capabilities, and bind
-   `nl.ritense.openplan@2`, `nl.ritense.openproduct@2`,
-   `nl.ritense.openklant@2` and `nl.ritense.objecten@2` under *Required
-   plugins*. For products requested through a form, enter the address of
+   `nl.ritense.openplan@3`, `nl.ritense.openproduct@2`,
+   `nl.ritense.openklant@2`, `nl.ritense.openorganisatie@1` and
+   `nl.ritense.objecten@2` under *Required plugins*. For products requested through a form, enter the address of
    Open Formulieren as *Open Formulieren* (`formulierenUrl`): GZAC opens a
    form in a new tab only within that address. GZAC then pushes the
    serviceToken and the bound contracts to the app.
@@ -217,6 +224,7 @@ configurations in GZAC.
 | `GZAC_URL` | _(empty: the pushed URL)_ | overrides the GZAC URL pushed with the configuration, where the app sees GZAC under another address (the compose app service) |
 | `PDCA_HTTP_CONNECT_TIMEOUT` / `PDCA_HTTP_READ_TIMEOUT` | `5s` / `30s` | timeouts of every outbound call (GZAC, and the registers through it) |
 | `PDCA_REGISTER_MAX_PAGES` | `50` | most pages read of one register listing; longer fails instead of truncating |
+| `PDCA_REGISTER_MEDEWERKER_DIRECTORY_TTL` | `60s` | how long the medewerkers read from Open Organisatie are kept before they are read again (ARCHITECTURE §6.9) |
 | `PDCA_REGISTER_CONTRACT_CONCURRENCY` | `6` | most register contract calls at once (GZAC allows 8 per configuration) |
 | `PDCA_REGISTER_CONTRACT_PERMIT_TIMEOUT` | `30s` | how long a register call waits for its turn before answering 503 |
 | `PDCA_REGISTER_CONTRACT_RETRIES` / `PDCA_REGISTER_CONTRACT_RETRY_BACKOFF` | `3` / `200ms` | retries of a call GZAC refuses as too many concurrent calls, and the first (doubling, jittered) pause |
@@ -314,6 +322,10 @@ kubectl exec -i <openproduct-pod> -- env PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE=<obj
   python src/manage.py shell < docker/openproduct/reference_data.py
 ```
 
+Open Organisatie needs no reference data: a real environment holds its own
+medewerkers (synchronised through SCIM). `docker/openorganisatie/reference_data.py`
+seeds the demo medewerkers the dev intakes name, for a demo environment only.
+
 Rerunning the Open Product seed with the variable updates the existing
 `StartInstrument` acties (also from the shape before Open Product 1.10) and
 tags the seeded producttypen with the facettype `doelcategorie`. With
@@ -382,6 +394,24 @@ tags the seeded producttypen with the facettype `doelcategorie`. With
   form in a new tab needs a GZAC with the plugin SDK's `openExternal`
   (ARCHITECTURE §8); on any other GZAC the plan page shows the form's link
   to copy.
+- **Betrokkenen from Open Organisatie, procesbegeleider renamed casemanager**
+  — a betrokkene is a medewerker of Open Organisatie (ARCHITECTURE §6.9);
+  the overlay keeps only the reference, so the betrokkenen entered before
+  (free-text contact cards) are removed by the migration and have to be
+  added again from the register. Deploy Open Organisatie 0.2.0 or later,
+  upload the `openorganisatie` plugin (1.0.0) and bind
+  `nl.ritense.openorganisatie@1`; until then the betrokkenen answer 503.
+  The `openplan` plugin goes to 3.0.0 with contract `nl.ritense.openplan@3`
+  (it no longer serves `relatietype`): upload it, accept the changed
+  footprint of the PDCA manifest and check that the binding moved to the new
+  contract. The intake case types get new versions (`intake-werk-participatie`
+  1.4.0, `renovatie-intake` 1.6.0: the betrokkenen grid records name,
+  e-mail and the casemanager) and the Epistola catalog release 1.3.0 names
+  the casemanager (`plan.casemanager`, `schemaVersie` 3); import both.
+  `plan.medewerker` of new and changed plans holds
+  `urn:pdca:openorganisatie:medewerker:<uuid>`; older plans keep the
+  name-based value until their casemanager changes (the app never reads
+  it).
 - **Open Product 1.10** — upgrade the register to 1.10.0 or later (its
   migrations run on start). Its typed acties replace the start recipe: a
   `StartInstrument` actie is of type `api` (method `post`, the Objecten API

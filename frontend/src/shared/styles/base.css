@@ -183,6 +183,18 @@ html, body {
   gap: var(--pdca-spacing-05);
 }
 
+/* A modal with a combo box (the medewerker picker): Carbon clips the modal
+   body to its scroll area, which would cut the open list off. The modal is
+   small and never needs to scroll, so it may overflow instead. */
+.pdca-modal--kiezer .cds--modal-container,
+.pdca-modal--kiezer .cds--modal-content {
+  overflow: visible;
+}
+
+.pdca-modal--kiezer .cds--modal-content {
+  padding-block-end: var(--pdca-spacing-05);
+}
+
 /* The root of every bundle (PdcaRoot): the host theme's background over the whole frame. */
 .pdca-root {
   min-height: 100%;

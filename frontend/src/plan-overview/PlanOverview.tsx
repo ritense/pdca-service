@@ -38,7 +38,7 @@ function OverzichtPagina({ documentId, plan, details, setPlan, setDetails }: Pla
   }
 
   const { betrokkenen } = model.data;
-  const procesbegeleider = betrokkenen.find(b => b.isPrimary) ?? null;
+  const casemanager = betrokkenen.find(b => b.isPrimary) ?? null;
   const acties = overzichtActies(plan, details, betrokkenen);
   const vergrendeld = isVergrendeld(plan.uuid, details, model.planStatusOpties, evaluatie.session);
   const setBetrokkenen = (lijst: typeof betrokkenen) => overzicht.planData.mutate(d => ({ ...d!, betrokkenen: lijst }));
@@ -71,14 +71,14 @@ function OverzichtPagina({ documentId, plan, details, setPlan, setDetails }: Pla
       {evaluatie.session?.planUuid === plan.uuid && <EvaluatieBanner />}
       {evaluatie.fout != null && <NietGeladen wat="Je lopende evaluatie" error={evaluatie.fout} onRetry={evaluatie.opnieuw} />}
 
-      <PlanKop plan={plan} details={details} procesbegeleider={procesbegeleider} planStatusOpties={model.planStatusOpties}
+      <PlanKop plan={plan} details={details} casemanager={casemanager} planStatusOpties={model.planStatusOpties}
         vergrendeld={vergrendeld} onWeergaveStatus={weergaveStatus} onPlanActie={setPlanActie} />
       <SubjectKaart plan={plan} subject={overzicht.subject} />
       <KpiTegels model={model} />
 
       <div className="pdca-content-grid">
         <div>
-          <PlanGegevens plan={plan} details={details} model={model} procesbegeleider={procesbegeleider} vergrendeld={vergrendeld}
+          <PlanGegevens plan={plan} details={details} model={model} casemanager={casemanager} vergrendeld={vergrendeld}
             onSave={async (veld, waarde) => {
               const resultaat = await acties.bewaarVeld(veld, waarde);
               if ('plan' in resultaat) setPlan(resultaat.plan);
@@ -88,7 +88,7 @@ function OverzichtPagina({ documentId, plan, details, setPlan, setDetails }: Pla
           <RecenteEvaluaties contactmomenten={model.data.contactmomenten} />
         </div>
         <div>
-          <Betrokkenen betrokkenen={betrokkenen} relatietypen={overzicht.relatietypen}
+          <Betrokkenen betrokkenen={betrokkenen}
             onToevoegen={async invoer => {
               setBetrokkenen(await acties.voegBetrokkeneToe(invoer));
               showSuccess('Betrokkene toegevoegd');

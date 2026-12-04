@@ -17,6 +17,7 @@
 package com.ritense.pdca.domain
 
 import org.junit.jupiter.api.Test
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -33,8 +34,10 @@ class PdcaUrnTest {
             "urn:pdca:gzac:dossier:instrument-verzoek:0c5f6c2e-1111-4a5b-9a3e-123456789abc",
             PdcaUrn.dossier("instrument-verzoek", "0c5f6c2e-1111-4a5b-9a3e-123456789abc").toString()
         )
-        assertEquals("urn:pdca:medewerkers:medewerker:m.de.boer", PdcaUrn.medewerker("  M. de  Boer "))
-        assertEquals("", PdcaUrn.medewerker(" "))
+        assertEquals(
+            "urn:pdca:openorganisatie:medewerker:30000000-0000-0000-0000-000000000021",
+            PdcaUrn.medewerker(UUID.fromString("30000000-0000-0000-0000-000000000021"))
+        )
         assertEquals("", PdcaUrn.medewerker(null))
     }
 

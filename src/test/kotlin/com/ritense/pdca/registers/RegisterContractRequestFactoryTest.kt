@@ -68,7 +68,7 @@ class RegisterContractRequestFactoryTest {
     @Test
     fun `list carries resource and query and reproduces the register answer`() {
         expectCall(
-            """{"contract":"nl.ritense.openplan@2","operation":"list",
+            """{"contract":"nl.ritense.openplan@3","operation":"list",
                "payload":{"resource":"doel","query":{"plannen__uuid":"$planUuid","page":"1"}}}""",
             completed(200, """{"count":1,"next":null,"results":[{"uuid":"$planUuid"}]}""")
         )
@@ -302,7 +302,7 @@ class RegisterContractRequestFactoryTest {
 
     @Test
     fun `a binding is checked per register`() {
-        pushed(grantedContracts = listOf("nl.ritense.openplan@2"))
+        pushed(grantedContracts = listOf("nl.ritense.openplan@3"))
         gzac.expect(never(), requestTo(callUrl))
 
         val (status, body) = send(HttpMethod.GET, "/klantinteracties/api/v1/klantcontacten", client = openKlant)

@@ -32,9 +32,9 @@
               "type": "string",
               "description": "Naam van de inwoner"
             },
-            "procesbegeleider": {
+            "casemanager": {
               "type": "string",
-              "description": "Naam van de procesbegeleider"
+              "description": "Naam van de casemanager"
             }
           }
         },
@@ -105,13 +105,13 @@
       {
         "name": "Tussentijdse evaluatie",
         "data": {
-          "schemaVersie": 2,
+          "schemaVersie": 3,
           "titel": "Evaluatieverslag",
           "gemaaktOp": "11 november 2026",
           "plan": {
             "titel": "Werk en inkomen",
             "inwoner": "Sanne de Vries",
-            "procesbegeleider": "Mark Jansen"
+            "casemanager": "Mark Jansen"
           },
           "evaluatie": {
             "datum": "4 november 2026",
@@ -149,13 +149,13 @@
       {
         "name": "Lege evaluatie",
         "data": {
-          "schemaVersie": 2,
+          "schemaVersie": 3,
           "titel": "Evaluatieverslag",
           "gemaaktOp": "",
           "plan": {
             "titel": "",
             "inwoner": "",
-            "procesbegeleider": ""
+            "casemanager": ""
           },
           "evaluatie": {
             "datum": "",
@@ -170,13 +170,13 @@
       {
         "name": "Zonder gespreksverslag",
         "data": {
-          "schemaVersie": 2,
+          "schemaVersie": 3,
           "titel": "Evaluatieverslag",
           "gemaaktOp": "27 november 2026",
           "plan": {
             "titel": "Werk en inkomen",
             "inwoner": "Sanne de Vries",
-            "procesbegeleider": "Mark Jansen"
+            "casemanager": "Mark Jansen"
           },
           "evaluatie": {
             "datum": "26 november 2026",
@@ -383,7 +383,7 @@
                   "content": [
                     {
                       "type": "text",
-                      "text": "Procesbegeleider"
+                      "text": "Casemanager"
                     }
                   ]
                 }
@@ -412,7 +412,7 @@
                     {
                       "type": "expression",
                       "attrs": {
-                        "expression": "plan.procesbegeleider"
+                        "expression": "plan.casemanager"
                       }
                     }
                   ]

@@ -6,7 +6,7 @@ const VOORBEELDEN: [UrnKind, string, string][] = [
   ['object', 'obj-1', 'urn:pdca:objecten:object:obj-1'],
   ['klant', '999993653', 'urn:pdca:openklant:klant:999993653'],
   ['persoonsprofiel', '999993653', 'urn:pdca:profielen:persoonsprofiel:999993653'],
-  ['medewerker', 'jan-jansen', 'urn:pdca:medewerkers:medewerker:jan-jansen'],
+  ['medewerker', '30000000-0000-0000-0000-000000000021', 'urn:pdca:openorganisatie:medewerker:30000000-0000-0000-0000-000000000021'],
   ['producttype', 'SCHULDHULP', 'urn:pdca:openproduct:producttype:SCHULDHULP'],
   ['dossier', 'instrument-verzoek:4b6f', 'urn:pdca:gzac:dossier:instrument-verzoek:4b6f'],
 ];

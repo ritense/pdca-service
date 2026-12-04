@@ -57,6 +57,9 @@ class RegisterClientConfig(
     @Bean
     fun objectenRestClient(builder: RestClient.Builder): RestClient = registerRestClient(builder, Register.OBJECTEN)
 
+    @Bean
+    fun openOrganisatieRestClient(builder: RestClient.Builder): RestClient = registerRestClient(builder, Register.OPENORGANISATIE)
+
     private fun registerRestClient(builder: RestClient.Builder, register: Register): RestClient =
         builder.clone()
             .baseUrl(register.contractBaseUrl)

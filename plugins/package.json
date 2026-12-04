@@ -8,7 +8,8 @@
     "openplan",
     "openproduct",
     "openklant",
-    "objecten"
+    "objecten",
+    "openorganisatie"
   ],
   "scripts": {
     "test": "npm test --workspaces",

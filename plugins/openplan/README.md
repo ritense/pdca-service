@@ -1,6 +1,6 @@
 # Open Plan plugin (`openplan`)
 
-Serves the contract **`nl.ritense.openplan@2`** on an [Open Plan](https://github.com/maykinmedia/open-plan)
+Serves the contract **`nl.ritense.openplan@3`** on an [Open Plan](https://github.com/maykinmedia/open-plan)
 instance (Plannen API v0). The PDCA app uses it for all of its Open Plan traffic. Build, results,
 error codes and installation are shared by the register plugins: see [`../README.md`](../README.md).
 
@@ -11,7 +11,7 @@ error codes and installation are shared by the register plugins: see [`../README
 | `plan` | `list`, `get`, `create`, `update` |
 | `doel`, `instrument` | `list`, `get`, `create`, `update`, `delete` |
 | `persoon` | `list`, `create` |
-| `doeltype`, `instrumenttype`, `relatietype`, `plantype`, `overkoepelendplan` | `list` |
+| `doeltype`, `instrumenttype`, `plantype`, `overkoepelendplan` | `list` |
 
 `update` is a `PATCH`. Plans are never deleted (they are closed), reference data is read-only.
 

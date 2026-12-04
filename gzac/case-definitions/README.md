@@ -8,8 +8,8 @@ tabs show the dossier's plan as soon as the app has created the dossier.
 |---|---|---|---|---|
 | `inwonerplan.zip` | 1.7.0 | Inwonerplan (PDCA) | Persoon (bsn) | Plan case type |
 | `binnenhof-renovatie.zip` | 1.7.0 | Binnenhof-renovatie (PDCA) | Object | Plan case type |
-| `intake-werk-participatie.zip` | 1.3.0 | Intake werk en participatie | Persoon (bsn) | Realistic W&P intake incl. DVKM decision table (see below) |
-| `renovatie-intake.zip` | 1.5.0 | Intake renovatie (PDCA) | Object | Minimal intake (start form → plan task) |
+| `intake-werk-participatie.zip` | 1.4.0 | Intake werk en participatie | Persoon (bsn) | Realistic W&P intake incl. DVKM decision table (see below) |
+| `renovatie-intake.zip` | 1.6.0 | Intake renovatie (PDCA) | Object | Minimal intake (start form → plan task) |
 | `instrument-verzoek.zip` | 1.3.0 | Instrumentaanvraag | — | Instrument dossier for every product requested for a plan, started by GZAC's Verzoek plugin (see below) |
 
 Each zip contains everything the case needs: document definition (JSON
@@ -213,7 +213,7 @@ followed by BSN (`inwonerplan`) or Object-id (`binnenhof-renovatie`),
 
 ## The realistic intake: `intake-werk-participatie` with the DVKM decision table
 
-`intake-werk-participatie.zip` (1.3.0, "Intake werk en participatie")
+`intake-werk-participatie.zip` (1.4.0, "Intake werk en participatie")
 demonstrates a realistic W&P intake: a small start form and a user task per
 conversation instead of one big start form, and a first mock of the DVKM
 'algorithm' as a **DMN decision requirements graph** — inwonergegevens in,
@@ -230,7 +230,7 @@ Goede demo):
    aanleiding.
 2. **Intakegesprek voeren** — the eight DVKM questions (the
    *inwonergegevens*, in the document under `dvkm*`), gespreksnotitie and
-   betrokkenen, one of them marked as procesbegeleider.
+   betrokkenen, one of them marked as casemanager.
 3. **Inwonerpositie bepalen (DVKM)** — a business rule task evaluates the
    DMN decision requirements graph in `dmn/` (after import both tables are
    visible and editable in Admin → Case definitions →
@@ -311,7 +311,7 @@ input of the `create-plan` prefill:
 |---|---|
 | `doelen` | `doelType`, `beschrijving`, `status`, `startdatum`, `streefEinddatum` |
 | `instrumenten` | `product` (producttype code; the select shows the product name), `doel` (the subdoel it is requested under); an optional `startdatum` is taken over when a document carries one |
-| `betrokkenen` | `naam`, `rol`, `organisatie`, `email`, `procesbegeleider` |
+| `betrokkenen` | `naam`, `email`, `casemanager`; the create-plan form resolves each row to a medewerker of Open Organisatie by naam and e-mail, where functie and contact details live |
 | `contactmomenten` (renovatie-intake only) | `datum`, `status`, `notitie`, `deelnemers` |
 
 - **Status** of doelen: `gepland`, `gestart` or `afgerond` (Gepland /
@@ -335,9 +335,9 @@ input of the `create-plan` prefill:
   matching doelcategorie (a `doelcategorie` facet value of the producttype
   equal to a category of the subdoel's doeltype), so the create-plan step
   offers them as requestable.
-- **Procesbegeleider**: a checkbox column in the betrokkenen grid. At most
+- **Casemanager**: a checkbox column in the betrokkenen grid. At most
   one betrokkene can be marked (custom validation on the grid); that
-  betrokkene becomes the plan's procesbegeleider.
+  betrokkene becomes the plan's casemanager.
 
 ### Phase statuses and the widget Samenvatting tab
 

@@ -39,7 +39,9 @@ instrumenten, personen; Plannen API v0),
 [Open Product](https://github.com/maykinmedia/open-product) (the producttypen
 catalog; Producttypen API v1, Open Product 1.10 or later),
 [Open Klant](https://github.com/maykinmedia/open-klant) (contactmomenten as
-klantcontacten; Klantinteracties API v1) and the
+klantcontacten; Klantinteracties API v1),
+[Open Organisatie](https://github.com/maykinmedia/open-organisatie) (the
+medewerkers a plan's betrokkenen refer to; Organisatie API v0) and the
 [Objecten API](https://github.com/maykinmedia/objects-api) (the verzoeken by
 which a product is requested; Objects API v2).
 
@@ -147,10 +149,10 @@ flowchart LR
 | `config/` | Spring configuration: `PdcaProperties` (`pdca.*`), the security filter chain `SecurityConfig` (§4), the register RestClients (`RegisterClientConfig`), the serviceToken cipher (`ServiceTokenCipher`), startup info |
 | `domain/` | JPA entities of the overlay (§10), `ServiceTokenConverter`, `PdcaUrn` (§2) and `Bsn` (elfproef) |
 | `plugin/` | The URL-app contract towards GZAC: manifest and host API (`PluginHostController`), bundle files (`BundleController`), pushed configurations (`ConfigurationStore`), the active configuration (`GzacAccess`), plugin actions (`PluginActionController`) and the `/data` entry (`PluginDataController`) |
-| `registers/` | The register descriptions (`Register`), the contract transport (`RegisterContractRequestFactory`) with its limiter (`ContractCallLimiter`), the pager (`RegisterPager`), the error mapping (`RegisterException`), the typed gateways per register (`openplan/`, `openproduct/`, `openklant/`, `objecten/` on `RegisterGateway`), the register proxy (`RegisterProxyController`) and the display-only stubs (`RegisterStubController`, `StubRegisterService`) |
+| `registers/` | The register descriptions (`Register`), the contract transport (`RegisterContractRequestFactory`) with its limiter (`ContractCallLimiter`), the pager (`RegisterPager`), the error mapping (`RegisterException`), the typed gateways per register (`openplan/`, `openproduct/`, `openklant/`, `openorganisatie/`, `objecten/` on `RegisterGateway`), the register proxy (`RegisterProxyController`) and the display-only stubs (`RegisterStubController`, `StubRegisterService`) |
 | `repository/` | Spring Data repositories, including the atomic reserve/claim of `PlanIntakeRepository` |
 | `security/` | The trust boundary (§4): `HostSignatureVerifier`/`HostSignatureFilter`, `GzacInstances`, `UserVerifier`, `PdcaUser`, `DataRateLimiter`, `DataAccessPolicy`, `PlanScope`, `PlanSlot` (the plan lock, §6.7), `DataDispatch` |
-| `service/` | The use cases: `PlanIntakeService` (plan from intake) and `IntakeService` (prefill), `DossierLinkService`, `InstrumentAanvraagService` (verzoeken), `IngeplandInstrumentService` (ingeplande instrumenten and the job that requests them) and `InstrumentActionService` (plugin actions), `PlanConcept` (whether a plan is in concept), `PlanLifecycleService`, `DoelLifecycleService`, `InstrumentLifecycleService`, `PlanOverlayService`, `ContactmomentService` and `KlantcontactService`, `EvaluationSessionService`, `DocumentAanvraagService` (document requests and their plugin actions) and `DocumentGegevensService` (the data snapshot of a document), `PlanNamenService` (the inwoner and procesbegeleider of a plan by name), `BetrokkeneService`, `ActionService` and `ActieTaakService` (an actie as GZAC task), `PhaseConfigService`, and `GzacClient` (all GZAC calls) |
+| `service/` | The use cases: `PlanIntakeService` (plan from intake) and `IntakeService` (prefill), `DossierLinkService`, `InstrumentAanvraagService` (verzoeken), `IngeplandInstrumentService` (ingeplande instrumenten and the job that requests them) and `InstrumentActionService` (plugin actions), `PlanConcept` (whether a plan is in concept), `PlanLifecycleService`, `DoelLifecycleService`, `InstrumentLifecycleService`, `PlanOverlayService`, `ContactmomentService` and `KlantcontactService`, `EvaluationSessionService`, `DocumentAanvraagService` (document requests and their plugin actions) and `DocumentGegevensService` (the data snapshot of a document), `PlanNamenService` (the inwoner and casemanager of a plan by name), `BetrokkeneService` and `MedewerkerService` (the medewerkers of Open Organisatie, §6.9), `ActionService` and `ActieTaakService` (an actie as GZAC task), `PhaseConfigService`, and `GzacClient` (all GZAC calls) |
 | `web/rest/` | REST resources under `/api/v1/pdca/*` and `/api/v1/admin/*` (§9) and `ErrorResponseAdvice` (§7) |
 
 Controllers only map HTTP to service calls; the rules live in the services.
@@ -185,16 +187,19 @@ the resources and operations the app uses:
 
 | Register | Contract | Plugin | API path | Resource: operations |
 |---|---|---|---|---|
-| Open Plan | `nl.ritense.openplan@2` | `openplan` | `/plannen/api/v0` | `plan`: list, get, create, update; `doel`, `instrument`: list, get, create, update, delete; `persoon`: list, create; `doeltype`, `instrumenttype`, `relatietype`, `plantype`, `overkoepelendplan`: list |
+| Open Plan | `nl.ritense.openplan@3` | `openplan` | `/plannen/api/v0` | `plan`: list, get, create, update; `doel`, `instrument`: list, get, create, update, delete; `persoon`: list, create; `doeltype`, `instrumenttype`, `plantype`, `overkoepelendplan`: list |
 | Open Product | `nl.ritense.openproduct@2` | `openproduct` | `/producttypen/api/v1` | `producttypen`: list, get; `acties`: list; `facettypen`: list |
 | Open Klant | `nl.ritense.openklant@2` | `openklant` | `/klantinteracties/api/v1` | `klantcontacten`: list, get, update; `maak-klantcontact`: create; `partijen`: list, create |
+| Open Organisatie | `nl.ritense.openorganisatie@1` | `openorganisatie` | `/organisatie/api/v0` | `medewerkers`: list, get; `organisatorische-eenheid`: list (read-only; listings take only `page` and `pageSize`) |
 | Objecten API | `nl.ritense.objecten@2` | `objecten` | `/api/v2` | `objects`: list (the configured verzoek objecttype), create (the verzoek objecttype and, when configured, the prefill objecttype) |
 
-The four plugins (version 2.0.0; `openproduct` and `objecten` 2.1.0) share one core (`plugins/register-core/`):
+The five plugins (`openplan` 3.0.0, `openproduct` and `objecten` 2.1.0, `openklant` 2.0.0, `openorganisatie` 1.0.0) share one core (`plugins/register-core/`):
 the contract handler and the configuration screen. A plugin is its manifest
 plus a `RegisterSpec` (contract, API path, configuration properties and the
 allowlist), so a request outside the allowlist is refused in the plugin
-before it leaves the plugin host. `RegisterContractFootprintTest` keeps the
+before it leaves the plugin host. A contract that loses a resource gets a
+new major, as `nl.ritense.openplan@3` did when the app stopped reading
+relatietypen. `RegisterContractFootprintTest` keeps the
 allowlists exactly as wide as the app's use: it calls every public gateway
 method against a recording transport, translates the register proxy routes
 (§9.2) the same way, and fails when the app uses a resource, operation or
@@ -509,11 +514,12 @@ signature or GZAC's answers about a user.
 
 | Fact | Source of truth | Notes |
 |---|---|---|
-| Plan: titel, plantype (the dienstverlening), status, start/einddatum, `redenEinde`, `notitie`, subject (`domeinregister` URN), procesbegeleider (`medewerker` URN) | Open Plan | `plan.zaak` is not used |
+| Plan: titel, plantype (the dienstverlening), status, start/einddatum, `redenEinde`, `notitie`, subject (`domeinregister` URN), casemanager (`medewerker` URN) | Open Plan | `plan.zaak` is not used |
 | Persoon of a plan | Open Plan | created from the bsn when Open Plan does not know it |
 | Doelen: hoofddoel and subdoelen, hierarchy (`doel.hoofdDoel`), doeltype, status, resultaat, `toelichtingResultaat` | Open Plan | the plan's hoofddoel is its actief doel of a hoofddoel type; no overlay copy |
 | Instruments: titel, status, startdatum, `product` URN, `zaak` (instrument dossier URN), instrumenttype | Open Plan | managed by the instrument dossier (§6.2) |
-| Reference data: doeltypen (category `Hoofddoel` marks hoofddoel types, the other categories are the doelcategorieën a subdoel offers products for), plantypen, instrumenttypen, relatietypen | Open Plan | seeded in the dev stack |
+| Reference data: doeltypen (category `Hoofddoel` marks hoofddoel types, the other categories are the doelcategorieën a subdoel offers products for), plantypen, instrumenttypen | Open Plan | seeded in the dev stack |
+| Medewerkers with their functies, and the organisatorische eenheden those functies belong to | Open Organisatie | read-only; the app keeps them for a minute at a time (the directory, §6.9) |
 | Producttypen, their `doelcategorie` facet values and doelgroep, the `StartInstrument` actie and parameters `startStatus`/`instrumenttype` | Open Product | decide what can be requested and how (§6.2) |
 | Contactmomenten (planned and taken place) with onderwerpobject and betrokkene partij; their `inhoud` is the klantbeeld entry | Open Klant | klantcontacten (§6.4) |
 | Verzoeken (product requests) | Objecten API | the app keeps no record of them (§6.2) |
@@ -523,7 +529,7 @@ signature or GZAC's answers about a user.
 | Uitvoeringsstatus Gepland/Gestart, voortgangsstatus with its interne and externe toelichting, sort order of a doel | overlay `DoelDetails` | refinement of register `actief` |
 | Uitvoeringsstatus, hours, effectiveness, notes, abort reason of an instrument | overlay `InstrumentDetails` | |
 | Planned date, deelnemers, actiepunten, originating evaluation of a contactmoment | overlay `ContactmomentDetails` | keyed by klantcontact uuid |
-| Betrokkenen and which one is procesbegeleider | overlay `InvolvedParty` | procesbegeleider mirrored to Open Plan `plan.medewerker` |
+| Which medewerkers are betrokkene of a plan, and which one is the casemanager | overlay `InvolvedParty` | references by medewerker uuid, no copies (§6.9); the casemanager mirrored to Open Plan `plan.medewerker` |
 | Acties | overlay `Action` | each one a task of the building block `pdca-taak` on the plan dossier, which ends it (§6.8) |
 | Evaluation sessions with their deelnemers and gespreksverslag (of any length, or why there is none), and the plan changes recorded in them | overlay `EvaluationSession`, `EvaluationChange` | the klantcontact gets only the klantbeeld entry made from the gespreksverslag (§6.4) |
 | Generated documents (the evaluatieverslag PDF) and their requests | overlay `DocumentAanvraag` | the data snapshot only while the request is open (§6.6) |
@@ -589,12 +595,13 @@ its own on a doel without a voortgangsstatus; the interne toelichting is an
 (§6.6). The intake's toelichting of a subdoel becomes its externe
 toelichting.
 
-**Procesbegeleider** — the betrokkene with `isPrimary`, at most one per plan
-(partial unique index). `BetrokkeneService` writes it to Open Plan as
-`plan.medewerker` (`urn:pdca:medewerkers:medewerker:<name, whitespace and
-dots collapsed to single dots, lowercase>`, empty when none) first, then
-updates the betrokkenen in one transaction, and sets Open Plan back to the
-previous procesbegeleider when that fails.
+**Casemanager** — the betrokkene with `isPrimary`, at most one per plan
+(partial unique index); a plan may have none. `BetrokkeneService` writes it
+to Open Plan as `plan.medewerker`
+(`urn:pdca:openorganisatie:medewerker:<medewerker uuid>`, empty when none)
+first, then updates the betrokkenen in one transaction, and sets Open Plan
+back to the previous casemanager when that fails. Betrokkenen themselves
+are described in §6.9.
 
 ## 6. Main flows
 
@@ -632,7 +639,7 @@ as done**:
    startdatum; an instrument's startdatum a valid date; form.io date values
    are read by their date part), lengths (titel ≤ 255, toelichtingen and
    evaluation notes ≤ 1000, the registers' limits), the status of each
-   evaluation, positie and display status against the plan case type, betrokkenen, the
+   evaluation, positie and display status against the plan case type, the betrokkenen (medewerkers Open Organisatie knows, each once), the
    subject and the one-active-plan rule (plans of this intake excepted).
 2. **Reserve.** A `PlanIntake` row keyed by the intake dossier is inserted
    (`ON CONFLICT DO NOTHING`) and claimed in one atomic update with a random
@@ -651,8 +658,8 @@ as done**:
    lost — is adopted); the overlay row; the hoofddoel as the actief doel of
    its type (with a GESTART overlay row) and the subdoelen per doeltype,
    each pointing at the hoofddoel through `doel.hoofdDoel`; the
-   contactmomenten per date and state (§6.4); the betrokkenen and the
-   procesbegeleider; the plan dossier through
+   contactmomenten per date and state (§6.4); the betrokkenen (by
+   medewerker uuid, §6.9) and the casemanager; the plan dossier through
    `DossierLinkService.ensurePlanDossier` (with subject line `onderwerp`,
    the first column of the plan case lists; before creating one it searches
    GZAC for a dossier of the plan case type whose `planId` is this plan —
@@ -1086,7 +1093,7 @@ navigation; closing the panel only hides it.
   another running session, if any. It starts with its **deelnemers** filled
   in: those the intake recorded on the planned contactmoment it carries
   out, else the plan's inwoner (the subject of a persoon plan; an object
-  takes part in no conversation) and its procesbegeleider, named as the
+  takes part in no conversation) and its casemanager, named as the
   evaluatieverslag names them (`PlanNamenService`, best effort: a name the
   registers cannot give is left out, and the start never fails on it). The
   user edits them like any other draft field.
@@ -1187,8 +1194,8 @@ sequenceDiagram
   `pdcaAanvraagId`, `pdcaBestandsnaam` and `pdcaGegevens` (the `variables`
   channel of the action answer, §7.4); a retry gets the same request.
 - **The data snapshot** (`DocumentGegevensService`, `pdcaGegevens`) is the
-  template's data model: `schemaVersie` (2), `titel`, `gemaaktOp`, `plan`
-  (titel, inwoner, procesbegeleider), `evaluatie` (datum, deelnemers,
+  template's data model: `schemaVersie` (3), `titel`, `gemaaktOp`, `plan`
+  (titel, inwoner, casemanager), `evaluatie` (datum, deelnemers,
   verslag — the gespreksverslag, of any length — and
   `geenVerslagToelichting`, why there is none, empty otherwise; the GZAC
   login of the user is not in it, as it means nothing to the inwoner),
@@ -1382,6 +1389,57 @@ sequenceDiagram
   removed (§6.3); ending the task as *vervallen* clears the way. The
   close-plan check warns about open tasks.
 
+### 6.9 Betrokkenen from Open Organisatie
+
+The betrokkenen of a plan are **medewerkers of Open Organisatie**: the
+register where a municipality keeps its medewerkers (name, e-mail,
+telephone, `datumUitDienst`) with their functies and the organisatorische
+eenheden those functies belong to. PDCA adds a medewerker to a plan or
+removes it, and marks one betrokkene as the casemanager (§5.2); nothing
+about the medewerker is entered or kept in PDCA.
+
+- **The overlay holds references.** `InvolvedParty` is `planUuid`,
+  `medewerkerUuid` (unique per plan) and `isPrimary`. Every view reads what
+  it shows about a betrokkene (`naam`, `email`, `telefoon`, `functie`,
+  `organisatie`) from the register; a medewerker the register no longer
+  knows is answered with `bekend: false` and empty fields, so the plan still
+  shows that someone was involved, by uuid, and the reference can be
+  removed.
+- **The directory.** The Organisatie API offers no filter the app can
+  search by (no name or e-mail filter on `medewerkers`; a functie does not
+  name its medewerker), so `MedewerkerService` reads the medewerkers (each
+  with its functies embedded) and the organisatorische eenheden (each with
+  the functies that belong to it) whole, in pages of 500, joins them and
+  keeps the result for `pdca.registers.medewerkerDirectoryTtl` (60 s). A
+  medewerker's `functie` is the `functieOmschrijving`s of the functies held
+  today (begun, not ended), its `organisatie` the eenheden of those
+  functies; `actief` is false once `datumUitDienst` has passed, and such a
+  medewerker is still named on existing plans but no longer offered. A
+  medewerker the directory does not hold is looked up in the register once
+  (`find`) before it is refused as unknown, so one added a moment ago can
+  be chosen right away. A page view costs at most one refresh of the
+  directory; an Open Organisatie that cannot be read fails the betrokkenen
+  call with the register's error (503 *"Open Organisatie is niet gekoppeld
+  …"* when the contract is not bound), like every other register.
+- **Picking.** The bundles search the directory through
+  `GET /api/v1/pdca/medewerkers?zoek=<text>` (name or e-mail, at most 20
+  active medewerkers) and read one with `GET …/medewerkers/{uuid}`; there
+  is no register proxy route for Open Organisatie.
+- **From the intake.** The intake forms record who the betrokkenen are
+  (`naam`, `email`) and which one is the casemanager; the create-plan form
+  resolves each row to a medewerker and submits
+  `betrokkenen: [{medewerkerUuid, casemanager}]`. `PlanIntakeService`
+  checks every uuid against the directory and refuses duplicates before it
+  writes anything (400 naming the medewerker), writes the casemanager's URN
+  as `plan.medewerker` when it creates the plan and the references in one
+  transaction (§6.1).
+- **Names elsewhere.** The evaluatieverslag's `plan.casemanager` (§6.6) and
+  the deelnemers a new evaluation starts with (§6.5) take the casemanager's
+  name from the directory (`PlanNamenService`, best effort). Evaluation
+  changes record names as text at the time of the change
+  (`BETROKKENE_TOEGEVOEGD`/`BETROKKENE_VERWIJDERD`: "naam (functie)",
+  `CASEMANAGER`: the names before and after).
+
 ## 7. Failure and idempotency model
 
 ### 7.1 Error responses
@@ -1441,7 +1499,7 @@ sequenceDiagram
   GZAC outside any database transaction and keep the transactional part to
   the repository work around them. Where a register and the overlay change
   together, the register is written first and the overlay follows; the
-  procesbegeleider change sets Open Plan back when the overlay write fails.
+  casemanager change sets Open Plan back when the overlay write fails.
 - **Multi-step use cases are safe to retry.** No transaction spans the
   registers, so every use case that writes several objects is ordered so a
   failure halfway leaves a state the next attempt completes, and each step
@@ -1490,8 +1548,10 @@ incident.
 ### 7.5 Frontend
 
 A bundle's call resolves with status 0 when GZAC does not answer within 30
-seconds, so no page waits forever. Every data source on a page has its own
-state; a failure is never turned into an empty list (§13.2).
+seconds, so no page waits forever; the one call known to take longer, plan
+creation from an intake (§6.1), waits up to three minutes, within the
+backend's claim lease. Every data source on a page has its own state; a
+failure is never turned into an empty list (§13.2).
 
 ## 8. Platform dependencies
 
@@ -1616,10 +1676,12 @@ path, query parameters) is a 403. *Caller*: **user** = any verified user;
 | POST | `…/acties` | create an actie under a doel and start its GZAC task (§6.8); an `instrumentUuid` it supports must be an instrument of that doel, the title at most 255 characters (400 otherwise) | plan (of body `doelUuid`) |
 | PATCH | `…/acties/{id}` | edit an actie; status only forward up to PENDING_REVIEW; for an actie with a GZAC task only uitvoerder, priority and start date (409 otherwise) | plan |
 | POST | `…/acties/{id}/approve`, `…/acties/{id}/reject` | leave PENDING_REVIEW; 409 for an actie with a GZAC task | plan |
-| GET | `…/betrokkenen?planUuid` | betrokkenen of the plan | plan |
-| POST | `…/betrokkenen` | add a betrokkene (primary = procesbegeleider) | plan (body `planUuid`) |
-| PUT | `…/betrokkenen/{id}/procesbegeleider` | make it the procesbegeleider | plan |
-| DELETE | `…/betrokkenen/{id}` | remove (the procesbegeleider: plan left without one) | plan |
+| GET | `…/betrokkenen?planUuid` | betrokkenen of the plan, with what Open Organisatie knows about each (§6.9), the casemanager first | plan |
+| POST | `…/betrokkenen` | add a medewerker (`medewerkerUuid`) as betrokkene (`isPrimary` = casemanager); 400 when Open Organisatie does not know it, 409 when already a betrokkene | plan (body `planUuid`) |
+| PUT | `…/betrokkenen/{id}/casemanager` | make it the casemanager; returns the plan's betrokkenen | plan |
+| DELETE | `…/betrokkenen/{id}` | remove (the casemanager: plan left without one) | plan |
+| GET | `…/medewerkers?zoek` | the active medewerkers of Open Organisatie whose name or e-mail contains the text (blank: the first by name), at most 20 | any user |
+| GET | `…/medewerkers/{uuid}` | one medewerker, also one that has left (404: unknown) | any user |
 | GET | `…/dossiers/{documentId}/plan` | the plan of a plan dossier (404: none) | dossier |
 | GET | `…/dossiers/{documentId}/plan-prefill` | create-plan prefill from an intake dossier | dossier |
 | POST | `…/plan-intake` | create plan + plan dossier from an intake (§6.1) | dossier (body `documentId`) |
@@ -1668,7 +1730,7 @@ through; `page` and `pageSize` are accepted on every listing)
 
 | Method | Path | Query | Caller and restrictions |
 |---|---|---|---|
-| GET | `/openplan/plannen/api/v0/{doeltype,relatietype,plantype}` | — | user |
+| GET | `/openplan/plannen/api/v0/{doeltype,plantype}` | — | user |
 | GET | `/openproduct/producttypen/api/v1/producttypen` | `facetwaarden__uuid__in` | user |
 | GET | `/openproduct/producttypen/api/v1/facettypen` | `naam__iexact` | user |
 | GET | `/openplan/plannen/api/v0/plan/{uuid}` | — | plan |
@@ -1706,7 +1768,7 @@ the demo case types.
 | `InstrumentDetails` (`instrument_details`) | `instrumentUuid` | `planUuid`, `uitvoeringsStatus` (default GESTART), `urenBesteed`, `effectiviteitScore` (1–5) and `effectiviteitToelichting`, `afbreekReden`, `interneNotitie`, `externeNotitie` |
 | `IngeplandInstrument` (`ingepland_instrument`) | id | a product chosen for a subdoel, not requested yet (§6.2): `planUuid`, `doelUuid`, `producttypeUuid`, `productUrn` (unique per doel), `startdatum`, `fout` (the registers' last refusal), `geclaimdTot` (the lease of the request filing it), `aangemaaktOp`; deleted once its verzoek is filed |
 | `ContactmomentDetails` (`contactmoment_details`) | `contactmomentUuid` (= klantcontact uuid) | `planUuid`, `geplandeDatum`, `deelnemers`, `actiepunten`, `evaluationSessionId` |
-| `InvolvedParty` (`involved_party`) | id | `planUuid`, name, role, contact details, `isPrimary` (the procesbegeleider; at most one per plan, partial unique index) |
+| `InvolvedParty` (`involved_party`) | id | `planUuid`, `medewerkerUuid` (the medewerker in Open Organisatie; unique per plan), `isPrimary` (the casemanager; at most one per plan, partial unique index), `createdAt` |
 | `Action` (`action`) | id | `doelUuid`, optional `instrumentUuid` and `contactmomentUuid`, title, description, `ActionStatus` (PLANNED → IN_PROGRESS → PENDING_REVIEW → COMPLETED/REJECTED; with a task only → COMPLETED or CANCELLED by the task), assignee name, priority, dates, result, `taakProcessInstanceId` (the GZAC process of its task, §6.8; unique) |
 | `EvaluationSession` (`evaluation_session`) | id | `dossierId`, `planUuid`, `caseDefinitionKey`, `userLogin`, `EvaluationSessionStatus` (RUNNING → COMPLETED/CANCELLED; at most one RUNNING per user), start/end, `deelnemers` (filled in at the start, §6.5), `verslag` (the gespreksverslag, of any length), `geenVerslag` and `geenVerslagToelichting` (no gespreksverslag, and why), `geplandContactmomentUuid`, `contactmomentUuid`, `vastgesteldGewijzigd` (a locked part of the plan was changed in it, §6.7; never written by a save) |
 | `EvaluationChange` (`evaluation_change`) | id | `sessionId`, `subjectType` (PLAN, HOOFDDOEL, SUBDOEL, INSTRUMENT, ACTIE), `subjectUuid`, `subjectTitel`, `soort`, `vanWaarde`, `naarWaarde`, `toelichting` |
@@ -1767,8 +1829,8 @@ table with defaults and meaning is in
 [`README.md`, "Configuration"](./README.md#configuration). The property
 groups: `pdca.gzac` (base-url override, active configuration id, allowed
 base URLs, frontend origins), `pdca.host` (host secret, signature
-tolerance), `pdca.encryption`, `pdca.registers` (pager and contract
-limiter), `pdca.data.rate-limit`, `pdca.display-stubs`, and Spring's
+tolerance), `pdca.encryption`, `pdca.registers` (pager, contract
+limiter and the medewerker directory's time to live, §6.9), `pdca.data.rate-limit`, `pdca.display-stubs`, and Spring's
 datasource and HTTP client timeouts. There is no register configuration:
 register URLs and tokens live in the register plugin configurations in GZAC.
 The functional settings kept in GZAC are the PDCA configuration properties
@@ -1996,10 +2058,21 @@ bundles, so nothing is loaded from third parties.
   status calls one backend endpoint; the close-plan modal shows the
   afsluitcheck first. A closed doel shows its register status and no
   voortgangsstatus, only its interne and externe toelichting.
-- **Plangegevens** on the Planoverzicht edit only the procesbegeleider (one
+- **Plangegevens** on the Planoverzicht edit only the casemanager (one
   of the betrokkenen) and the toelichting bij het hoofddoel; hoofddoel,
   subdoelgroep and positie come from the intake and are read-only. Editing
   a subdoel shows its doeltype read-only.
+- **Betrokkenen are picked, not typed** (§6.9): the Betrokkenen card and
+  the create-plan form choose a medewerker with `MedewerkerKiezer`, a combo
+  box that searches `GET /medewerkers?zoek` as the user types (debounced)
+  and shows name, functie and organisatie; nothing about a medewerker can
+  be entered. The card shows a betrokkene the register no longer knows as
+  "Onbekende medewerker" with its uuid, still removable. In the create-plan
+  form every betrokkene the intake recorded is resolved to a medewerker as
+  soon as the form is filled (`zoekMedewerker`: the e-mail address, else the
+  exact name, when exactly one matches); a row without a medewerker shows
+  what the intake recorded, counts as missing (`ontbreekt`) and blocks the
+  plan until the user picks one or removes the row.
 - **Beoogde einddata** show as "Beoogd: <datum>": the plan's in the plan
   header and in the hoofddoel card (next to the subdoel dates, so it is
   clear whether they fit), a subdoel's in its card header; the subdoel modal

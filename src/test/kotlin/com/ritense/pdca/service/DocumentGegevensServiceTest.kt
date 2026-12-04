@@ -46,9 +46,10 @@ class DocumentGegevensServiceTest {
     private val betrokkenen = InMemoryRepository(InvolvedParty::class, "id")
     private val contactmomenten = InMemoryRepository(ContactmomentDetails::class, "contactmomentUuid")
     private val gzac = mock(GzacClient::class.java)
+    private val medewerkers = mock(MedewerkerService::class.java)
     private val service = DocumentGegevensService(
         openPlanGateway = openPlan,
-        planNamenService = PlanNamenService(openPlan, stubs, betrokkenen.proxy(InvolvedPartyRepository::class), gzac),
+        planNamenService = PlanNamenService(openPlan, stubs, betrokkenen.proxy(InvolvedPartyRepository::class), medewerkers, gzac),
         contactmomentDetailsRepository = contactmomenten.proxy(ContactmomentDetailsRepository::class),
         objectMapper = jacksonObjectMapper()
     )
@@ -75,8 +76,10 @@ class DocumentGegevensServiceTest {
         `when`(stubs.persoon("111222333")).thenReturn(
             BrpPersoon("111222333", "Erika de Goede", "", "", "", Adres("", "", "", ""), "", emptyList())
         )
-        betrokkenen.rows[UUID.randomUUID()] = InvolvedParty(planUuid = planUuid, name = "Collega", role = "Werkcoach")
-        InvolvedParty(planUuid = planUuid, name = "Mila de Boer", role = "Procesbegeleider", isPrimary = true).let { betrokkenen.rows[it.id] = it }
+        val mila = UUID.randomUUID()
+        `when`(medewerkers.lookup(mila)).thenReturn(MedewerkerInfo(mila, "Mila de Boer", "", "", "Regiebehandelaar", "", true))
+        InvolvedParty(planUuid = planUuid, medewerkerUuid = UUID.randomUUID()).let { betrokkenen.rows[it.id] = it }
+        InvolvedParty(planUuid = planUuid, medewerkerUuid = mila, isPrimary = true).let { betrokkenen.rows[it.id] = it }
         contactmomenten.rows[contactmomentUuid] = ContactmomentDetails(
             contactmomentUuid = contactmomentUuid, planUuid = planUuid, actiepunten = """["Cv opsturen", ""]"""
         )
@@ -93,10 +96,10 @@ class DocumentGegevensServiceTest {
             )
         )
 
-        assertEquals(2, gegevens["schemaVersie"])
+        assertEquals(3, gegevens["schemaVersie"])
         assertEquals("Evaluatieverslag", gegevens["titel"])
         assertEquals(DocumentGegevensService.datum(LocalDate.now()), gegevens["gemaaktOp"])
-        assertEquals(mapOf("titel" to "Plan Erika", "inwoner" to "Erika de Goede", "procesbegeleider" to "Mila de Boer"), gegevens["plan"])
+        assertEquals(mapOf("titel" to "Plan Erika", "inwoner" to "Erika de Goede", "casemanager" to "Mila de Boer"), gegevens["plan"])
         assertEquals(
             mapOf(
                 "datum" to "11 november 2026", "deelnemers" to "Erika, Jan", "verslag" to "Het gaat goed.",
@@ -160,7 +163,7 @@ class DocumentGegevensServiceTest {
 
         val gegevens = service.evaluatieverslag(leeg, emptyList())
 
-        assertEquals(mapOf("titel" to "", "inwoner" to "", "procesbegeleider" to ""), gegevens["plan"])
+        assertEquals(mapOf("titel" to "", "inwoner" to "", "casemanager" to ""), gegevens["plan"])
         assertEquals(
             mapOf("datum" to "5 januari 2026", "deelnemers" to "", "verslag" to "", "geenVerslagToelichting" to ""),
             gegevens["evaluatie"]
@@ -176,7 +179,7 @@ class DocumentGegevensServiceTest {
 
         assertEquals("Voortgang: Op koers → Let op", omschrijving("VOORTGANG", "Op koers", "Let op"))
         assertEquals("Subdoel toegevoegd: Werk", omschrijving("SUBDOEL_TOEGEVOEGD", null, "Werk"))
-        assertEquals("Procesbegeleider: Mila → leeg", omschrijving("PROCESBEGELEIDER", "Mila", ""))
+        assertEquals("Casemanager: Mila → leeg", omschrijving("CASEMANAGER", "Mila", ""))
         assertEquals("Planstatus: Vastgesteld", omschrijving("WEERGAVESTATUS", "Vastgesteld", "Vastgesteld"))
         assertEquals("Toelichting bij hoofddoel: Nieuw", omschrijving("HOOFDDOEL_TOELICHTING", "Oud", "Nieuw"))
         assertEquals("Externe notitie verwijderd", omschrijving("EXTERNE_NOTITIE", "Oud", null))

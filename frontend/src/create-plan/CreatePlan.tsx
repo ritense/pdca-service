@@ -1,7 +1,7 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { Accordion, Button, InlineLoading, InlineNotification, Layer } from '@carbon/react';
 import { navigateHost, submitTask } from '../shared/bridge';
-import { FacettypeOntbreekt, openplan, openproduct } from '../shared/api';
+import { FacettypeOntbreekt, type Medewerker, openplan, openproduct, pdca } from '../shared/api';
 import { laadCaseConfig } from '../shared/caseConfig';
 import { foutmelding, HttpError } from '../shared/http';
 import { aantal } from '../shared/labels';
@@ -9,7 +9,7 @@ import { LaadFout } from '../shared/Meldingen';
 import { useInitContext } from '../shared/PdcaRoot';
 import { useResource } from '../shared/useResource';
 import { createPlanApi } from './createPlanApi';
-import { beginState, formReducer, maakRequest, ontbreekt, Registers, vulVoor } from './createPlanForm';
+import { beginState, BetrokkeneRij, formReducer, maakRequest, ontbreekt, Registers, vulVoor, zoekMedewerker } from './createPlanForm';
 import { BetrokkenenSectie, EvaluatiesSectie, InstrumentenSectie, SubdoelenSectie } from './LijstSecties';
 import { PlanVeldenSectie } from './PlanVeldenSectie';
 import { SubjectSectie, useSubjectZoeker } from './SubjectSectie';
@@ -36,11 +36,21 @@ import { SubjectSectie, useSubjectZoeker } from './SubjectSectie';
  * missing); the plan can still be created.
  */
 async function laadRegisters(): Promise<Registers> {
-  const [plantypen, doeltypen, relatietypen, producttypen] = await Promise.all([
-    openplan.plantypen.list(), openplan.doeltypen.list(), openplan.relatietypen.list(),
+  const [plantypen, doeltypen, producttypen] = await Promise.all([
+    openplan.plantypen.list(), openplan.doeltypen.list(),
     openproduct.producttypen.listVoorDoelcategorieen().catch(e => { if (e instanceof FacettypeOntbreekt) return []; throw e; }),
   ]);
-  return { plantypen, doeltypen, relatietypen, producttypen };
+  return { plantypen, doeltypen, producttypen };
+}
+
+/**
+ * The medewerker of Open Organisatie an intake betrokkene points at, found
+ * by its e-mail address (first) or its exact name; null when the register
+ * cannot be read or knows no such medewerker, so the user picks one.
+ */
+async function resolveer(rij: BetrokkeneRij): Promise<Medewerker | null> {
+  const zoek = async (tekst: string) => (tekst ? pdca.medewerkers.zoek(tekst).catch(() => [] as Medewerker[]) : []);
+  return zoekMedewerker(rij, await zoek(rij.email)) ?? zoekMedewerker(rij, await zoek(rij.naam));
 }
 
 /** A task submission that has to be (re)sent after the plan exists. */
@@ -94,6 +104,13 @@ export function CreatePlan() {
     setPrefillMelding(m);
     setKlaar(true);
     if (gevuld.subjectId) zoekSubject(gevuld.subjectId, gevuld.subjectType);
+    // The intake names its betrokkenen; each one is matched to a medewerker
+    // of Open Organisatie, row by row, the rest is left for the user to pick.
+    gevuld.betrokkenen.forEach(rij => {
+      resolveer(rij).then(medewerker => {
+        if (medewerker) dispatch({ type: 'wijzigRij', sectie: 'betrokkenen', key: rij.key, wijziging: { medewerker } });
+      });
+    });
   }, [prefill.data, registers.data, caseConfig.data, zoekSubject]);
 
   function rondTaakAf(taak: TaakAfronding) {

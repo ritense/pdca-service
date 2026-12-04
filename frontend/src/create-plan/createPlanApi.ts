@@ -12,6 +12,9 @@ import { get, send } from '../shared/http';
 
 export type SubjectType = 'PERSON' | 'OBJECT';
 
+/** How long the create-plan form waits for the plan: a few minutes, within the backend's claim lease (10 min). */
+export const PLAN_AANMAKEN_TIMEOUT_MS = 180_000;
+
 /** Prefill fields found in the dossier content through the case type's prefill mapping. */
 export interface PlanPrefill {
   subjectType?: SubjectType;
@@ -69,9 +72,8 @@ export interface PlanIntakeRequest {
    */
   instrumenten: { product: string; doel: string; startdatum: string | null }[];
   contactmomenten: (Record<string, unknown> & { datum: string; status: EvaluatieStatus; notitie: string })[];
-  betrokkenen: (Record<string, unknown> & {
-    naam: string; rol: string; organisatie: string; email: string; procesbegeleider: boolean;
-  })[];
+  /** Medewerkers of Open Organisatie by uuid; at most one marked as the casemanager. */
+  betrokkenen: { medewerkerUuid: string; casemanager: boolean }[];
 }
 
 export interface PlanIntakeResponse {
@@ -97,8 +99,10 @@ export const createPlanApi = {
   /**
    * Plan, doelen, contactmomenten, betrokkenen and the plan dossier in one
    * go, then a verzoek per instrument. Safe to repeat: a retry resumes an
-   * interrupted attempt; 409 while another attempt is still running.
+   * interrupted attempt; 409 while another attempt is still running. The
+   * call makes dozens of register and GZAC calls, so it may wait well
+   * beyond the bridge's default 30 seconds.
    */
   createPlan: (request: PlanIntakeRequest) =>
-    send<PlanIntakeResponse>('POST', `${PDCA}/plan-intake`, request),
+    send<PlanIntakeResponse>('POST', `${PDCA}/plan-intake`, request, PLAN_AANMAKEN_TIMEOUT_MS),
 };

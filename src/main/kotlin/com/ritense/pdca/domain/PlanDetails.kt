@@ -71,7 +71,7 @@ data class PlanDetails(
     /**
      * The positie from the domein's positietype register
      * (PhaseConfig.positieTypen); no free text. The beginpositie enters PDCA
-     * as input (usually from the intake); the procesbegeleider can adjust
+     * as input (usually from the intake); the casemanager can adjust
      * both within a running plan.
      */
     @Column(name = "begin_positie", columnDefinition = "TEXT")

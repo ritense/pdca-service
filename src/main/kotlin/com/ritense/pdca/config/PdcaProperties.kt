@@ -89,9 +89,13 @@ data class PdcaProperties(
      * [contractPermitTimeout] for its turn, and a call GZAC still refuses as
      * too many is retried at most [contractRetries] times after a jittered
      * pause growing from [contractRetryBackoff] (`ContractCallLimiter`).
+     * [medewerkerDirectoryTtl] is how long the app keeps the medewerkers of
+     * Open Organisatie it read (`MedewerkerService`) before reading them
+     * again.
      */
     data class Registers(
         val maxPages: Int = 50,
+        val medewerkerDirectoryTtl: Duration = Duration.ofSeconds(60),
         val contractConcurrency: Int = 6,
         val contractPermitTimeout: Duration = Duration.ofSeconds(30),
         val contractRetries: Int = 3,

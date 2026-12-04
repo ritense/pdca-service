@@ -84,6 +84,7 @@ class PlanIntakeServiceTest {
     private val involvedParties = InMemoryRepository(InvolvedParty::class, "id")
     private val contactmomentDetails = InMemoryRepository(ContactmomentDetails::class, "contactmomentUuid")
     private val klantcontactService = mock(KlantcontactService::class.java)
+    private val medewerkerService = mock(MedewerkerService::class.java)
 
     /** Open Klant's klantcontacten as the fake register keeps them. */
     private val klantcontacten = mutableListOf<Klantcontact>()
@@ -152,6 +153,7 @@ class PlanIntakeServiceTest {
             doelDetailsRepository = doelDetails.proxy(DoelDetailsRepository::class),
             contactmomentDetailsRepository = contactmomentDetails.proxy(ContactmomentDetailsRepository::class),
             involvedPartyRepository = involvedParties.proxy(InvolvedPartyRepository::class),
+            medewerkerService = medewerkerService,
             klantcontactService = klantcontactService,
             instrumentAanvraagService = instrumentAanvraagService,
             ingeplandInstrumentService = ingeplandInstrumentService,
@@ -167,6 +169,7 @@ class PlanIntakeServiceTest {
         )
         `when`(phaseConfigService.getPositieTypen("inwonerplan")).thenReturn(null)
         `when`(phaseConfigService.getPlanStatussen("inwonerplan")).thenReturn(null)
+        `when`(medewerkerService.find(MILA)).thenReturn(MedewerkerInfo(MILA, "Mila de Boer", "m.deboer@werkse.nl", "", "Arbeidscoach", "Werkse!", true))
 
         `when`(openPlan.listDoeltypen()).thenReturn(listOf(werk, taal, hoofddoel))
         `when`(openPlan.findPersoonByBsn(BSN)).thenReturn(Persoon(persoonUuid, BSN))
@@ -176,7 +179,7 @@ class PlanIntakeServiceTest {
         `when`(openPlan.listPlannenOver(anyValue())).thenAnswer { inv -> plannen.values.filter { it.domeinregister == inv.arguments[0] } }
         `when`(openPlan.createPlan(anyValue())).thenAnswer {
             val nieuw = it.arguments[0] as NewPlan
-            val plan = Plan(uuid = UUID.randomUUID(), status = "actief", titel = nieuw.titel, domeinregister = nieuw.domeinregister)
+            val plan = Plan(uuid = UUID.randomUUID(), status = "actief", titel = nieuw.titel, domeinregister = nieuw.domeinregister, medewerker = nieuw.medewerker)
             plannen[plan.uuid] = plan
             faal("plan-antwoord")
             plan
@@ -242,7 +245,8 @@ class PlanIntakeServiceTest {
         assertTrue(doelen.filter { it != hoofddoelDoel }.all { it.hoofdDoel == hoofddoelDoel.uuid })
         assertEquals(UitvoeringsStatus.GESTART, doelDetails.rows[hoofddoelDoel.uuid]!!.uitvoeringsStatus)
         assertEquals(INTAKE, planDetails.rows.values.single().intakeDossierId)
-        assertEquals(1, involvedParties.rows.size)
+        assertEquals(listOf(MILA to true), involvedParties.rows.values.map { it.medewerkerUuid to it.isPrimary })
+        assertEquals(PdcaUrn.medewerker(MILA), plannen.values.single().medewerker)
         val reservering = intakes.rows[INTAKE]!!
         assertEquals(PlanIntakeStatus.GEREED, reservering.status)
         assertEquals(null, reservering.claimedUntil)
@@ -346,7 +350,7 @@ class PlanIntakeServiceTest {
                 request().copy(
                     startdatum = "1-2-2026",
                     doelen = listOf(IntakeDoel(doelType = "Onbekend"), IntakeDoel(doelType = "Werk", status = "bezig")),
-                    betrokkenen = listOf(IntakeBetrokkene(naam = " ", rol = "Coach"))
+                    betrokkenen = listOf(IntakeBetrokkene(medewerkerUuid = ONBEKEND), IntakeBetrokkene(medewerkerUuid = MILA), IntakeBetrokkene(medewerkerUuid = MILA))
                 )
             )
         }
@@ -356,7 +360,8 @@ class PlanIntakeServiceTest {
         assertTrue(reden.contains("startdatum '1-2-2026'"), reden)
         assertTrue(reden.contains("subdoel 'Onbekend' is onbekend"), reden)
         assertTrue(reden.contains("onbekende status 'bezig'"), reden)
-        assertTrue(reden.contains("betrokkene 1 heeft geen naam"), reden)
+        assertTrue(reden.contains("medewerker $ONBEKEND is niet bekend in Open Organisatie"), reden)
+        assertTrue(reden.contains("medewerker $MILA staat meer dan eens bij de betrokkenen"), reden)
         assertTrue(intakes.rows.isEmpty(), "nothing is reserved")
         verify(openPlan, never()).createPlan(anyValue())
         verify(openPlan, never()).createPersoon(anyValue())
@@ -536,11 +541,13 @@ class PlanIntakeServiceTest {
         dienstverlening = "Werk en inkomen",
         doelen = listOf(IntakeDoel(doelType = "Werk"), IntakeDoel(doelType = "Taal")),
         instrumenten = instrumenten.toList(),
-        betrokkenen = listOf(IntakeBetrokkene(naam = "M. de Boer", rol = "Procesbegeleider", procesbegeleider = true))
+        betrokkenen = listOf(IntakeBetrokkene(medewerkerUuid = MILA, casemanager = true))
     )
 
     private companion object {
         const val BSN = "999993653"
         const val INTAKE = "intake-dossier"
+        val MILA: UUID = UUID.fromString("30000000-0000-0000-0000-000000000022")
+        val ONBEKEND: UUID = UUID.fromString("30000000-0000-0000-0000-0000000000ff")
     }
 }

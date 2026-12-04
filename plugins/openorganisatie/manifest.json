@@ -1,0 +1,117 @@
+{
+  "pluginId": "openorganisatie",
+  "version": "1.0.0",
+  "provider": "Ritense",
+  "translations": {
+    "en": {
+      "name": "Open Organisatie",
+      "description": "Gives other plugins read access to an Open Organisatie instance (Organisatie API v0) through the contract nl.ritense.openorganisatie@1.",
+      "contracts.nl.ritense.openorganisatie@1.title": "Open Organisatie Organisatie API v0",
+      "contracts.nl.ritense.openorganisatie@1.operations.list.title": "List resources",
+      "contracts.nl.ritense.openorganisatie@1.operations.get.title": "Get a resource",
+      "config.title.label": "Configuration name",
+      "config.title.placeholder": "e.g. Open Organisatie production",
+      "config.title.required": "Enter a name for this configuration",
+      "config.connection.heading": "Connection to Open Organisatie",
+      "config.connection.intro": "The plugin calls the Organisatie API v0 of this Open Organisatie instance on behalf of the plugins bound to it.",
+      "config.openOrganisatieUrl.label": "Open Organisatie URL",
+      "config.openOrganisatieUrl.help": "Base URL without /organisatie/api/v0, as seen from the plugin host.",
+      "config.openOrganisatieUrl.invalid": "Enter an absolute http(s) URL",
+      "config.openOrganisatieToken.label": "API token",
+      "config.openOrganisatieToken.help": "Token of an Open Organisatie API user; sent as 'Authorization: Token <token>'.",
+      "config.openOrganisatieToken.keep": "Leave empty to keep the current token.",
+      "config.openOrganisatieToken.required": "Enter the API token",
+      "config.openOrganisatieToken.show": "Show token",
+      "config.openOrganisatieToken.hide": "Hide token",
+      "config.localDefaults.button": "Use local development values",
+      "config.egress.title": "Outbound access",
+      "config.egress.subtitle": "The plugin may only call the URL entered here; it is listed as a destination on the permissions step."
+    },
+    "nl": {
+      "name": "Open Organisatie",
+      "description": "Geeft andere plugins leestoegang tot een Open Organisatie-omgeving (Organisatie API v0) via het contract nl.ritense.openorganisatie@1.",
+      "contracts.nl.ritense.openorganisatie@1.title": "Open Organisatie Organisatie API v0",
+      "contracts.nl.ritense.openorganisatie@1.operations.list.title": "Registerobjecten opvragen",
+      "contracts.nl.ritense.openorganisatie@1.operations.get.title": "Registerobject opvragen",
+      "config.title.label": "Configuratienaam",
+      "config.title.placeholder": "bijv. Open Organisatie productie",
+      "config.title.required": "Geef deze configuratie een naam",
+      "config.connection.heading": "Verbinding met Open Organisatie",
+      "config.connection.intro": "De plugin roept de Organisatie API v0 van deze Open Organisatie-omgeving aan namens de plugins die eraan gekoppeld zijn.",
+      "config.openOrganisatieUrl.label": "Open Organisatie-URL",
+      "config.openOrganisatieUrl.help": "Basis-URL zonder /organisatie/api/v0, zoals de pluginhost die bereikt.",
+      "config.openOrganisatieUrl.invalid": "Vul een absolute http(s)-URL in",
+      "config.openOrganisatieToken.label": "API-token",
+      "config.openOrganisatieToken.help": "Token van een Open Organisatie API-gebruiker; wordt meegestuurd als 'Authorization: Token <token>'.",
+      "config.openOrganisatieToken.keep": "Laat leeg om het huidige token te behouden.",
+      "config.openOrganisatieToken.required": "Vul het API-token in",
+      "config.openOrganisatieToken.show": "Token tonen",
+      "config.openOrganisatieToken.hide": "Token verbergen",
+      "config.localDefaults.button": "Lokale ontwikkelwaarden gebruiken",
+      "config.egress.title": "Uitgaande toegang",
+      "config.egress.subtitle": "De plugin mag alleen de hier ingevulde URL aanroepen; die staat als bestemming bij de stap met rechten."
+    }
+  },
+  "configurationSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "openOrganisatieUrl": {
+        "type": "string",
+        "format": "uri",
+        "title": "Open Organisatie URL",
+        "description": "Base URL of the Open Organisatie instance, without /organisatie/api/v0 (e.g. http://host.docker.internal:7506 for the local dev stack).",
+        "x-egress-target": true,
+        "default": "http://host.docker.internal:7506"
+      },
+      "openOrganisatieToken": {
+        "type": "string",
+        "title": "Open Organisatie API token",
+        "description": "API token of an Open Organisatie user; sent as 'Authorization: Token <token>'.",
+        "x-secret": true
+      }
+    },
+    "required": [
+      "openOrganisatieUrl",
+      "openOrganisatieToken"
+    ],
+    "additionalProperties": false
+  },
+  "permissions": {
+    "capabilities": [
+      "http_request",
+      "log"
+    ]
+  },
+  "actions": [],
+  "provides": [
+    {
+      "contract": "nl.ritense.openorganisatie@1",
+      "title": "Open Organisatie Organisatie API v0",
+      "operations": [
+        {
+          "key": "list",
+          "title": "List resources",
+          "outputs": [
+            "status",
+            "body"
+          ]
+        },
+        {
+          "key": "get",
+          "title": "Get a resource",
+          "outputs": [
+            "status",
+            "body"
+          ]
+        }
+      ]
+    }
+  ],
+  "frontendBundles": [
+    {
+      "type": "config",
+      "path": "/bundles/config.html"
+    }
+  ]
+}

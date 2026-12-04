@@ -5,7 +5,7 @@
  * without one). Each returns what the page needs to show the new state.
  */
 
-import { Betrokkene, openplan, pdca, Plan, PlanDetails } from '../shared/api';
+import { Betrokkene, Medewerker, openplan, pdca, Plan, PlanDetails } from '../shared/api';
 import { EvaluationChangeInput, recordEvaluationChange } from '../shared/evaluationSession';
 import { planStatus } from '../shared/labels';
 
@@ -13,20 +13,21 @@ import { planStatus } from '../shared/labels';
 export type PlanActie = 'afronden' | 'afbreken' | 'heractiveren';
 
 /** The plan fields edited in the Plangegevens card. */
-export type PlanVeld = 'procesbegeleider' | 'notitie';
+export type PlanVeld = 'casemanager' | 'notitie';
 
+/** A medewerker of Open Organisatie to add as betrokkene; with isPrimary as the plan's casemanager. */
 export interface NieuweBetrokkene {
-  name: string;
-  role: string;
-  email: string;
-  phone: string;
+  medewerker: Medewerker;
   isPrimary: boolean;
 }
+
+/** How a betrokkene is recorded in an evaluation change: name and functie. */
+const betrokkeneTekst = (naam: string, functie: string) => (functie ? `${naam} (${functie})` : naam);
 
 export function overzichtActies(plan: Plan, details: PlanDetails, betrokkenen: Betrokkene[]) {
   const rec = (change: Omit<EvaluationChangeInput, 'subjectType' | 'subjectUuid' | 'subjectTitel'>) =>
     recordEvaluationChange(plan.uuid, { subjectType: 'PLAN', subjectUuid: plan.uuid, subjectTitel: plan.titel, ...change });
-  const procesbegeleider = betrokkenen.find(b => b.isPrimary) ?? null;
+  const casemanager = betrokkenen.find(b => b.isPrimary) ?? null;
 
   return {
     /**
@@ -57,7 +58,7 @@ export function overzichtActies(plan: Plan, details: PlanDetails, betrokkenen: B
 
     /**
      * Saves one plan field. notitie lives on the Open Plan plan; the
-     * procesbegeleider is one of the plan's betrokkenen (the backend keeps
+     * casemanager is one of the plan's betrokkenen (the backend keeps
      * plan.medewerker in step).
      */
     async bewaarVeld(veld: PlanVeld, waarde: string): Promise<{ plan: Plan } | { betrokkenen: Betrokkene[] }> {
@@ -66,33 +67,26 @@ export function overzichtActies(plan: Plan, details: PlanDetails, betrokkenen: B
         rec({ soort: 'HOOFDDOEL_TOELICHTING', samenvoegen: true, vanWaarde: plan.notitie, naarWaarde: waarde.trim() });
         return { plan: updated };
       }
-      if (waarde === procesbegeleider?.id) return { betrokkenen };
-      const bijgewerkt = await pdca.betrokkenen.setProcesbegeleider(waarde);
+      if (waarde === casemanager?.id) return { betrokkenen };
+      const bijgewerkt = await pdca.betrokkenen.setCasemanager(waarde);
       const nieuw = bijgewerkt.find(b => b.id === waarde);
-      rec({ soort: 'PROCESBEGELEIDER', samenvoegen: true, vanWaarde: procesbegeleider?.name, naarWaarde: nieuw?.name });
+      rec({ soort: 'CASEMANAGER', samenvoegen: true, vanWaarde: casemanager?.naam, naarWaarde: nieuw?.naam });
       return { betrokkenen: bijgewerkt };
     },
 
-    /** Adds a betrokkene; returns the plan's betrokkenen. */
+    /** Adds a medewerker as betrokkene; returns the plan's betrokkenen. */
     async voegBetrokkeneToe(invoer: NieuweBetrokkene): Promise<Betrokkene[]> {
-      const name = invoer.name.trim();
-      await pdca.betrokkenen.create({
-        planUuid: plan.uuid,
-        name,
-        role: invoer.role,
-        email: invoer.email.trim() || undefined,
-        phone: invoer.phone.trim() || undefined,
-        isPrimary: invoer.isPrimary,
-      });
-      rec({ soort: 'BETROKKENE_TOEGEVOEGD', naarWaarde: `${name} (${invoer.role})` });
-      if (invoer.isPrimary) rec({ soort: 'PROCESBEGELEIDER', samenvoegen: true, vanWaarde: procesbegeleider?.name, naarWaarde: name });
+      const { medewerker } = invoer;
+      await pdca.betrokkenen.create({ planUuid: plan.uuid, medewerkerUuid: medewerker.uuid, isPrimary: invoer.isPrimary });
+      rec({ soort: 'BETROKKENE_TOEGEVOEGD', naarWaarde: betrokkeneTekst(medewerker.naam, medewerker.functie) });
+      if (invoer.isPrimary) rec({ soort: 'CASEMANAGER', samenvoegen: true, vanWaarde: casemanager?.naam, naarWaarde: medewerker.naam });
       return pdca.betrokkenen.listByPlan(plan.uuid);
     },
 
     async verwijderBetrokkene(betrokkene: Betrokkene): Promise<void> {
       await pdca.betrokkenen.delete(betrokkene.id);
-      rec({ soort: 'BETROKKENE_VERWIJDERD', naarWaarde: `${betrokkene.name} (${betrokkene.role})` });
-      if (betrokkene.isPrimary) rec({ soort: 'PROCESBEGELEIDER', samenvoegen: true, vanWaarde: betrokkene.name, naarWaarde: null });
+      rec({ soort: 'BETROKKENE_VERWIJDERD', naarWaarde: betrokkeneTekst(betrokkene.naam, betrokkene.functie) });
+      if (betrokkene.isPrimary) rec({ soort: 'CASEMANAGER', samenvoegen: true, vanWaarde: betrokkene.naam, naarWaarde: null });
     },
   };
 }

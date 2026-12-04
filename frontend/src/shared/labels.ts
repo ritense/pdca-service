@@ -348,7 +348,7 @@ const WIJZIGING_LABELS: Record<string, string> = {
   WEERGAVESTATUS: 'Planstatus',
   POSITIE: 'Positie',
   SUBDOELGROEP: 'Subdoelgroep',
-  PROCESBEGELEIDER: 'Procesbegeleider',
+  CASEMANAGER: 'Casemanager',
   BETROKKENE_TOEGEVOEGD: 'Betrokkene toegevoegd',
   BETROKKENE_VERWIJDERD: 'Betrokkene verwijderd',
 };

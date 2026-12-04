@@ -368,7 +368,7 @@ class EvaluationSessionService(
     /**
      * The deelnemers a new evaluation starts with: those the intake recorded
      * on the planned contactmoment it carries out, else the plan's inwoner
-     * and procesbegeleider ([PlanNamenService.standaardDeelnemers]); null
+     * and casemanager ([PlanNamenService.standaardDeelnemers]); null
      * when none is known. The user edits them in the panel like any other
      * draft field.
      */

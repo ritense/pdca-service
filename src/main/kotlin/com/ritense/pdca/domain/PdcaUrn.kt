@@ -16,6 +16,8 @@
 
 package com.ritense.pdca.domain
 
+import java.util.UUID
+
 /**
  * The URNs this app mints for cross-register references:
  * `urn:pdca:<component>:<resource>:<id>`, one [Kind] per reference. The one
@@ -41,8 +43,8 @@ data class PdcaUrn(val kind: Kind, val id: String) {
         /** `persoon.persoonsprofiel` in Open Plan: the bsn. */
         PERSOONSPROFIEL("profielen", "persoonsprofiel"),
 
-        /** `plan.medewerker`: the procesbegeleider's name slug ([medewerker]). */
-        MEDEWERKER("medewerkers", "medewerker"),
+        /** `plan.medewerker`: the casemanager, a medewerker of Open Organisatie, by uuid ([medewerker]). */
+        MEDEWERKER("openorganisatie", "medewerker"),
 
         /** `instrument.product`: the producttype code in Open Product. */
         PRODUCTTYPE("openproduct", "producttype"),
@@ -72,15 +74,13 @@ data class PdcaUrn(val kind: Kind, val id: String) {
         fun dossier(caseDefinitionKey: String, documentId: String) = PdcaUrn(Kind.DOSSIER, "$caseDefinitionKey:$documentId")
 
         /**
-         * The Open Plan medewerker reference for a procesbegeleider: the name
-         * with whitespace and dots collapsed to single dots, lowercase
-         * ("M. de Boer" → `urn:pdca:medewerkers:medewerker:m.de.boer`); empty
-         * when there is none.
+         * The Open Plan medewerker reference for a casemanager: the uuid of
+         * the medewerker in Open Organisatie
+         * (`urn:pdca:openorganisatie:medewerker:<uuid>`); empty when the plan
+         * has none.
          */
-        fun medewerker(naam: String?): String {
-            val id = naam?.trim()?.replace(Regex("[\\s.]+"), ".")?.trim('.')?.lowercase()
-            return if (id.isNullOrEmpty()) "" else PdcaUrn(Kind.MEDEWERKER, id).toString()
-        }
+        fun medewerker(medewerkerUuid: UUID?): String =
+            medewerkerUuid?.let { PdcaUrn(Kind.MEDEWERKER, it.toString()).toString() } ?: ""
 
         /** Parses a URN this app minted; null for anything else (or an empty id). */
         fun parse(value: String?): PdcaUrn? {

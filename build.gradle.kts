@@ -73,7 +73,7 @@ tasks.withType<Test> {
         .withPropertyName("gzacEpistola")
     inputs.file("gzac/dev-setup/dev-values.json").withPathSensitivity(PathSensitivity.RELATIVE)
         .withPropertyName("gzacDevValues")
-    listOf("openplan", "openproduct", "openklant", "objecten").forEach { plugin ->
+    listOf("openplan", "openproduct", "openklant", "objecten", "openorganisatie").forEach { plugin ->
         inputs.files("plugins/$plugin/manifest.json", "plugins/$plugin/src")
             .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("registerPlugin-$plugin")
     }
@@ -94,11 +94,11 @@ val openRegisterAdmins = providers.gradleProperty("openRegisterAdmins").orElse("
 
 tasks.register("openRegisterAdmins") {
     group = "application"
-    description = "Open the admin pages of Open Plan, Open Product and Open Klant in the browser"
+    description = "Open the admin pages of Open Plan, Open Product, Open Klant and Open Organisatie in the browser"
     mustRunAfter("dockerUp")
     onlyIf { openRegisterAdmins.get() != "false" }
     doLast {
-        val urls = listOf(7501, 7502, 7504).map { "http://localhost:$it/admin/" }
+        val urls = listOf(7501, 7502, 7504, 7506).map { "http://localhost:$it/admin/" }
         val os = System.getProperty("os.name").lowercase()
         val commands = when {
             "mac" in os -> listOf(listOf("open") + urls)
@@ -377,7 +377,8 @@ val registerPlugins = mapOf(
     "openplan" to "OpenPlan",
     "openproduct" to "OpenProduct",
     "openklant" to "OpenKlant",
-    "objecten" to "Objecten"
+    "objecten" to "Objecten",
+    "openorganisatie" to "OpenOrganisatie"
 )
 val valtimoDir = providers.gradleProperty("valtimoDir")
     .map { file(it).canonicalFile }
