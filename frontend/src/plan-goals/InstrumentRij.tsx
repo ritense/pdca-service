@@ -37,7 +37,7 @@ export function InstrumentRij({ inst, doel, model, producttypen, handlers }: {
       <div className="pdca-action-row">
         <div className="pdca-row-main">
           <span className="pdca-text-wrap">{inst.titel}</span>
-          {pt && <span className="pdca-meta-text">— {pt.organisaties[0]?.naam || pt.code}{pt.themas[0] ? ` · ${pt.themas[0].naam}` : ''}</span>}
+          {pt && <span className="pdca-meta-text">— {pt.organisaties[0]?.organisatie.naam || pt.code}{pt.themas[0] ? ` · ${pt.themas[0].naam}` : ''}</span>}
           {inst.startdatum && <span className="pdca-meta-text">· start {formatDate(inst.startdatum)}</span>}
           {idet?.urenBesteed != null && <Tag size="sm" type="cool-gray">{idet.urenBesteed} uur</Tag>}
           {idet?.effectiviteitScore != null && <Tag size="sm" type="teal">effectiviteit {idet.effectiviteitScore}/5</Tag>}
@@ -216,7 +216,7 @@ export function ProductMenu({ producttypen, disabled, planInConcept, onKies }: {
           {producttypen.map(p => {
             const formulier = startSoort(p) === 'formulier';
             const wacht = formulier && planInConcept;
-            const sub = [p.organisaties[0]?.naam, p.samenvatting, formulier ? 'via formulier' : null].filter(Boolean).join(' · ');
+            const sub = [p.organisaties[0]?.organisatie.naam, p.samenvatting, formulier ? 'via formulier' : null].filter(Boolean).join(' · ');
             return (
               <button key={p.uuid} type="button" className="pdca-menu-item" disabled={wacht}
                 title={wacht ? 'Via een formulier aan te vragen zodra het plan is vastgesteld'

@@ -33,7 +33,7 @@ Every request carries `Accept-Crs: EPSG:4326`, every write also `Content-Crs: EP
 | `objectenUrl` | Base URL without `/api/v2`, as the plugin host reaches it (egress target) |
 | `objectenToken` | Token of an Objecten API user, sent as `Authorization: Token <token>` (secret); it must be allowed to read and write objects of the verzoek objecttype (token permissions in the Objecten API admin) |
 | `verzoekObjecttypeUrl` | URL of the verzoek objecttype in the Objecttypen API, exactly as the Objecten API stores it on its objects (and as the `StartInstrument` acties in Open Product name it) |
-| `prefillObjecttypeUrl` | Optional: URL of the prefill objecttype (`InstrumentPrefill`) in the same form, as the `formulier` acties name it in `prefillType`; the token must be allowed to write its objects. Empty: no prefill objects can be created |
+| `prefillObjecttypeUrl` | Optional: URL of the prefill objecttype (`InstrumentPrefill`) in the same form, as the `formulier` acties name it in `prefillObjecttype`; the token must be allowed to write its objects. Empty: no prefill objects can be created |
 
 A new configuration starts with the values of the local GZAC stack: `http://host.docker.internal:8010`,
 the token of its Objecten API fixtures and the InstrumentVerzoek and InstrumentPrefill objecttypes

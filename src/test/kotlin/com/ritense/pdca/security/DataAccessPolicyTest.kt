@@ -80,6 +80,17 @@ class DataAccessPolicyTest {
     @Test
     fun `reference data is open to every verified user, PDCA Beheer to administrators`() {
         assertEquals(Requirement.AnyUser, policy.resolve(call("GET", "/openplan/plannen/api/v0/doeltype", mapOf("page" to "1"))).requirement)
+        assertEquals(
+            Requirement.AnyUser,
+            policy.resolve(call("GET", "/openproduct/producttypen/api/v1/facettypen", mapOf("naam__iexact" to "doelcategorie"))).requirement
+        )
+        assertEquals(
+            Requirement.AnyUser,
+            policy.resolve(call("GET", "/openproduct/producttypen/api/v1/producttypen", mapOf("facetwaarden__uuid__in" to "a,b", "page" to "2"))).requirement
+        )
+        assertFailsWith<ResponseStatusException> {
+            policy.resolve(call("GET", "/openproduct/producttypen/api/v1/producttypen", mapOf("facet" to "[doelcategorie:Werk]")))
+        }
         assertEquals(Requirement.AnyUser, policy.resolve(call("GET", "/api/v1/admin/phase-configs/inwonerplan")).requirement)
         assertEquals(Requirement.Admin, policy.resolve(call("PUT", "/api/v1/admin/phase-configs/inwonerplan", body = "{}")).requirement)
         assertEquals(Requirement.Admin, policy.resolve(call("GET", "/api/v1/pdca/case-definitions")).requirement)

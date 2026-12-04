@@ -45,14 +45,19 @@ data class ProductType(
 data class Parameter(val naam: String? = null, val waarde: String? = null)
 
 /**
- * An actie of a producttype; [mapping] is Open Product's DMN-mapping shape,
- * read as the start recipe, and [url] where the actie leads (its
- * `direct_url`; for a `formulier` start recipe the form).
+ * An actie of a producttype. Open Product types its acties: [type] is `dmn`,
+ * `api` or `formulier`; [method] (`post` or `get`) belongs to an `api`
+ * actie; [url] is where the actie leads (its `direct_url`: the API an `api`
+ * actie calls, the form of a `formulier` actie); [mapping] is its variable
+ * mapping in the shape Open Product validates for that type. The
+ * StartInstrument actie is read as the start recipe (ARCHITECTURE §6.2).
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Actie(
     val uuid: UUID? = null,
     val naam: String? = null,
+    val type: String? = null,
+    val method: String? = null,
     val url: String? = null,
     val mapping: JsonNode? = null
 )

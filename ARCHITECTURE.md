@@ -37,7 +37,7 @@ record for all plan data:
 [Open Plan](https://github.com/maykinmedia/open-plan) (plannen, doelen,
 instrumenten, personen; Plannen API v0),
 [Open Product](https://github.com/maykinmedia/open-product) (the producttypen
-catalog; Producttypen API v1),
+catalog; Producttypen API v1, Open Product 1.10 or later),
 [Open Klant](https://github.com/maykinmedia/open-klant) (contactmomenten as
 klantcontacten; Klantinteracties API v1) and the
 [Objecten API](https://github.com/maykinmedia/objects-api) (the verzoeken by
@@ -186,11 +186,11 @@ the resources and operations the app uses:
 | Register | Contract | Plugin | API path | Resource: operations |
 |---|---|---|---|---|
 | Open Plan | `nl.ritense.openplan@2` | `openplan` | `/plannen/api/v0` | `plan`: list, get, create, update; `doel`, `instrument`: list, get, create, update, delete; `persoon`: list, create; `doeltype`, `instrumenttype`, `relatietype`, `plantype`, `overkoepelendplan`: list |
-| Open Product | `nl.ritense.openproduct@2` | `openproduct` | `/producttypen/api/v1` | `producttypen`: list, get; `acties`: list |
+| Open Product | `nl.ritense.openproduct@2` | `openproduct` | `/producttypen/api/v1` | `producttypen`: list, get; `acties`: list; `facettypen`: list |
 | Open Klant | `nl.ritense.openklant@2` | `openklant` | `/klantinteracties/api/v1` | `klantcontacten`: list, get, update; `maak-klantcontact`: create; `partijen`: list, create |
 | Objecten API | `nl.ritense.objecten@2` | `objecten` | `/api/v2` | `objects`: list (the configured verzoek objecttype), create (the verzoek objecttype and, when configured, the prefill objecttype) |
 
-The four plugins (version 2.0.0; `objecten` 2.1.0) share one core (`plugins/register-core/`):
+The four plugins (version 2.0.0; `openproduct` and `objecten` 2.1.0) share one core (`plugins/register-core/`):
 the contract handler and the configuration screen. A plugin is its manifest
 plus a `RegisterSpec` (contract, API path, configuration properties and the
 allowlist), so a request outside the allowlist is refused in the plugin
@@ -513,8 +513,8 @@ signature or GZAC's answers about a user.
 | Persoon of a plan | Open Plan | created from the bsn when Open Plan does not know it |
 | Doelen: hoofddoel and subdoelen, hierarchy (`doel.hoofdDoel`), doeltype, status, resultaat, `toelichtingResultaat` | Open Plan | the plan's hoofddoel is its actief doel of a hoofddoel type; no overlay copy |
 | Instruments: titel, status, startdatum, `product` URN, `zaak` (instrument dossier URN), instrumenttype | Open Plan | managed by the instrument dossier (§6.2) |
-| Reference data: doeltypen (category `Hoofddoel` marks hoofddoel types, other categories are themas), plantypen, instrumenttypen, relatietypen | Open Plan | seeded in the dev stack |
-| Producttypen, their themas and doelgroep, the `StartInstrument` actie and parameters `startStatus`/`instrumenttype` | Open Product | decide what can be requested and how (§6.2) |
+| Reference data: doeltypen (category `Hoofddoel` marks hoofddoel types, the other categories are the doelcategorieën a subdoel offers products for), plantypen, instrumenttypen, relatietypen | Open Plan | seeded in the dev stack |
+| Producttypen, their `doelcategorie` facet values and doelgroep, the `StartInstrument` actie and parameters `startStatus`/`instrumenttype` | Open Product | decide what can be requested and how (§6.2) |
 | Contactmomenten (planned and taken place) with onderwerpobject and betrokkene partij; their `inhoud` is the klantbeeld entry | Open Klant | klantcontacten (§6.4) |
 | Verzoeken (product requests) | Objecten API | the app keeps no record of them (§6.2) |
 | Ingeplande instrumenten: a product chosen for a subdoel, not requested yet, with its startdatum | overlay `IngeplandInstrument` | deleted once its verzoek is filed (§6.2) |
@@ -739,26 +739,40 @@ sequenceDiagram
 ```
 
 - **What can be requested.** A producttype carrying an actie named
-  `StartInstrument` (the create-plan form only those of soort `verzoek`,
-  since its instruments are ingepland). Under a subdoel the plan page and
-  the create-plan form offer those that fit it (`producttypenVoorDoel` in `labels.ts`): sharing
-  a **thema** with the subdoel's doeltype (its categories other than
-  `Hoofddoel`; a doeltype without themas scopes nothing) and with a
+  `StartInstrument` of type `api` or `formulier` (the create-plan form only
+  those of type `api`, since its instruments are ingepland). The catalog
+  the plan page and the create-plan form load is scoped by Open Product's
+  facets: the facettype **`doelcategorie`** (read once, by name) holds as
+  its values the doeltype categories other than `Hoofddoel`, and the
+  listing asks only for the producttypen carrying one of those values
+  (`facetwaarden__uuid__in`); without the facettype the plan page says so
+  and offers nothing, the create-plan form offers no instruments. Under a
+  subdoel the page offers those that fit it (`producttypenVoorDoel` in
+  `labels.ts`): an active `doelcategorie` value among the categories of the
+  subdoel's doeltype (a doeltype without categories scopes nothing) and a
   **doelgroep** matching the plan's subject (persoon → `burgers`, object →
-  `bedrijven_en_instellingen`; none fits everywhere).
-- **The start recipe** is the actie's `mapping`, plus its `url` (Open
-  Product's `direct_url`): static `soort` — `verzoek` (the default) or
-  `formulier`; for `verzoek` static `type` (the verzoek objecttype URL —
-  environment-specific, so it lives in the register) and `typeVersion`
-  (default 1); for `formulier` the actie's `url` (the form) and static
-  `prefillType` (the prefill objecttype URL) and `prefillTypeVersion`
-  (default 1). Other static items are copied into the verzoek data; lists
-  under `plan`, `doel` and `producttype` map a value of that register object
-  (path in `regex`, e.g. `$.uuid`) onto a verzoek field; another source is
-  skipped with a WARN. The producttype parameters `startStatus` (`actief`,
-  or `gepland`) and `instrumenttype` (name or uuid of an Open Plan
-  instrumenttype) shape the instrument. A missing actie, objecttype, form
-  url or prefill objecttype, or another soort, is a 422 with the reason.
+  `bedrijven_en_instellingen`; none fits everywhere). Categories and facet
+  values match by name; the dev seeds keep them equal.
+- **The start recipe** is the actie itself, typed as Open Product types its
+  acties: an **`api`** actie with method `post` files a verzoek, a
+  **`formulier`** actie opens a form; another type, or `api` without
+  `post`, is a 422. Its `url` (Open Product's `direct_url`) is the Objecten
+  API for `api` (informational: the app files through its `objecten`
+  contract) and the form for `formulier`. Its `mapping` has the shape Open
+  Product validates for these types: the `static` map holds `objecttype`
+  (the verzoek objecttype URL — environment-specific, so it lives in the
+  register) and `objecttypeVersion` (default 1) for `api`, or
+  `prefillObjecttype` (the prefill objecttype URL) and
+  `prefillObjecttypeVersion` (default 1) for `formulier`; every other
+  static entry is copied into the verzoek data; `variabelen` maps, under
+  the sources `plan`, `doel` and `producttype`, a verzoek field onto a
+  value of that register object (its path, e.g. `$.uuid`; a leading
+  `data.` on the field is dropped), and another source is skipped with a
+  WARN; a mapping, once given, needs at least one variable. The producttype
+  parameters `startStatus` (`actief`, or `gepland`) and `instrumenttype`
+  (name or uuid of an Open Plan instrumenttype) shape the instrument. A
+  missing actie, objecttype, form url or prefill objecttype is a 422 with
+  the reason.
 - **The verzoek.** `POST /instrumenten/start` with a `startdatum` of today
   (the default) on a plan past concept creates an object with
   `record.data = {type: "instrument", bsn?, data}` (the shape GZAC's Verzoek
@@ -822,7 +836,7 @@ sequenceDiagram
   (§12): a verzoek filed before they are in place waits to be picked up.
 
 **The form route.** For a producttype whose `StartInstrument` actie has
-soort `formulier`, the app prefills and Open Formulieren files: the same
+type `formulier`, the app prefills and Open Formulieren files: the same
 `POST /instrumenten/start` puts a **prefill object** in the Objecten API and
 answers 200 `{formulier: {url, productTitel, prefillObjectUrl}}`; the plan
 page opens the form in a new tab (§13.3) and the form files the verzoek on
@@ -853,7 +867,7 @@ sequenceDiagram
   as verzoek (startdatum today) and `aangevraagdDoor` the GZAC login of the
   user who opened the form. Its objecttype `InstrumentPrefill`
   (`gzac/objecttypen/instrument-prefill.schema.json`) is the actie's
-  `prefillType`. The form url is the actie's `url` with
+  `prefillObjecttype`. The form url is the actie's `url` with
   `initial_data_reference=<uuid of the object>` added. The app keeps
   nothing.
 - **The form** reads the object through Open Formulieren's Objects API
@@ -906,7 +920,7 @@ stateDiagram-v2
 ```
 
 - **Planning** checks the producttype as a request would (a `StartInstrument`
-  actie of soort `verzoek` with an objecttype; 422, also for a `formulier`
+  actie of type `api` with an objecttype; 422, also for a `formulier`
   product), so a product that cannot be requested is refused now and not
   on its date. One per doel and
   product (unique key; 409 *"'<titel>' is voor dit doel al ingepland"*); a
@@ -1481,6 +1495,10 @@ state; a failure is never turned into an empty list (§13.2).
 
 ## 8. Platform dependencies
 
+- **Open Product 1.10 or later.** The start recipe is a typed actie (`api`
+  or `formulier`) and the catalog is scoped through the facettype
+  `doelcategorie` (§6.2); an older Open Product has neither. The dev stack
+  runs `maykinmedia/open-product:1.10.0` (Producttypen API 1.8).
 - **Valtimo/GZAC with external plugin contracts.** The app needs the plugin
   contract broker (`POST /api/v1/plugin-contract/call`) and user-token
   introspection (`GET /api/v1/external-plugin/user-token/introspect`). Both
@@ -1651,7 +1669,8 @@ through; `page` and `pageSize` are accepted on every listing)
 | Method | Path | Query | Caller and restrictions |
 |---|---|---|---|
 | GET | `/openplan/plannen/api/v0/{doeltype,relatietype,plantype}` | — | user |
-| GET | `/openproduct/producttypen/api/v1/producttypen` | — | user |
+| GET | `/openproduct/producttypen/api/v1/producttypen` | `facetwaarden__uuid__in` | user |
+| GET | `/openproduct/producttypen/api/v1/facettypen` | `naam__iexact` | user |
 | GET | `/openplan/plannen/api/v0/plan/{uuid}` | — | plan |
 | PATCH | `/openplan/plannen/api/v0/plan/{uuid}` | — | plan; only `notitie`; locked (§6.7) |
 | GET | `/openplan/plannen/api/v0/doel` | `plannen__uuid` (required) | plan |
@@ -1944,8 +1963,9 @@ bundles, so nothing is loaded from third parties.
   by default, no past dates): the button reads *Nu aanvragen* for today on
   a plan past concept and *Plannen* otherwise, and the text says when the
   instrument is requested. An instrument row shows its startdatum. A
-  `formulier` product (`startSoort`, read from the producttype listing the
-  page already loads; the backend decides) reads *via formulier* in the
+  `formulier` product (`startSoort`: the type of its StartInstrument actie
+  in the producttype listing the page already loads; the backend decides)
+  reads *via formulier* in the
   menu, asks no startdatum and opens its prefilled form in a new tab (§13.2)
   while the page stays; on a plan in concept it is disabled (*"Via een
   formulier aan te vragen zodra het plan is vastgesteld"*). The page then

@@ -1,82 +1,111 @@
-# The producttypen catalog (themas, organisaties, producttypen) that the PDCA
-# app offers as instruments. The inwoner (W&P) producten carry the five W&P
-# portfolio themes (Perspectief, Randvoorwaarden, Persoonlijke vermogens,
-# Kansen, Werkgeversdienstverlening); the object-domain producten keep their
-# own themes. Idempotent.
+# The producttypen catalog (themas, organisaties, the facettype doelcategorie
+# and the producttypen) that the PDCA app offers as instruments. The inwoner
+# (W&P) producten carry the five W&P portfolio themes (Perspectief,
+# Randvoorwaarden, Persoonlijke vermogens, Kansen, Werkgeversdienstverlening);
+# the object-domain producten keep their own themes. Idempotent.
+#
+# The facettype "doelcategorie" links the catalog to the subdoelen of Open
+# Plan: its values are the doeltype categories of
+# docker/openplan/reference_data.py (all but the marker "Hoofddoel"), and a
+# producttype carries the categories under which the plan page offers it
+# (ARCHITECTURE.md §6.2). Themas stay the catalog's own taxonomy.
 #
 # Every producttype also gets the actie "StartInstrument": that is what makes
-# it requestable from a plan (ARCHITECTURE.md §6.2). Its mapping is the start
-# recipe the PDCA app reads: soort "verzoek" and the objecttype of the
-# verzoek in the Objecten API. That objecttype URL is environment-specific
+# it requestable from a plan. The actie is the start recipe the PDCA app
+# reads. An actie of type "api" (method post) files a verzoek: its url is the
+# Objecten API the verzoek lands in (informational; the app reaches that API
+# through its GZAC contract) and the static "objecttype" of its mapping is
+# the objecttype of the verzoek. That objecttype URL is environment-specific
 # (the Objecttypen API of the GZAC stack), so it comes from the environment
 # variable PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE; without it the actie is
 # created without objecttype and the app refuses the request with a message
-# that says so — set the URL on the actie in the Open Product admin, or run
-# this script again with the variable set. The parameter "startStatus" is the
-# status the instrument starts with in the plan (actief or gepland), the
-# parameter "instrumenttype" the Open Plan instrumenttype it gets (one of the
+# that says so — set the objecttype on the actie in the Open Product admin,
+# or run this script again with the variable set. A rerun without it keeps
+# the objecttype the actie has, also one from before Open Product 1.10; the
+# rest of the actie is reset. The parameter "startStatus" is the status the
+# instrument starts with in the plan (actief or gepland), the parameter
+# "instrumenttype" the Open Plan instrumenttype it gets (one of the
 # instrumenttypen docker/openplan/reference_data.py seeds).
 #
 # With PDCA_FORMULIER_URL set (an Open Formulieren form that turns an
 # InstrumentPrefill object into an InstrumentVerzoek; locally the compose
 # stack's docker/openforms form), the producttype FORMULIER_PRODUCT is
-# requested through that form instead: its actie gets soort "formulier", the
-# form as url and the prefill objecttype (PDCA_INSTRUMENT_PREFILL_OBJECTTYPE).
-# Without it every producttype is a verzoek product, and a rerun turns that
-# producttype back into one.
+# requested through that form instead: its actie gets type "formulier", the
+# form as url and the static "prefillObjecttype"
+# (PDCA_INSTRUMENT_PREFILL_OBJECTTYPE). Without it every producttype is a
+# verzoek product, and a rerun turns that producttype back into one.
 #
-# Runs in a Django shell of the Open Product container. Locally init.py
-# executes it after provisioning the dev token; on any other environment run
-# it on its own, so the existing API tokens stay untouched:
+# Runs in a Django shell of the Open Product container (1.10 or later: typed
+# acties and facetten). Locally init.py executes it after provisioning the
+# dev token; on any other environment run it on its own, so the existing API
+# tokens stay untouched:
 #
 #   PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE=https://.../api/v2/objecttypes/<uuid> \
 #   PDCA_INSTRUMENT_PREFILL_OBJECTTYPE=https://.../api/v2/objecttypes/<uuid> \
 #   PDCA_FORMULIER_URL=https://.../instrument-aanvraag/ \
+#   PDCA_OBJECTEN_URL=https://.../objecten \
 #     python src/manage.py shell < reference_data.py
 import os
 from datetime import date
 
 from openproduct.locaties.models import Organisatie
-from openproduct.producttypen.models import Actie, Parameter, ProductType, Thema
+from openproduct.producttypen.models import Actie, FacetType, FacetWaarde, Parameter, ProductType, Thema
 
 START_ACTIE = "StartInstrument"
+DOELCATEGORIE_FACET = "doelcategorie"
 VERZOEK_OBJECTTYPE = os.environ.get("PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE", "").strip()
 PREFILL_OBJECTTYPE = os.environ.get("PDCA_INSTRUMENT_PREFILL_OBJECTTYPE", "").strip()
 FORMULIER_URL = os.environ.get("PDCA_FORMULIER_URL", "").strip()
 FORMULIER_PRODUCT = "FINANCIELE-INTAKE"
-# Where the verzoek lands; informational (the app reaches the Objecten API
-# through its GZAC contract), but an actie needs a url or a DMN table.
+# Where the verzoek lands: the url of an api actie (Open Product requires one;
+# the app reaches the Objecten API through its GZAC contract).
 OBJECTEN_URL = os.environ.get("PDCA_OBJECTEN_URL", "http://host.docker.internal:8010").rstrip("/")
 
 
+def mapping(static):
+    """A mapping in the shape Open Product validates for api and formulier acties."""
+    result = {"variabelen": {"producttype": {"productTitel": "$.naam"}}}
+    if static:
+        result["static"] = static
+    return result
+
+
 def start_actie(code):
-    """The url and mapping of a producttype's StartInstrument actie."""
+    """The type, method, url and mapping of a producttype's StartInstrument actie."""
     if FORMULIER_URL and code == FORMULIER_PRODUCT:
-        static = [{"name": "soort", "classType": "String", "value": "formulier"}]
-        if PREFILL_OBJECTTYPE:
-            static.append({"name": "prefillType", "classType": "String", "value": PREFILL_OBJECTTYPE})
-            static.append({"name": "prefillTypeVersion", "classType": "Integer", "value": "1"})
-        return FORMULIER_URL, {"static": static}
-    static = [{"name": "soort", "classType": "String", "value": "verzoek"}]
-    if VERZOEK_OBJECTTYPE:
-        static.append({"name": "type", "classType": "String", "value": VERZOEK_OBJECTTYPE})
-        static.append({"name": "typeVersion", "classType": "Integer", "value": "1"})
-    return f"{OBJECTEN_URL}/api/v2/objects", {"static": static}
+        static = {"prefillObjecttype": PREFILL_OBJECTTYPE, "prefillObjecttypeVersion": "1"} if PREFILL_OBJECTTYPE else {}
+        return "formulier", "", FORMULIER_URL, mapping(static)
+    static = {"objecttype": VERZOEK_OBJECTTYPE, "objecttypeVersion": "1"} if VERZOEK_OBJECTTYPE else {}
+    return "api", "post", f"{OBJECTEN_URL}/api/v2/objects", mapping(static)
+
+
+def huidige_statics(actie):
+    """The static entries of an actie's mapping; a list is the shape from before Open Product 1.10."""
+    static = actie.mapping.get("static") if isinstance(actie.mapping, dict) else None
+    if isinstance(static, list):
+        oud = {item.get("name"): item.get("value") for item in static if isinstance(item, dict)}
+        return {
+            "objecttype": oud.get("type"),
+            "objecttypeVersion": oud.get("typeVersion"),
+            "prefillObjecttype": oud.get("prefillType"),
+            "prefillObjecttypeVersion": oud.get("prefillTypeVersion"),
+        }
+    return static if isinstance(static, dict) else {}
 
 
 def ensure_start_actie(pt):
-    url, mapping = start_actie(pt.code)
+    soort, method, url, gewenst = start_actie(pt.code)
     actie = Actie.objects.filter(producttype=pt, naam=START_ACTIE).first()
     if actie is None:
-        Actie.objects.create(producttype=pt, naam=START_ACTIE, direct_url=url, mapping=mapping)
+        Actie.objects.create(producttype=pt, naam=START_ACTIE, type=soort, method=method, direct_url=url, mapping=gewenst)
         return "created"
-    statics = {s.get("name"): s.get("value") for s in (actie.mapping or {}).get("static", [])}
-    soort = mapping["static"][0]["value"]
-    objecttype = statics.get("prefillType" if soort == "formulier" else "type")
-    gewenst = PREFILL_OBJECTTYPE if soort == "formulier" else VERZOEK_OBJECTTYPE
-    if statics.get("soort") != soort or actie.direct_url != url or (gewenst and objecttype != gewenst):
-        actie.direct_url = url
-        actie.mapping = mapping
+    # Without the variable, the objecttype the actie has survives the rerun.
+    sleutel = "prefillObjecttype" if soort == "formulier" else "objecttype"
+    huidig = huidige_statics(actie)
+    if sleutel not in gewenst.get("static", {}) and huidig.get(sleutel):
+        gewenst["static"] = {sleutel: str(huidig[sleutel]), f"{sleutel}Version": str(huidig.get(f"{sleutel}Version") or "1")}
+    if (actie.type, actie.method, actie.direct_url, actie.mapping) != (soort, method, url, gewenst):
+        actie.type, actie.method, actie.direct_url, actie.mapping = soort, method, url, gewenst
         actie.save()
         return f"updated ({soort})"
     return "present"
@@ -98,6 +127,30 @@ def organisatie(code, naam, stad=""):
     return obj
 
 
+def facettype():
+    obj = FacetType.objects.filter(naam__iexact=DOELCATEGORIE_FACET).first()
+    if obj is None:
+        obj = FacetType.objects.create(
+            naam=DOELCATEGORIE_FACET,
+            omschrijving="Doelcategorie van Open Plan waaronder het producttype in een plan wordt aangeboden",
+            facetteerbaar=True,
+            meervoudig_toegestaan=True,
+            verplicht=False,
+        )
+        print(f"[openproduct-reference-data] Facettype {DOELCATEGORIE_FACET} created")
+    return obj
+
+
+DOELCATEGORIE = facettype()
+
+
+def facetwaarde(naam):
+    obj, _ = FacetWaarde.objects.get_or_create(facet_type=DOELCATEGORIE, naam=naam)
+    return obj
+
+
+# "doelcategorieen" are the doeltype categories of the subdoelen the
+# producttype is offered under (docker/openplan/reference_data.py).
 PRODUCTTYPEN = [
     {
         "code": "WERKFIT-TRAJECT",
@@ -105,6 +158,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Traject gericht op het vergroten van werkfit-vaardigheden binnen de WIO-doelgroep",
         "doelgroep": "burgers",
         "thema": "Persoonlijke vermogens",
+        "doelcategorieen": ("Persoonlijke vermogens",),
         "organisatie": ("WERKSE", "Werkse!", "Delft"),
         "keywords": ["werkzoekenden", "wio-doelgroep"],
         "duur": "6 maanden",
@@ -116,6 +170,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Individuele begeleiding op de werkplek door een gecertificeerde jobcoach",
         "doelgroep": "burgers",
         "thema": "Kansen",
+        "doelcategorieen": ("Kansen",),
         "organisatie": ("RANDSTAD", "Randstad", "Diemen"),
         "keywords": ["arbeidsbeperking", "werkenden met ondersteuningsbehoefte"],
         "duur": "12 maanden",
@@ -127,6 +182,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Assessment om leervermogen en ontwikkelmogelijkheden in kaart te brengen",
         "doelgroep": "burgers",
         "thema": "Perspectief",
+        "doelcategorieen": ("Perspectief",),
         "organisatie": ("ROC-MONDRIAAN", "ROC Mondriaan", "Den Haag"),
         "keywords": ["jongeren", "herintreders"],
         "duur": "2 weken",
@@ -138,6 +194,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Korte orientatieperiode om werkinteresses en mogelijkheden te verkennen",
         "doelgroep": "burgers",
         "thema": "Perspectief",
+        "doelcategorieen": ("Perspectief",),
         "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
         "keywords": ["werkzoekenden", "statushouders"],
         "duur": "3 maanden",
@@ -149,6 +206,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Nazorg en monitoring na succesvolle plaatsing op een werkplek",
         "doelgroep": "burgers",
         "thema": "Werkgeversdienstverlening",
+        "doelcategorieen": ("Werkgeversdienstverlening",),
         "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
         "keywords": ["nazorg", "recent geplaatste werknemers"],
         "duur": "6 maanden",
@@ -160,6 +218,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Onderzoek naar brandveiligheid van gebouwen en objecten",
         "doelgroep": "bedrijven_en_instellingen",
         "thema": "Analyse & Advies",
+        "doelcategorieen": ("Analyse & Advies",),
         "organisatie": ("BRANDWEER-NL", "Brandweer NL", "Arnhem"),
         "keywords": ["gebouweigenaren", "monumentenbeheerders"],
         "duur": "4 weken",
@@ -171,6 +230,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Bedrijfshulpverleningstraining conform wettelijke eisen",
         "doelgroep": "bedrijven_en_instellingen",
         "thema": "Training & Educatie",
+        "doelcategorieen": ("Training & Educatie",),
         "organisatie": ("VEILIGHEIDSREGIO", "Veiligheidsregio", "Den Haag"),
         "keywords": ["bhv-ers", "medewerkers"],
         "duur": "2 dagen",
@@ -182,6 +242,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Technische inspectie en controle van installaties en constructies",
         "doelgroep": "bedrijven_en_instellingen",
         "thema": "Inspectie & Controle",
+        "doelcategorieen": ("Inspectie & Controle",),
         "organisatie": ("TUV-NEDERLAND", "TUV Nederland", "Best"),
         "keywords": ["gebouweigenaren", "installatiebeheerders"],
         "duur": "1 week",
@@ -193,6 +254,7 @@ PRODUCTTYPEN = [
         "samenvatting": "Inventarisatie van de financiele situatie en mogelijkheden voor ondersteuning",
         "doelgroep": "burgers",
         "thema": "Randvoorwaarden",
+        "doelcategorieen": ("Randvoorwaarden",),
         "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
         "keywords": ["bijstandsgerechtigden", "minima"],
         "duur": "2 weken",
@@ -215,11 +277,13 @@ for spec in PRODUCTTYPEN:
         pt.samenvatting = spec["samenvatting"]
         pt.save()
         pt.themas.add(thema(spec["thema"]))
-        pt.organisaties.add(organisatie(*spec["organisatie"]))
+        pt.organisaties.add(organisatie(*spec["organisatie"]), through_defaults={"rol": "leverancier"})
         Parameter.objects.create(producttype=pt, naam="duur", waarde=spec["duur"])
         print(f"[openproduct-reference-data] Producttype {spec['code']} created")
     else:
         print(f"[openproduct-reference-data] Producttype {spec['code']} already present")
+    # Also for a producttype from before the facet existed.
+    pt.facetwaarden.add(*[facetwaarde(naam) for naam in spec["doelcategorieen"]])
     ensure_parameter(pt, "startStatus", "actief")
     ensure_parameter(pt, "instrumenttype", spec["instrumenttype"])
     print(f"[openproduct-reference-data] Producttype {spec['code']}: actie {START_ACTIE} {ensure_start_actie(pt)}")

@@ -27,6 +27,7 @@ import com.ritense.pdca.registers.openplan.Instrument
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.registers.openplan.Plan
 import com.ritense.pdca.registers.openplan.STATUS_ACTIEF
+import com.ritense.pdca.registers.openproduct.Actie
 import com.ritense.pdca.registers.openproduct.OpenProductGateway
 import com.ritense.pdca.registers.openproduct.ProductType
 import org.slf4j.LoggerFactory
@@ -62,9 +63,9 @@ import java.util.concurrent.locks.ReentrantLock
  * dossier in GZAC, and the instrument's `zaak` field in Open Plan points at
  * the dossier.
  *
- * A producttype whose actie has soort `formulier` needs data the plan does
+ * A producttype whose actie has type `formulier` needs data the plan does
  * not hold: the app does not file the verzoek itself but puts the same data
- * as a **prefill object** in the Objecten API (objecttype `prefillType`,
+ * as a **prefill object** in the Objecten API (objecttype `prefillObjecttype`,
  * with who opened it as `aangevraagdDoor`) and answers with the actie's
  * `url` (an Open Formulieren form) carrying `initial_data_reference=<uuid>`
  * of that object. The form shows the data prefilled, asks what is missing
@@ -84,15 +85,17 @@ import java.util.concurrent.locks.ReentrantLock
  * replicas two requests for the same doel and product that reach different
  * replicas at the same moment can still both be filed.
  *
- * The actie's `mapping` (Open Product's DMN-mapping shape) is read as the
- * start recipe: the `static` items `soort` (`verzoek` or `formulier`),
- * `type` and `typeVersion` (the objecttype of the verzoek, for `verzoek`),
- * `prefillType` and `prefillTypeVersion` (the objecttype of the prefill
- * object, for `formulier`); every other static item is copied into the
- * verzoek data; and the items under
- * the keys `plan`, `doel` and `producttype` map a value of that register
- * object (`regex` holds its path, e.g. `$.uuid`) onto a field (`name`) of
- * the verzoek data.
+ * The actie is read as the start recipe. Its `type` says how the product is
+ * requested: an `api` actie (with `method` `post`) files a verzoek, a
+ * `formulier` actie opens a form; any other type cannot be requested. Of
+ * its `mapping` (the shape Open Product validates for api and formulier
+ * acties) the `static` map holds the control keys `objecttype` and
+ * `objecttypeVersion` (the objecttype of the verzoek, for `api`) or
+ * `prefillObjecttype` and `prefillObjecttypeVersion` (the objecttype of the
+ * prefill object, for `formulier`); every other static entry is copied into
+ * the verzoek data; and `variabelen` maps, per source `plan`, `doel` or
+ * `producttype`, a field of the verzoek data onto a value of that register
+ * object (its path, e.g. `$.uuid`).
  */
 @Service
 class InstrumentAanvraagService(
@@ -124,9 +127,20 @@ class InstrumentAanvraagService(
         /** Query parameter of an Open Formulieren form with the uuid of its prefill object. */
         private const val PREFILL_PARAMETER = "initial_data_reference"
 
-        private const val SOORT_VERZOEK = "verzoek"
-        private const val SOORT_FORMULIER = "formulier"
-        private val CONTROL_STATICS = setOf("soort", "type", "typeVersion", "prefillType", "prefillTypeVersion")
+        /** Actie type of the verzoek route: an `api` actie that posts the verzoek. */
+        private const val TYPE_API = "api"
+
+        /** Actie type of the form route. */
+        private const val TYPE_FORMULIER = "formulier"
+
+        private const val METHOD_POST = "post"
+
+        /** The control keys of the mapping's `static` map; the other entries go into the verzoek data. */
+        private const val OBJECTTYPE = "objecttype"
+        private const val OBJECTTYPE_VERSION = "objecttypeVersion"
+        private const val PREFILL_OBJECTTYPE = "prefillObjecttype"
+        private const val PREFILL_OBJECTTYPE_VERSION = "prefillObjecttypeVersion"
+        private val CONTROL_STATICS = setOf(OBJECTTYPE, OBJECTTYPE_VERSION, PREFILL_OBJECTTYPE, PREFILL_OBJECTTYPE_VERSION)
     }
 
     /** Outcome of a request: a verzoek filed, or a form prepared that files it. */
@@ -165,18 +179,23 @@ class InstrumentAanvraagService(
 
     /** The start recipe of a producttype, read from its StartInstrument actie. */
     data class StartActie(
-        val soort: String,
+        /** The actie's type: `api` files a verzoek, `formulier` opens a form; any other cannot be requested. */
+        val type: String?,
+        /** The method of an `api` actie; filing a verzoek needs `post`. */
+        val method: String?,
         val objecttype: String?,
-        val typeVersion: Int,
+        val objecttypeVersion: Int,
         /** The form of a `formulier` actie: the actie's url (`direct_url` in Open Product). */
         val url: String? = null,
         val prefillObjecttype: String? = null,
-        val prefillTypeVersion: Int = 1,
-        /** Static items other than the control ones; copied into the verzoek data. */
-        val statics: Map<String, Any?>,
+        val prefillObjecttypeVersion: Int = 1,
+        /** Static entries other than the control keys; copied into the verzoek data. */
+        val statics: Map<String, String>,
         /** Per source (`plan`, `doel`, `producttype`): field name → path into that object. */
         val mappings: Map<String, List<Pair<String, String>>>
-    )
+    ) {
+        val isFormulier: Boolean get() = type == TYPE_FORMULIER
+    }
 
     /**
      * Requests a product under a doel, now: files the verzoek, or for a
@@ -221,7 +240,7 @@ class InstrumentAanvraagService(
         return requestLocks.withLock("$doelUuid $productUrn") {
             weigerAlsOpen(doelUuid, productUrn, titel(producttypeUuid, producttype))
             val actie = aanvraagbaar(producttypeUuid, producttype, voorInplannen = ingeplandInstrumentId != null || start.isAfter(vandaag))
-            if (actie.soort == SOORT_FORMULIER) {
+            if (actie.isFormulier) {
                 prepareFormulier(actie, doel, plan, producttypeUuid, producttype, productUrn, aangevraagdDoor)
             } else {
                 fileVerzoek(actie, doel, plan, producttypeUuid, producttype, productUrn, start, ingeplandInstrumentId)
@@ -251,30 +270,38 @@ class InstrumentAanvraagService(
 
     /**
      * The start recipe of a producttype, checked: it has a [START_ACTIE]
-     * actie of soort `verzoek` that names the verzoek objecttype, or of soort
-     * `formulier` with a url and the prefill objecttype. A `formulier`
-     * product cannot be ingepland ([voorInplannen]). 422 with the reason
-     * otherwise.
+     * actie of type `api` with method `post` that names the verzoek
+     * objecttype, or of type `formulier` with a url and the prefill
+     * objecttype. A `formulier` product cannot be ingepland
+     * ([voorInplannen]). 422 with the reason otherwise.
      */
     fun aanvraagbaar(producttypeUuid: UUID, producttype: ProductType, voorInplannen: Boolean = false): StartActie {
         val titel = titel(producttypeUuid, producttype)
         val actie = startActie(producttypeUuid, titel)
         fun onvolledig(reden: String): Nothing = throw ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, reden)
-        when (actie.soort) {
-            SOORT_VERZOEK -> if (actie.objecttype == null) {
-                onvolledig(
-                    "De actie $START_ACTIE van '$titel' noemt geen objecttype van het verzoek " +
-                        "(static 'type' in de mapping); vul die in Open Product in"
-                )
+        when (actie.type) {
+            TYPE_API -> {
+                if (actie.method != METHOD_POST) {
+                    onvolledig(
+                        "De actie $START_ACTIE van '$titel' heeft method '${actie.method ?: ""}'; " +
+                            "een api-actie die een verzoek indient heeft method 'post'"
+                    )
+                }
+                if (actie.objecttype == null) {
+                    onvolledig(
+                        "De actie $START_ACTIE van '$titel' noemt geen objecttype van het verzoek " +
+                            "(static '$OBJECTTYPE' in de mapping); vul die in Open Product in"
+                    )
+                }
             }
-            SOORT_FORMULIER -> {
+            TYPE_FORMULIER -> {
                 if (actie.url == null) {
                     onvolledig("De actie $START_ACTIE van '$titel' heeft geen formulier-url (direct_url in Open Product)")
                 }
                 if (actie.prefillObjecttype == null) {
                     onvolledig(
                         "De actie $START_ACTIE van '$titel' noemt geen objecttype van het prefill-object " +
-                            "(static 'prefillType' in de mapping); vul die in Open Product in"
+                            "(static '$PREFILL_OBJECTTYPE' in de mapping); vul die in Open Product in"
                     )
                 }
                 if (voorInplannen) {
@@ -285,7 +312,8 @@ class InstrumentAanvraagService(
                 }
             }
             else -> onvolledig(
-                "De startactie van '$titel' heeft soort '${actie.soort}'; alleen 'verzoek' en 'formulier' worden ondersteund"
+                "De actie $START_ACTIE van '$titel' ${actie.type?.let { "heeft type '$it'" } ?: "heeft geen type"}; " +
+                    "alleen 'api' (een verzoek) en 'formulier' worden ondersteund"
             )
         }
         return actie
@@ -326,7 +354,7 @@ class InstrumentAanvraagService(
         val created = objectenGateway.createObject(
             NewObject(
                 type = objecttype,
-                record = NewObjectRecord(typeVersion = actie.typeVersion, startAt = LocalDate.now().toString(), data = verzoek)
+                record = NewObjectRecord(typeVersion = actie.objecttypeVersion, startAt = LocalDate.now().toString(), data = verzoek)
             )
         )
         val code = producttype.code ?: producttypeUuid.toString()
@@ -356,7 +384,7 @@ class InstrumentAanvraagService(
         val created = objectenGateway.createObject(
             NewObject(
                 type = objecttype,
-                record = NewObjectRecord(typeVersion = actie.prefillTypeVersion, startAt = LocalDate.now().toString(), data = prefill)
+                record = NewObjectRecord(typeVersion = actie.prefillObjecttypeVersion, startAt = LocalDate.now().toString(), data = prefill)
             )
         )
         val uuid = created.uuid?.toString() ?: created.url?.trimEnd('/')?.substringAfterLast('/')
@@ -505,34 +533,35 @@ class InstrumentAanvraagService(
                 HttpStatus.UNPROCESSABLE_ENTITY,
                 "Producttype '$titel' heeft geen actie '$START_ACTIE' in Open Product en kan niet worden aangevraagd"
             )
-        return parseStartActie(actie.mapping, actie.url)
+        return parseStartActie(actie)
     }
 
-    /** Reads the start recipe out of an actie's mapping (Open Product's DMN-mapping shape, see the class doc) and url. */
-    fun parseStartActie(mapping: JsonNode?, url: String? = null): StartActie {
-        val root = mapping?.takeIf { it.isObject }
-        val statics = root?.path("static")?.takeIf { it.isArray }.orEmpty()
-            .mapNotNull { item ->
-                val name = item.path("name").takeIf { it.isTextual }?.asText() ?: return@mapNotNull null
-                name to item.get("value")?.let { objectMapper.treeToValue(it, Any::class.java) }
-            }
+    /**
+     * Reads the start recipe out of a StartInstrument actie: its type, method
+     * and url, and the `static` map and `variabelen` of its mapping (see the
+     * class doc). Static values are read as text; a version that is no
+     * number counts as 1.
+     */
+    fun parseStartActie(actie: Actie): StartActie {
+        val root = actie.mapping?.takeIf { it.isObject }
+        val statics = root?.path("static")?.takeIf { it.isObject }?.properties().orEmpty()
+            .mapNotNull { (name, value) -> value.takeIf { it.isValueNode && !it.isNull }?.let { name to it.asText() } }
             .toMap()
-        val mappings = root?.properties().orEmpty()
-            .filter { (source, items) -> source != "static" && items.isArray }
-            .associate { (source, items) ->
-                source.lowercase() to items.mapNotNull { item ->
-                    val name = item.path("name").takeIf { it.isTextual }?.asText() ?: return@mapNotNull null
-                    val path = item.path("regex").takeIf { it.isTextual }?.asText() ?: return@mapNotNull null
-                    name to path
-                }
+        val mappings = root?.path("variabelen")?.takeIf { it.isObject }?.properties().orEmpty()
+            .filter { (_, fields) -> fields.isObject }
+            .associate { (source, fields) ->
+                source.lowercase() to fields.properties().mapNotNull { (name, path) -> path.takeIf { it.isTextual }?.let { name to it.asText() } }
             }
+        fun waarde(key: String) = statics[key]?.trim()?.takeIf { it.isNotBlank() }
+        fun versie(key: String) = waarde(key)?.toIntOrNull() ?: 1
         return StartActie(
-            soort = (statics["soort"] as? String)?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: SOORT_VERZOEK,
-            objecttype = (statics["type"] as? String)?.trim()?.takeIf { it.isNotBlank() },
-            typeVersion = statics["typeVersion"]?.toString()?.trim()?.toIntOrNull() ?: 1,
-            url = url?.trim()?.takeIf { it.isNotBlank() },
-            prefillObjecttype = (statics["prefillType"] as? String)?.trim()?.takeIf { it.isNotBlank() },
-            prefillTypeVersion = statics["prefillTypeVersion"]?.toString()?.trim()?.toIntOrNull() ?: 1,
+            type = actie.type?.trim()?.lowercase()?.takeIf { it.isNotBlank() },
+            method = actie.method?.trim()?.lowercase()?.takeIf { it.isNotBlank() },
+            objecttype = waarde(OBJECTTYPE),
+            objecttypeVersion = versie(OBJECTTYPE_VERSION),
+            url = actie.url?.trim()?.takeIf { it.isNotBlank() },
+            prefillObjecttype = waarde(PREFILL_OBJECTTYPE),
+            prefillObjecttypeVersion = versie(PREFILL_OBJECTTYPE_VERSION),
             statics = statics.filterKeys { it !in CONTROL_STATICS },
             mappings = mappings
         )
@@ -574,8 +603,6 @@ class InstrumentAanvraagService(
             else -> subject.id to null
         }
     }
-
-    private fun JsonNode?.orEmpty(): List<JsonNode> = this?.toList() ?: emptyList()
 }
 
 /**

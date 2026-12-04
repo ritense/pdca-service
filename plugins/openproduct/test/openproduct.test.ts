@@ -36,18 +36,24 @@ describe("nl.ritense.openproduct@2", () => {
     expectManifestMatchesSpec(manifest, OPENPRODUCT, pkg.version);
   });
 
-  it("reads producttypen and their acties from the Producttypen API v1", () => {
+  it("reads producttypen, their acties and the facettypen from the Producttypen API v1", () => {
     expect(call("get", {resource: "producttypen", uuid: UUID}).calls[0].url)
       .toBe(`http://openproduct.example:7502/producttypen/api/v1/producttypen/${UUID}`);
+    expect(call("list", {resource: "producttypen", query: {facetwaarden__uuid__in: `${UUID},${UUID}`}}).calls[0].url)
+      .toBe(`http://openproduct.example:7502/producttypen/api/v1/producttypen?facetwaarden__uuid__in=${UUID}%2C${UUID}`);
     expect(call("list", {resource: "acties", query: {producttype__uuid: UUID}}).calls[0].url)
       .toBe(`http://openproduct.example:7502/producttypen/api/v1/acties?producttype__uuid=${UUID}`);
+    expect(call("list", {resource: "facettypen", query: {naam__iexact: "doelcategorie"}}).calls[0].url)
+      .toBe("http://openproduct.example:7502/producttypen/api/v1/facettypen?naam__iexact=doelcategorie");
   });
 
-  it("is read-only and limited to producttypen and acties", () => {
+  it("is read-only and limited to producttypen, acties and facettypen", () => {
     expect(call("create", {resource: "producttypen", body: {}}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("update", {resource: "producttypen", uuid: UUID, body: {}}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("delete", {resource: "producttypen", uuid: UUID}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("get", {resource: "acties", uuid: UUID}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
+    expect(call("get", {resource: "facettypen", uuid: UUID}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
+    expect(call("create", {resource: "facettypen", body: {}}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     for (const resource of ["prijzen", "content", "themas", "links", "schemas"]) {
       expect(call("list", {resource}).out).toMatchObject({errorCode: "UNKNOWN_RESOURCE"});
     }

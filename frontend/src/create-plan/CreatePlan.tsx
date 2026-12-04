@@ -1,7 +1,7 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { Accordion, Button, InlineLoading, InlineNotification, Layer } from '@carbon/react';
 import { navigateHost, submitTask } from '../shared/bridge';
-import { openplan, openproduct } from '../shared/api';
+import { FacettypeOntbreekt, openplan, openproduct } from '../shared/api';
 import { laadCaseConfig } from '../shared/caseConfig';
 import { foutmelding, HttpError } from '../shared/http';
 import { aantal } from '../shared/labels';
@@ -29,10 +29,16 @@ import { SubjectSectie, useSubjectZoeker } from './SubjectSectie';
  * keeps its primary action in a footer bar that is always visible.
  */
 
-/** Register choice lists: values are the register names (no uuids); the backend looks them up itself. */
+/**
+ * Register choice lists: values are the register names (no uuids); the
+ * backend looks them up itself. Without the facettype that scopes the
+ * catalog the form offers no instruments (the plan page says what is
+ * missing); the plan can still be created.
+ */
 async function laadRegisters(): Promise<Registers> {
   const [plantypen, doeltypen, relatietypen, producttypen] = await Promise.all([
-    openplan.plantypen.list(), openplan.doeltypen.list(), openplan.relatietypen.list(), openproduct.producttypen.list(),
+    openplan.plantypen.list(), openplan.doeltypen.list(), openplan.relatietypen.list(),
+    openproduct.producttypen.listVoorDoelcategorieen().catch(e => { if (e instanceof FacettypeOntbreekt) return []; throw e; }),
   ]);
   return { plantypen, doeltypen, relatietypen, producttypen };
 }

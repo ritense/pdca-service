@@ -1,6 +1,6 @@
 {
   "name": "openproduct-plugin",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Valtimo external plugin providing the nl.ritense.openproduct@2 contract on top of Open Product",
   "private": true,
   "scripts": {

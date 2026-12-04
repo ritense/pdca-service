@@ -126,7 +126,8 @@ class DataAccessPolicy(private val scope: PlanScope) {
         proxy("GET", "$openPlan/doeltype", *page, requirement = anyUser)
         proxy("GET", "$openPlan/relatietype", *page, requirement = anyUser)
         proxy("GET", "$openPlan/plantype", *page, requirement = anyUser)
-        proxy("GET", "$openProduct/producttypen", *page, requirement = anyUser)
+        proxy("GET", "$openProduct/producttypen", *page, "facetwaarden__uuid__in", requirement = anyUser)
+        proxy("GET", "$openProduct/facettypen", *page, "naam__iexact", requirement = anyUser)
 
         // ---- register proxy: plan data
         proxy("GET", "$openPlan/plan/{}", requirement = planInPath)

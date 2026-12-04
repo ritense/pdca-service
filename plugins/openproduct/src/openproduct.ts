@@ -18,7 +18,8 @@ import type {RegisterSpec} from "../../register-core/src/contract";
 
 /**
  * The `nl.ritense.openproduct@2` contract on the Open Product Producttypen API v1: read-only, and
- * only the producttypen and their acties (the start recipe of a product request).
+ * only the producttypen, their acties (the start recipe of a product request) and the facettypen
+ * (the facet that scopes the catalog to the subdoelen).
  */
 export const OPENPRODUCT: RegisterSpec = {
   contract: "nl.ritense.openproduct@2",
@@ -30,5 +31,6 @@ export const OPENPRODUCT: RegisterSpec = {
   resources: {
     producttypen: {operations: ["list", "get"]},
     acties: {operations: ["list"]},
+    facettypen: {operations: ["list"]},
   },
 };

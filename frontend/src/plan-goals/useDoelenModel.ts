@@ -56,7 +56,7 @@ export function useDoelenData(plan: Plan, details: PlanDetails) {
   const doeltypen = useResource(() => openplan.doeltypen.list(), []);
   const voortgangOpties = useResource(() => pdca.voortgangStatussen(plan.uuid), [plan.uuid]);
   const caseConfig = useCaseConfig(details.caseDefinitionKey);
-  const producttypen = useResource(() => openproduct.producttypen.list(), []);
+  const producttypen = useResource(() => openproduct.producttypen.listVoorDoelcategorieen(), []);
   const { verzoeken, volg, volgFormulier } = useOpenVerzoeken(plan.uuid, planData.reload);
   const ingepland = useResource(() => pdca.instrumenten.ingepland(plan.uuid), [plan.uuid]);
 
@@ -137,9 +137,10 @@ function useDoelenModel(
 
 /**
  * The producttypen that can be requested under a doel: the catalog scoped
- * to the subdoel (themas of the doeltype, doelgroep of the plan subject),
- * narrowed to the producttypen Open Product marks as requestable with a
- * StartInstrument actie. Nothing is configured in the app for this.
+ * to the subdoel (a `doelcategorie` facet value among the doeltype's
+ * categories, the doelgroep of the plan subject), narrowed to the
+ * producttypen Open Product marks as requestable with a StartInstrument
+ * actie. Nothing is configured in the app for this.
  */
 export function aanvraagbareProducttypen(model: DoelenModel, producttypen: ProductType[], doel: Doel): ProductType[] {
   const doeltype = model.doeltypen.find(t => t.uuid === doel.doeltype?.uuid);
