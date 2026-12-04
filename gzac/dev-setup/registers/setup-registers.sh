@@ -1,8 +1,9 @@
 #!/bin/sh
 # One-time setup of the registers of the local GZAC stack (gzac-docker-compose)
-# for the verzoek route: the objecttype InstrumentVerzoek in the Objecttypen
-# API and its registration plus token permission in the Objecten API. Both
-# steps are idempotent. Prints the objecttype URL the Open Product acties need.
+# for the verzoek and formulier routes: the objecttypes InstrumentVerzoek and
+# InstrumentPrefill in the Objecttypen API and their registration plus token
+# permission in the Objecten API. Every step is idempotent. Prints the
+# objecttype URLs the Open Product acties need.
 #
 # The containers are found by their compose project and service
 # (GZAC_COMPOSE_PROJECT, default gzac-docker-compose), not by container name.
@@ -21,13 +22,23 @@ container() {
 objecttypen=$(container objecttypen-api)
 objecten=$(container objecten-api)
 
-python3 - <<'PY' | docker exec -i "$objecttypen" python /app/src/manage.py shell
-import pathlib
-schema = pathlib.Path("../../objecttypen/instrument-verzoek.schema.json").read_text()
-print(pathlib.Path("objecttypen-api-instrument-verzoek.py").read_text().replace("__SCHEMA__", schema))
+# objecttype <uuid> <name> <plural> <description> <schema file in gzac/objecttypen>
+objecttype() {
+  UUID="$1" NAME="$2" NAME_PLURAL="$3" DESCRIPTION="$4" SCHEMA_FILE="$5" python3 - <<'PY' | docker exec -i "$objecttypen" python /app/src/manage.py shell
+import os, pathlib
+script = pathlib.Path("objecttypen-api-objecttype.py").read_text()
+for key in ("UUID", "NAME_PLURAL", "NAME", "DESCRIPTION"):
+    script = script.replace(f"__{key}__", os.environ[key])
+print(script.replace("__SCHEMA__", pathlib.Path("../../objecttypen", os.environ["SCHEMA_FILE"]).read_text()))
 PY
+  sed -e "s/__UUID__/$1/" -e "s/__NAME__/$2/" objecten-api-objecttype.py | docker exec -i "$objecten" python /app/src/manage.py shell
+}
 
-docker exec -i "$objecten" python /app/src/manage.py shell < objecten-api-instrument-verzoek.py
+objecttype 00000000-0000-4000-8000-0000dca00001 InstrumentVerzoek InstrumentVerzoeken \
+  "Verzoek om een instrument voor een doel van een PDCA-plan" instrument-verzoek.schema.json
+objecttype 00000000-0000-4000-8000-0000dca00007 InstrumentPrefill InstrumentPrefills \
+  "Vooringevulde aanvraag van een instrument voor een Open Formulieren-formulier" instrument-prefill.schema.json
 
-echo "Objecttype URL for the StartInstrument acties (PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE):"
-echo "  http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001"
+echo "Objecttype URLs for the StartInstrument acties:"
+echo "  verzoek (PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE):  http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001"
+echo "  prefill (PDCA_INSTRUMENT_PREFILL_OBJECTTYPE):  http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00007"

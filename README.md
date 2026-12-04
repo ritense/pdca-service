@@ -48,7 +48,7 @@ This file covers setup, configuration, operation and development.
 ## Getting started
 
 ```bash
-./gradlew bootRunWithDocker    # registers + database (docker compose, waits until healthy), then the app on :7500
+./gradlew bootRunWithDocker    # registers + database + Open Formulieren (docker compose, waits until healthy), then the app on :7500
 ```
 
 `bootRunWithDocker` opens the admin pages of Open Plan, Open Product and Open
@@ -67,6 +67,7 @@ In two steps instead: `docker compose up -d`, then `./gradlew bootRun`.
 | Open Product | <http://localhost:7502> | `maykinmedia/open-product:1.8.0`; admin `admin`/`admin` |
 | pdca-database | localhost:7503 | PostgreSQL 17 for the overlay (db/user/password `pdca`) |
 | Open Klant | <http://localhost:7504> | `maykinmedia/open-klant:2.19.1` (linux/amd64, emulated on Apple silicon); admin `admin`/`admin` |
+| Open Formulieren | <http://localhost:7505> | `openformulieren/open-forms:3.1.6` (linux/amd64, emulated) with the form of the form route, <http://localhost:7505/instrument-aanvraag/>; admin `admin`/`admin` |
 | pdca-app | <http://localhost:7500> | only with `--profile app` ([Docker](#docker)) |
 
 The `*-init` one-shot containers migrate, create the admin users, provision
@@ -76,9 +77,15 @@ plantypen, doeltypen (fixed uuids; category `Hoofddoel` marks hoofddoel
 types, the other categories are themas), instrumenttypen and relatietypen in
 Open Plan, and the producttypen with their themas and `StartInstrument`
 actie in Open Product. No plans are seeded: they are created through the
-intake case types.
+intake case types. `FINANCIELE-INTAKE` is requested through the form in Open
+Formulieren (`docker/openforms/setup.py`: the services of the GZAC stack's
+Objecten and Objecttypen API, an Objects API group and the form
+`instrument-aanvraag`, which prefills from the `InstrumentPrefill` object
+and files an `InstrumentVerzoek`); the other producttypen file a verzoek.
+The form route needs the GZAC stack running and set up (its objecttypes,
+`./gradlew gzacDevSetup`).
 
-The 7500–7504 block avoids every port the Valtimo stack and its dependencies
+The 7500–7505 block avoids every port the Valtimo stack and its dependencies
 use (GZAC 8001–8012, 8080, 8081; plugin host 8090–8108; module databases
 33xx, 543xx; opensearch 3920x; rabbitmq 4567x, 5567x).
 
@@ -122,12 +129,13 @@ never changed. In any order:
 A few steps in the GZAC admin; the PDCA side provisions itself.
 
 1. **Register plugins** — build them (`./gradlew buildPlugins`) and upload
-   `plugins/<name>/dist/<name>-2.0.0.zip` for `openplan`, `openproduct`,
-   `openklant` and `objecten` onto a plugin host (*Admin → Plugins → Upload
-   plugin*). Configure each with the register URL as the **plugin host**
-   reaches it and its token, accepting `http_request` and `log`; the
-   `objecten` plugin also takes the URL of the `InstrumentVerzoek`
-   objecttype. Plain http to a private address needs a plugin host that
+   `plugins/<name>/dist/<name>-<version>.zip` for `openplan`, `openproduct`,
+   `openklant` (2.0.0) and `objecten` (2.1.0) onto a plugin host (*Admin →
+   Plugins → Upload plugin*). Configure each with the register URL as the
+   **plugin host** reaches it and its token, accepting `http_request` and
+   `log`; the `objecten` plugin also takes the URL of the
+   `InstrumentVerzoek` objecttype and, for products requested through a
+   form, of the `InstrumentPrefill` objecttype. Plain http to a private address needs a plugin host that
    allows it (`HOST_ALLOW_HTTP` and `HOST_ALLOWED_INTERNAL_CIDRS` or
    `HOST_ALLOW_PRIVATE_NETWORK`). Details: [`plugins/README.md`](./plugins/README.md).
 2. **Register the app** — add the external-plugin host at the app's URL
@@ -137,8 +145,10 @@ A few steps in the GZAC admin; the PDCA side provisions itself.
    "PDCA Planbeheer" plugin, accept its endpoints and capabilities, and bind
    `nl.ritense.openplan@2`, `nl.ritense.openproduct@2`,
    `nl.ritense.openklant@2` and `nl.ritense.objecten@2` under *Required
-   plugins*. GZAC then pushes the serviceToken and the bound contracts to the
-   app.
+   plugins*. For products requested through a form, enter the address of
+   Open Formulieren as *Open Formulieren* (`formulierenUrl`): GZAC opens a
+   form in a new tab only within that address. GZAC then pushes the
+   serviceToken and the bound contracts to the app.
 3. **Import the task building block, then the case zips** — first
    `gzac/bouwblokken/pdca-taak.zip` in *Admin → Building blocks* (every
    actie becomes a task of it), then the zips from `gzac/case-definitions/`,
@@ -155,6 +165,10 @@ A few steps in the GZAC admin; the PDCA side provisions itself.
    "Setting up the verzoek route in GZAC"); then give the producttypen their
    `StartInstrument` actie with that objecttype URL
    ([Registers outside docker compose](#registers-outside-docker-compose)).
+   For products requested through a prefilled form, also the
+   `InstrumentPrefill` objecttype, an Open Formulieren form per product
+   (3.0 or later) and that product's actie of soort `formulier`
+   ("Requesting a product through a form" in the same README).
 6. **Document process** — for the evaluatieverslag: import the Epistola
    catalog `gzac/epistola/catalogs/pdca-documenten/` into the Suite tenant
    of GZAC's Epistola plugin configuration and release it, then import
@@ -218,6 +232,9 @@ Variables of the local stack and tooling, not of the app:
 |---|---|---|
 | `PDCA_ADMIN_AUTOLOGIN` | compose register services | `false` turns the admin auto-login off |
 | `PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the `InstrumentVerzoek` objecttype URL written into the `StartInstrument` acties; the compose default is the local GZAC stack's objecttype; without it a product request reports the missing objecttype |
+| `PDCA_FORMULIER_URL` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the Open Formulieren form `FINANCIELE-INTAKE` is requested through (compose default: the stack's `http://localhost:7505/instrument-aanvraag/`); set it empty to make it a verzoek product like the others |
+| `PDCA_FORMULIER_OBJECTEN_API_URL`, `PDCA_FORMULIER_OBJECTTYPEN_API_URL`, `VALTIMO_OBJECTEN_API_TOKEN`, `VALTIMO_OBJECTTYPEN_API_TOKEN` | compose `openforms-*`, `docker/openforms/setup.py` | the Objecten and Objecttypen API the form reads and writes and their tokens (defaults: the GZAC stack at `host.docker.internal:8010`/`8011`, its fixture tokens); the Objecten API must be the address GZAC's object management uses |
+| `PDCA_INSTRUMENT_PREFILL_OBJECTTYPE` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the `InstrumentPrefill` objecttype URL written into that form product's actie; the compose default is the local GZAC stack's objecttype |
 | `PDCA_APP_IMAGE` | compose `pdca-app` | run a pre-built image instead of building from source |
 | `GZAC_DEV_URL`, `GZAC_DEV_KEYCLOAK_URL`, `GZAC_DEV_CLIENT_ID`, `GZAC_DEV_USERNAME`, `GZAC_DEV_PASSWORD` | `gzacDevSetup`, `bootRunWithDocker` | the local GZAC and its dev administrator login (defaults: `http://localhost:8080`, the dev Keycloak realm, `valtimo-console`, `admin`/`admin`; gzac/dev-setup/README.md) |
 | `GZAC_COMPOSE_PROJECT` | `gzacDevSetup` | compose project name of the GZAC stack (default `gzac-docker-compose`) |
@@ -296,7 +313,9 @@ kubectl exec -i <openproduct-pod> -- env PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE=<obj
 ```
 
 Rerunning the Open Product seed with the variable updates the existing
-`StartInstrument` acties.
+`StartInstrument` acties. With `PDCA_FORMULIER_URL` and
+`PDCA_INSTRUMENT_PREFILL_OBJECTTYPE` as well, `FINANCIELE-INTAKE` becomes a
+product requested through that form.
 
 ### Upgrade notes
 
@@ -348,6 +367,17 @@ Rerunning the Open Product seed with the variable updates the existing
   (ARCHITECTURE §3.4). Until then adding an actie fails with the reason and
   adds nothing. Acties from before keep their status buttons on the plan
   page.
+- **Products requested through a form** — upload and configure `objecten`
+  plugin 2.1.0 (its optional `prefillObjecttypeUrl`) and accept the
+  changed footprint of the manifest: the new configuration property *Open
+  Formulieren* (`formulierenUrl`, marked `x-external-link`), to fill with
+  the address of Open Formulieren (`./gradlew gzacDevSetup` does all of
+  this locally). `POST /instrumenten/start` answers 200 `{formulier}` for
+  a product whose `StartInstrument` actie has soort `formulier`; such a
+  product cannot be ingepland (422), also not by an intake. Opening the
+  form in a new tab needs a GZAC with the plugin SDK's `openExternal`
+  (ARCHITECTURE §8); on any other GZAC the plan page shows the form's link
+  to copy.
 
 ## Development
 
@@ -357,7 +387,7 @@ Rerunning the Open Product seed with the variable updates the existing
 ./gradlew test -PskipIntegrationTests   # backend unit tests only
 ./gradlew frontendCheck          # frontend typecheck, lint and tests
 ./gradlew buildGzacZips          # rebuild the GZAC case-definition, building block and system process zips (commit source and zips together)
-./gradlew buildPlugins           # register plugins -> plugins/<name>/dist/<name>-2.0.0.zip
+./gradlew buildPlugins           # register plugins -> plugins/<name>/dist/<name>-<version>.zip
 ./gradlew buildOpenPlanPlugin    # one plugin (also OpenProduct, OpenKlant, Objecten)
 ./gradlew testPlugins            # tests of the register plugins and their core
 ./gradlew gzacDevSetup           # set up the local GZAC for PDCA (above)

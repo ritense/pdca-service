@@ -53,6 +53,9 @@ class PluginHostController(
         // tabs/links to be moved over).
         const val PLUGIN_VERSION = "0.2.0"
 
+        /** Configuration property with the address of Open Formulieren; marked `x-external-link` in the manifest. */
+        const val FORMULIEREN_URL_PROPERTY = "formulierenUrl"
+
         /** The registers are reached through these contracts (see `RegisterContractRequestFactory`). */
         val CONTRACTS = Register.entries.map { it.contract }
 
@@ -247,6 +250,19 @@ class PluginHostController(
                     "description" to "Sleutel van het GZAC-systeemproces dat documenten maakt (evaluatieverslag); " +
                         "leeg = geen documenten",
                     "default" to DocumentAanvraagService.DEFAULT_DOCUMENT_PROCESS
+                ),
+                // The one page the plan page may open in a new tab (ARCHITECTURE §6.2, the form
+                // route): GZAC lets a bundle open a URL only within an `x-external-link` value of
+                // its configuration, so the administrator entering Open Formulieren's address is
+                // what allows the forms. Without it the page shows the link to copy instead.
+                FORMULIEREN_URL_PROPERTY to mapOf(
+                    "type" to "string",
+                    "format" to "uri",
+                    "title" to "Open Formulieren",
+                    "description" to "Adres van Open Formulieren met de formulieren van instrumenten die via een " +
+                        "formulier worden aangevraagd (bijv. https://formulieren.gemeente.nl); de planpagina opent " +
+                        "zo'n formulier in een nieuw tabblad. Leeg = de medewerker kopieert de link",
+                    "x-external-link" to true
                 )
             ),
             "additionalProperties" to false

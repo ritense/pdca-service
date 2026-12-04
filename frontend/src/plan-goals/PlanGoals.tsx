@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Button, InlineNotification, Select, SelectItem, Tag } from '@carbon/react';
 import { Add } from '@carbon/react/icons';
-import { Doel, InstrumentAanvraag } from '../shared/api';
+import { Doel, InstrumentAanvraag, ProductType, startSoort } from '../shared/api';
+import { openExternalHost } from '../shared/bridge';
 import { formatDate, vandaag } from '../shared/dates';
 import { EvaluatieBanner } from '../shared/EvaluatieBanner';
 import { foutmelding } from '../shared/http';
@@ -15,7 +16,8 @@ import { eersteFout } from '../shared/useResource';
 import { formatUrn } from '../shared/urn';
 import { ActieContext, doelenActies } from './doelenActies';
 import {
-  ActieModal, AfbreekModal, AfbreekTarget, DoelModal, StartdatumModal, StartdatumTarget, VerwijderModal, VerwijderTarget,
+  ActieModal, AfbreekModal, AfbreekTarget, DoelModal, FormulierLink, FormulierModal, StartdatumModal, StartdatumTarget,
+  VerwijderModal, VerwijderTarget,
 } from './DoelenModals';
 import { DoelenHandlers, HoofddoelCard, SubdoelCard } from './SubdoelCard';
 import { sorteerSubdoelen, STANDAARD_VOLGORDE, SUBDOEL_VOLGORDES, SubdoelVolgorde } from './subdoelVolgorde';
@@ -33,6 +35,8 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
   const [error, setError] = useState<string | null>(null);
   /** Confirmation after requesting or planning a product. */
   const [productStarted, setProductStarted] = useState<{ titel: string; tekst: string } | null>(null);
+  /** A prepared form GZAC did not open in a new tab, shown as a link to copy. */
+  const [formulierLink, setFormulierLink] = useState<FormulierLink | null>(null);
   /** The startdatum modal: a product to request, or a gepland instrument to move. */
   const [startdatumTarget, setStartdatumTarget] = useState<StartdatumTarget>(null);
   /** The subdoel modal: closed, a new subdoel (null) or the subdoel being edited. */
@@ -101,6 +105,37 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
     }
   };
 
+  /**
+   * A product requested through a form: the backend prepares the prefilled
+   * form and GZAC opens it in a new tab (the sandbox keeps the bundle from
+   * doing so; GZAC only opens a page within the Open Formulieren URL of the
+   * PDCA configuration, and only during the user activation of the click,
+   * so this happens straight after the backend answers); the page stays.
+   * When GZAC does not open it, the link is shown to copy, with the reason.
+   * Nothing is requested yet: the form files the verzoek once submitted, so
+   * the page reloads when the user comes back and shows the product as
+   * "Aangevraagd" once the verzoek exists.
+   */
+  const openFormulier = (producttype: ProductType, doelUuid: string) => {
+    const productUrn = formatUrn('producttype', producttype.code || producttype.uuid);
+    void run(`formulier-${doelUuid}`, `Formulier voor "${producttype.naam}" openen mislukt`, async () => {
+      const aanvraag = await acties.vraagProductAan(producttype, doelUuid);
+      const formulier = aanvraag.formulier;
+      if (!formulier) {
+        // Open Product changed the product to a verzoek meanwhile: it is requested as one.
+        await naAanvraag(aanvraag, producttype.naam, doelUuid, productUrn);
+        return;
+      }
+      const geopend = await openExternalHost(formulier.url);
+      if (!geopend.opened) setFormulierLink({ formulier, reden: geopend.reason ?? 'not_allowed' });
+      setProductStarted({
+        titel: geopend.opened ? 'Formulier geopend' : 'Formulier klaargezet',
+        tekst: `"${formulier.productTitel}" verschijnt hier als Aangevraagd zodra het formulier is ingezonden.`,
+      });
+      data.volgFormulier(v => v.doelUuid === doelUuid && v.productUrn === productUrn);
+    })();
+  };
+
   const handlers: DoelenHandlers = {
     busy: !!busy,
     vergrendeld,
@@ -122,7 +157,9 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
     actieStatus: (id, actie) => run(`actie-${id}`, 'Actiestatus wijzigen mislukt', () => acties.wijzigActieStatus(id, actie))(),
     startInstrument: inst => run(`instrument-${inst.uuid}`, 'Instrument starten mislukt', () => acties.startInstrument(inst))(),
     rondInstrumentAf: inst => run(`instrument-${inst.uuid}`, 'Instrument afronden mislukt', () => acties.rondInstrumentAf(inst))(),
-    kiesProduct: (producttype, doelUuid) => setStartdatumTarget({ soort: 'aanvragen', producttype, doelUuid }),
+    kiesProduct: (producttype, doelUuid) => startSoort(producttype) === 'formulier'
+      ? openFormulier(producttype, doelUuid)
+      : setStartdatumTarget({ soort: 'aanvragen', producttype, doelUuid }),
     wijzigIngepland: (rij, naam) => setStartdatumTarget({ soort: 'wijzigen', rij, naam }),
     vraagIngeplandAan: (rij, naam) => run(`ingepland-${rij.id}`, `Instrument "${naam}" aanvragen mislukt`, async () => {
       const aanvraag = await acties.vraagIngeplandAan(rij, naam);
@@ -200,6 +237,7 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
           setStartdatumTarget(null);
           await naAanvraag(aanvraag, producttype.naam, doelUuid, formatUrn('producttype', producttype.code || producttype.uuid));
         }} />
+      <FormulierModal link={formulierLink} onClose={() => setFormulierLink(null)} />
       <ActieModal open={!!actieModal} ctx={actieModal} onClose={() => setActieModal(null)}
         onSave={(ctx, invoer) => opslaan(() => acties.voegActieToe(ctx, invoer), () => setActieModal(null))()} />
       <AfbreekModal target={afbreekTarget} onClose={() => setAfbreekTarget(null)}

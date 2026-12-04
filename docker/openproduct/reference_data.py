@@ -17,11 +17,21 @@
 # parameter "instrumenttype" the Open Plan instrumenttype it gets (one of the
 # instrumenttypen docker/openplan/reference_data.py seeds).
 #
+# With PDCA_FORMULIER_URL set (an Open Formulieren form that turns an
+# InstrumentPrefill object into an InstrumentVerzoek; locally the compose
+# stack's docker/openforms form), the producttype FORMULIER_PRODUCT is
+# requested through that form instead: its actie gets soort "formulier", the
+# form as url and the prefill objecttype (PDCA_INSTRUMENT_PREFILL_OBJECTTYPE).
+# Without it every producttype is a verzoek product, and a rerun turns that
+# producttype back into one.
+#
 # Runs in a Django shell of the Open Product container. Locally init.py
 # executes it after provisioning the dev token; on any other environment run
 # it on its own, so the existing API tokens stay untouched:
 #
 #   PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE=https://.../api/v2/objecttypes/<uuid> \
+#   PDCA_INSTRUMENT_PREFILL_OBJECTTYPE=https://.../api/v2/objecttypes/<uuid> \
+#   PDCA_FORMULIER_URL=https://.../instrument-aanvraag/ \
 #     python src/manage.py shell < reference_data.py
 import os
 from datetime import date
@@ -31,31 +41,44 @@ from openproduct.producttypen.models import Actie, Parameter, ProductType, Thema
 
 START_ACTIE = "StartInstrument"
 VERZOEK_OBJECTTYPE = os.environ.get("PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE", "").strip()
+PREFILL_OBJECTTYPE = os.environ.get("PDCA_INSTRUMENT_PREFILL_OBJECTTYPE", "").strip()
+FORMULIER_URL = os.environ.get("PDCA_FORMULIER_URL", "").strip()
+FORMULIER_PRODUCT = "FINANCIELE-INTAKE"
 # Where the verzoek lands; informational (the app reaches the Objecten API
 # through its GZAC contract), but an actie needs a url or a DMN table.
 OBJECTEN_URL = os.environ.get("PDCA_OBJECTEN_URL", "http://host.docker.internal:8010").rstrip("/")
 
 
-def start_mapping():
+def start_actie(code):
+    """The url and mapping of a producttype's StartInstrument actie."""
+    if FORMULIER_URL and code == FORMULIER_PRODUCT:
+        static = [{"name": "soort", "classType": "String", "value": "formulier"}]
+        if PREFILL_OBJECTTYPE:
+            static.append({"name": "prefillType", "classType": "String", "value": PREFILL_OBJECTTYPE})
+            static.append({"name": "prefillTypeVersion", "classType": "Integer", "value": "1"})
+        return FORMULIER_URL, {"static": static}
     static = [{"name": "soort", "classType": "String", "value": "verzoek"}]
     if VERZOEK_OBJECTTYPE:
         static.append({"name": "type", "classType": "String", "value": VERZOEK_OBJECTTYPE})
         static.append({"name": "typeVersion", "classType": "Integer", "value": "1"})
-    return {"static": static}
+    return f"{OBJECTEN_URL}/api/v2/objects", {"static": static}
 
 
 def ensure_start_actie(pt):
+    url, mapping = start_actie(pt.code)
     actie = Actie.objects.filter(producttype=pt, naam=START_ACTIE).first()
     if actie is None:
-        Actie.objects.create(
-            producttype=pt, naam=START_ACTIE, direct_url=f"{OBJECTEN_URL}/api/v2/objects", mapping=start_mapping()
-        )
+        Actie.objects.create(producttype=pt, naam=START_ACTIE, direct_url=url, mapping=mapping)
         return "created"
     statics = {s.get("name"): s.get("value") for s in (actie.mapping or {}).get("static", [])}
-    if VERZOEK_OBJECTTYPE and statics.get("type") != VERZOEK_OBJECTTYPE:
-        actie.mapping = start_mapping()
+    soort = mapping["static"][0]["value"]
+    objecttype = statics.get("prefillType" if soort == "formulier" else "type")
+    gewenst = PREFILL_OBJECTTYPE if soort == "formulier" else VERZOEK_OBJECTTYPE
+    if statics.get("soort") != soort or actie.direct_url != url or (gewenst and objecttype != gewenst):
+        actie.direct_url = url
+        actie.mapping = mapping
         actie.save()
-        return "objecttype updated"
+        return f"updated ({soort})"
     return "present"
 
 

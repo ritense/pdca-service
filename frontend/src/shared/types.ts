@@ -123,17 +123,33 @@ export interface ProductType {
   organisaties: { uuid?: string; naam: string; code?: string; stad?: string }[];
   keywords: string[];
   parameters: { naam: string; waarde: string }[];
-  /** The producttype's acties; the one named StartInstrument makes it requestable from the plan page. */
-  acties?: { uuid: string; naam: string; url?: string }[];
+  /**
+   * The producttype's acties; the one named StartInstrument makes it
+   * requestable from the plan page, its mapping's static `soort` says how.
+   */
+  acties?: { uuid: string; naam: string; url?: string; mapping?: { static?: { name?: string; value?: unknown }[] } | null }[];
   gepubliceerd?: boolean;
 }
 
 /** Name of the Open Product actie that says how a product is started from a plan. */
 const START_ACTIE = 'StartInstrument';
 
+const startActie = (producttype: ProductType) =>
+  (producttype.acties ?? []).find(a => a.naam.toLowerCase() === START_ACTIE.toLowerCase());
+
 /** Can this producttype be requested from the plan page? Decided by Open Product: it carries a StartInstrument actie. */
-export const heeftStartActie = (producttype: ProductType) =>
-  (producttype.acties ?? []).some(a => a.naam.toLowerCase() === START_ACTIE.toLowerCase());
+export const heeftStartActie = (producttype: ProductType) => startActie(producttype) !== undefined;
+
+/**
+ * How a producttype is requested, from the static `soort` of its
+ * StartInstrument actie: `formulier` opens a prefilled Open Formulieren
+ * form, anything else files a verzoek. Shapes the menu only; the backend
+ * decides.
+ */
+export function startSoort(producttype: ProductType): 'verzoek' | 'formulier' {
+  const soort = startActie(producttype)?.mapping?.static?.find(s => s.name === 'soort')?.value;
+  return typeof soort === 'string' && soort.trim().toLowerCase() === 'formulier' ? 'formulier' : 'verzoek';
+}
 
 /** The producttype an instrument's `product` URN names (by code). */
 export function productTypeByUrn(producttypen: ProductType[], productUrn: string | null | undefined): ProductType | undefined {
@@ -275,10 +291,17 @@ export interface IngeplandInstrument {
   fout: string | null;
 }
 
-/** Outcome of requesting a product: the verzoek filed now, or the instrument ingepland. */
+/** A prefilled form to open for a product: submitting it files the verzoek. */
+export interface InstrumentFormulier {
+  url: string;
+  productTitel: string;
+}
+
+/** Outcome of requesting a product: the verzoek filed now, the form to open now, or the instrument ingepland. */
 export interface InstrumentAanvraag {
   verzoek: InstrumentVerzoek | null;
   ingepland: IngeplandInstrument | null;
+  formulier: InstrumentFormulier | null;
 }
 
 /** A verzoek whose instrument has not appeared in the plan yet ("Aangevraagd"). */

@@ -63,7 +63,7 @@ class DevSetup(private val repoDir: File, private val settings: Settings) {
 
     private fun gzacSteps(values: DevValues) {
         step("Name resolution") { checkNameResolution() }
-        step("Verzoek objecttype in the stack's Objecttypen and Objecten API") { RegisterScripts(repoDir).run() }
+        step("Verzoek and prefill objecttypes in the stack's Objecttypen and Objecten API") { RegisterScripts(repoDir).run() }
         step("Register plugins on the plugin host") { RegisterPlugins(api, values, repoDir).apply() }
         step("Verzoek route") { VerzoekRoute(api, values).apply() }
         step("Epistola templates") { EpistolaCatalogs(values, repoDir).apply() }
@@ -116,7 +116,7 @@ class DevSetup(private val repoDir: File, private val settings: Settings) {
     }
 }
 
-/** Runs registers/setup-registers.sh: the verzoek objecttype in the stack's registers, through docker exec. */
+/** Runs registers/setup-registers.sh: the verzoek and prefill objecttypes in the stack's registers, through docker exec. */
 class RegisterScripts(private val repoDir: File) {
     fun run() {
         val script = repoDir.resolve("gzac/dev-setup/registers/setup-registers.sh")

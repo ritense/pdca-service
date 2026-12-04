@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button, Layer, OverflowMenu, OverflowMenuItem, Tag } from '@carbon/react';
 import { Checkmark, ChevronDown, Close, Launch } from '@carbon/react/icons';
 import { navigateHost } from '../shared/bridge';
-import { Actie, Doel, IngeplandInstrument, Instrument, OpenVerzoek, ProductType, productTypeByUrn } from '../shared/api';
+import { Actie, Doel, IngeplandInstrument, Instrument, OpenVerzoek, ProductType, productTypeByUrn, startSoort } from '../shared/api';
 import { formatDate } from '../shared/dates';
 import { actieAfgesloten, actieStatus, heeftOpenTaak, ingeplandStatus, instrumentStatus, priorityLabel } from '../shared/labels';
 import { VERGRENDELD_HINT } from '../shared/planSlot';
@@ -196,10 +196,12 @@ export function ActieRow({ actie, busy, onStatus }: { actie: Actie; busy: boolea
 }
 
 /** "Instrument aanvragen": a dropdown of the producttypen that can be requested under a doel; the startdatum is asked next. */
-export function ProductMenu({ producttypen, disabled, onKies }: {
+export function ProductMenu({ producttypen, disabled, planInConcept, onKies }: {
   producttypen: ProductType[];
   /** Why nothing can be requested now, shown on the button; null when it can. */
   disabled: string | null;
+  /** A product requested through a form cannot be planned, so it waits until the plan is vastgesteld. */
+  planInConcept: boolean;
   onKies: (producttype: ProductType) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -211,15 +213,20 @@ export function ProductMenu({ producttypen, disabled, onKies }: {
       </Button>
       {open && !disabled && (
         <div className="pdca-menu">
-          {producttypen.map(p => (
-            <button key={p.uuid} type="button" className="pdca-menu-item"
-              onClick={() => { setOpen(false); onKies(p); }}>
-              <span className="pdca-menu-item-naam">{p.naam}</span>
-              {(p.organisaties[0] || p.samenvatting) && (
-                <span className="pdca-menu-item-sub">{[p.organisaties[0]?.naam, p.samenvatting].filter(Boolean).join(' · ')}</span>
-              )}
-            </button>
-          ))}
+          {producttypen.map(p => {
+            const formulier = startSoort(p) === 'formulier';
+            const wacht = formulier && planInConcept;
+            const sub = [p.organisaties[0]?.naam, p.samenvatting, formulier ? 'via formulier' : null].filter(Boolean).join(' · ');
+            return (
+              <button key={p.uuid} type="button" className="pdca-menu-item" disabled={wacht}
+                title={wacht ? 'Via een formulier aan te vragen zodra het plan is vastgesteld'
+                  : formulier ? 'Opent een vooringevuld formulier in een nieuw tabblad' : undefined}
+                onClick={() => { setOpen(false); onKies(p); }}>
+                <span className="pdca-menu-item-naam">{p.naam}</span>
+                {sub && <span className="pdca-menu-item-sub">{sub}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

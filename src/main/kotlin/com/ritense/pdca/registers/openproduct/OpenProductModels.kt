@@ -44,10 +44,15 @@ data class ProductType(
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Parameter(val naam: String? = null, val waarde: String? = null)
 
-/** An actie of a producttype; [mapping] is Open Product's DMN-mapping shape, read as the start recipe. */
+/**
+ * An actie of a producttype; [mapping] is Open Product's DMN-mapping shape,
+ * read as the start recipe, and [url] where the actie leads (its
+ * `direct_url`; for a `formulier` start recipe the form).
+ */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Actie(
     val uuid: UUID? = null,
     val naam: String? = null,
+    val url: String? = null,
     val mapping: JsonNode? = null
 )

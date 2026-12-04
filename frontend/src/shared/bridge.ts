@@ -37,6 +37,20 @@ export interface SubmitTaskResult {
 
 export type HostTheme = 'white' | 'g10' | 'g90' | 'g100';
 
+/**
+ * Why GZAC did not open an external page (plugin-SDK `openExternalResult`):
+ * not an absolute http(s) URL, outside the configuration's external links
+ * (the *Open Formulieren* URL of the PDCA configuration), no user click to
+ * act on, the browser refused the tab, or a GZAC from before `openExternal`
+ * that never answers.
+ */
+export type OpenExternalRefusal = 'invalid_url' | 'not_allowed' | 'no_activation' | 'blocked' | 'unsupported';
+
+export interface OpenExternalResult {
+  opened: boolean;
+  reason?: OpenExternalRefusal;
+}
+
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface PanelOffer {
@@ -49,6 +63,9 @@ export interface PanelOffer {
 
 const HOST_THEMES: HostTheme[] = ['white', 'g10', 'g90', 'g100'];
 const PLUGIN_DATA_TIMEOUT_MS = 30000;
+/** GZAC answers `openExternal` at once; one that does not know the event never does. */
+const OPEN_EXTERNAL_TIMEOUT_MS = 2000;
+const OPEN_EXTERNAL_REFUSALS: OpenExternalRefusal[] = ['invalid_url', 'not_allowed', 'no_activation', 'blocked', 'unsupported'];
 const WAITING_NOTICE_DELAY_MS = 1500;
 const WAITING_NOTICE_ID = 'pdca-wachten-op-gzac';
 
@@ -64,6 +81,7 @@ let hostTheme: HostTheme = 'white';
 const themeListeners = new Set<(theme: HostTheme) => void>();
 const pendingRequests = new Map<string, (result: PluginDataResult<unknown>) => void>();
 const pendingSubmits = new Map<string, (result: SubmitTaskResult) => void>();
+const pendingOpenExternal = new Map<string, (result: OpenExternalResult) => void>();
 
 /** The parent's origin as far as the browser tells a sandboxed frame; `*` when it does not. */
 function reportedParentOrigin(): string {
@@ -153,6 +171,16 @@ window.addEventListener('message', (event: MessageEvent) => {
       errors: Array.isArray(data.payload.errors) ? data.payload.errors : undefined,
       fieldErrors: data.payload.fieldErrors ?? undefined,
     });
+  } else if (data.event === 'openExternalResult') {
+    const resolve = pendingOpenExternal.get(data.payload?.correlationId);
+    if (!resolve) return;
+    pendingOpenExternal.delete(data.payload.correlationId);
+    const reason = data.payload.reason;
+    resolve(
+      data.payload.opened === true
+        ? { opened: true }
+        : { opened: false, reason: OPEN_EXTERNAL_REFUSALS.includes(reason) ? reason : 'not_allowed' }
+    );
   }
 });
 
@@ -198,6 +226,28 @@ export function onInit(callback: InitCallback): void {
  */
 export function navigateHost(route: string): void {
   postToHost('navigate', { route });
+}
+
+/**
+ * Asks the GZAC host to open an external page in a new browser tab
+ * (plugin-SDK `openExternal`); the sandbox keeps the bundle from doing so
+ * itself. GZAC opens the url only within the external links of this app's
+ * configuration (the *Open Formulieren* URL, manifest `x-external-link`) and
+ * only during the user activation of a click, so call it as soon as the url
+ * is known after the click. Resolves with GZAC's verdict; a GZAC without the
+ * handler never answers, which resolves as `unsupported` after two seconds.
+ * Outside GZAC it resolves as `unsupported` right away.
+ */
+export function openExternalHost(url: string): Promise<OpenExternalResult> {
+  if (!embedded) return Promise.resolve({ opened: false, reason: 'unsupported' });
+  const correlationId = newCorrelationId();
+  return new Promise(resolve => {
+    pendingOpenExternal.set(correlationId, resolve);
+    setTimeout(() => {
+      if (pendingOpenExternal.delete(correlationId)) resolve({ opened: false, reason: 'unsupported' });
+    }, OPEN_EXTERNAL_TIMEOUT_MS);
+    postToHost('openExternal', { correlationId, url });
+  });
 }
 
 /**

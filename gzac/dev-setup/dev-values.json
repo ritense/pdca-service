@@ -35,7 +35,8 @@
                 "properties": {
                     "objectenUrl": "${PDCA_OBJECTEN_URL:http://host.docker.internal:8010}",
                     "objectenToken": "${VALTIMO_OBJECTEN_API_TOKEN:182c13e2209161852c53cef53a879f7a2f923430}",
-                    "verzoekObjecttypeUrl": "${PDCA_VERZOEK_OBJECTTYPE_URL:http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001}"
+                    "verzoekObjecttypeUrl": "${PDCA_VERZOEK_OBJECTTYPE_URL:http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001}",
+                    "prefillObjecttypeUrl": "${PDCA_PREFILL_OBJECTTYPE_URL:http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00007}"
                 },
                 "grantedCapabilities": ["http_request", "log"]
             }
@@ -51,7 +52,7 @@
             "title": "PDCA Planbeheer",
             "pluginId": "pdca",
             "pluginVersion": "0.2.0",
-            "properties": {"documentProces": "pdca-document"},
+            "properties": {"documentProces": "pdca-document", "formulierenUrl": "${PDCA_FORMULIEREN_URL:http://localhost:7505}"},
             "grantedCapabilities": ["gzac_api", "frontend_data"],
             "grantedEndpoints": [
                 {"method": "POST", "pattern": "/api/v1/process-document/operation/new-document-and-start-process"},

@@ -332,6 +332,7 @@ const WIJZIGING_LABELS: Record<string, string> = {
   ACTIE_STATUS: 'Actiestatus',
   PRODUCT_AANGEVRAAGD: 'Instrument aangevraagd',
   PRODUCT_INGEPLAND: 'Instrument gepland',
+  PRODUCT_FORMULIER_GEOPEND: 'Formulier geopend voor instrument',
   INSTRUMENT_STARTDATUM: 'Startdatum instrument',
   INGEPLAND_VERWIJDERD: 'Gepland instrument verwijderd',
   HOOFDDOEL_GEWISSELD: 'Hoofddoel gewisseld',

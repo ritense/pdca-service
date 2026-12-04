@@ -295,6 +295,68 @@ describe('submitTask', () => {
   });
 });
 
+describe('openExternalHost', () => {
+  it('asks the host with a correlation id and resolves with its verdict', async () => {
+    const bridge = await laadBridge();
+    const resultaat = bridge.openExternalHost('http://localhost:7505/instrument-aanvraag/?initial_data_reference=abc');
+    const [event, payload] = gepost().at(-1)!;
+    expect(event).toBe('openExternal');
+    expect(payload).toEqual({
+      correlationId: expect.stringMatching(UUID), url: 'http://localhost:7505/instrument-aanvraag/?initial_data_reference=abc',
+    });
+
+    bericht(vanGzac('openExternalResult', { correlationId: 'ander', opened: false, reason: 'blocked' }));
+    bericht(vanGzac('openExternalResult', { correlationId: payload.correlationId, opened: true }));
+    await expect(resultaat).resolves.toEqual({ opened: true });
+  });
+
+  it('passes a refusal on and falls back to not_allowed for a reason it does not know', async () => {
+    const bridge = await laadBridge();
+    const geweigerd = bridge.openExternalHost('https://elders.example/x');
+    const geweigerdId = gepost().at(-1)![1].correlationId;
+    const onbekend = bridge.openExternalHost('https://elders.example/y');
+    const onbekendId = gepost().at(-1)![1].correlationId;
+
+    bericht(vanGzac('openExternalResult', { correlationId: geweigerdId, opened: false, reason: 'no_activation' }));
+    bericht(vanGzac('openExternalResult', { correlationId: onbekendId, opened: 'ja', reason: 'iets' }));
+    await expect(geweigerd).resolves.toEqual({ opened: false, reason: 'no_activation' });
+    await expect(onbekend).resolves.toEqual({ opened: false, reason: 'not_allowed' });
+  });
+
+  it('resolves as unsupported after two seconds without an answer and ignores a later one', async () => {
+    vi.useFakeTimers();
+    const bridge = await laadBridge();
+    const resultaat = bridge.openExternalHost('http://localhost:7505/instrument-aanvraag/');
+    const id = gepost().at(-1)![1].correlationId;
+    const klaar = vi.fn();
+    void resultaat.then(klaar);
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(klaar).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(klaar).toHaveBeenCalledWith({ opened: false, reason: 'unsupported' });
+
+    bericht(vanGzac('openExternalResult', { correlationId: id, opened: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(klaar).toHaveBeenCalledOnce();
+  });
+
+  it('ignores an answer from outside the parent window', async () => {
+    const bridge = await laadBridge();
+    const antwoord = vi.fn();
+    void bridge.openExternalHost('http://localhost:7505/instrument-aanvraag/').then(antwoord);
+    bericht(vanGzac('openExternalResult', { correlationId: gepost().at(-1)![1].correlationId, opened: true }), { source: {} });
+    await Promise.resolve();
+    expect(antwoord).not.toHaveBeenCalled();
+  });
+
+  it('is unsupported outside GZAC', async () => {
+    const bridge = await laadBridge({ framed: false });
+    await expect(bridge.openExternalHost('http://localhost:7505/')).resolves.toEqual({ opened: false, reason: 'unsupported' });
+    expect(host.postMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe('side panel', () => {
   it('offers and withdraws a panel through the host', async () => {
     const bridge = await laadBridge();

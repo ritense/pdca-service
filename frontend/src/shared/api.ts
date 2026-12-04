@@ -188,9 +188,11 @@ export const pdca = {
      * Product requests from a startdatum (yyyy-mm-dd, default today): for
      * today on a plan past concept the app files a verzoek for the
      * producttype's StartInstrument actie (Open Product), which GZAC's
-     * instrument dossier picks up to create the instrument; otherwise the
-     * product is ingepland and requested on its date. 409 while a verzoek
-     * for the same doel and product is open or it is ingepland already.
+     * instrument dossier picks up to create the instrument, or for a
+     * `formulier` product returns the prefilled form that files it;
+     * otherwise the product is ingepland and requested on its date (not a
+     * `formulier` product: 422). 409 while a verzoek for the same doel and
+     * product is open or it is ingepland already.
      */
     start: (doelUuid: string, producttypeUuid: string, startdatum?: string) =>
       send<InstrumentAanvraag>('POST', `${PDCA}/instrumenten/start`, { doelUuid, producttypeUuid, startdatum }),

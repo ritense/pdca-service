@@ -16,6 +16,7 @@
 
 package com.ritense.pdca.web.rest
 
+import com.ritense.pdca.security.CurrentUser
 import com.ritense.pdca.service.IngeplandInstrumentService
 import com.ritense.pdca.service.InstrumentAanvraagService
 import jakarta.validation.Valid
@@ -38,8 +39,9 @@ import java.util.UUID
 /**
  * Requesting a product for a doel from the plan page (ARCHITECTURE §6.2):
  * today on a plan past concept the verzoek is filed (202; the instrument
- * appears once GZAC's instrument dossier has created it), otherwise the
- * product is ingepland (201) and requested on its startdatum. The
+ * appears once GZAC's instrument dossier has created it) or, for a product
+ * requested through a form, the prefilled form is returned to open (200);
+ * otherwise the product is ingepland (201) and requested on its startdatum. The
  * ingeplande instrumenten are listed, moved, requested now or removed here.
  */
 @RestController
@@ -68,14 +70,23 @@ class InstrumentAanvraagResource(
 
     /**
      * Requests a product from a startdatum: 202 with the verzoek when it is
-     * filed now, 201 with the ingepland instrument otherwise. 409 when doel
-     * or plan no longer runs, a verzoek for the same doel and product is
-     * open or the product is ingepland under the doel already.
+     * filed now, 200 with the form when the product is requested through a
+     * form (nothing is requested yet), 201 with the ingepland instrument
+     * otherwise. 409 when doel or plan no longer runs, a verzoek for the same
+     * doel and product is open or the product is ingepland under the doel
+     * already; 422 when a form product is to be ingepland.
      */
     @PostMapping("/start")
     fun start(@Valid @RequestBody request: StartRequest): ResponseEntity<IngeplandInstrumentService.Aanvraag> {
-        val aanvraag = ingeplandInstrumentService.vraagAan(request.doelUuid, request.producttypeUuid, request.startdatum)
-        return ResponseEntity.status(if (aanvraag.verzoek != null) HttpStatus.ACCEPTED else HttpStatus.CREATED).body(aanvraag)
+        val aanvraag = ingeplandInstrumentService.vraagAan(
+            request.doelUuid, request.producttypeUuid, request.startdatum, CurrentUser.require().login
+        )
+        val status = when {
+            aanvraag.verzoek != null -> HttpStatus.ACCEPTED
+            aanvraag.formulier != null -> HttpStatus.OK
+            else -> HttpStatus.CREATED
+        }
+        return ResponseEntity.status(status).body(aanvraag)
     }
 
     /** The plan's ingeplande instrumenten, earliest startdatum first. */

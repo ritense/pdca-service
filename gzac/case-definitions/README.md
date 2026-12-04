@@ -388,8 +388,9 @@ the plan page's "Instrument aanvragen" and the plan creation from an intake
 (which plans every instrument of the intake) are the only ways in. Neither
 starts the dossier itself: once a plan is past concept and an instrument's
 startdatum has come, the app files a **verzoek** — an object in the
-Objecten API — and GZAC's **Verzoek plugin** turns that object into the
-dossier (ARCHITECTURE §6.2). Which products can be requested
+Objecten API, or for a product requested through a form the form files it
+— and GZAC's **Verzoek plugin** turns that object into the dossier
+(ARCHITECTURE §6.2). Which products can be requested
 is knowledge of Open Product (the actie `StartInstrument` on the producttype,
 see "Making a product requestable"); this dossier knows no product.
 
@@ -501,3 +502,48 @@ instrument gets the register's first instrumenttype and the app logs a
 warning. The dev seed (`docker/openproduct/reference_data.py`) creates the
 actie and both parameters for every producttype and takes the objecttype
 URL from `PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE`.
+
+### Requesting a product through a form
+
+A product that needs data the plan does not hold is requested through a
+prefilled **Open Formulieren** form (3.0 or later) instead: the app puts a
+prefill object in the Objecten API, the plan page opens the form with it in
+a new tab, and the form files the verzoek on submission; from there on the
+route above is unchanged (ARCHITECTURE §6.2, "The form route").
+
+1. **Prefill objecttype** — create the objecttype `InstrumentPrefill` with
+   [`../objecttypen/instrument-prefill.schema.json`](../objecttypen/instrument-prefill.schema.json)
+   as its published version 1, register it in the Objecten API and give the
+   `objecten` plugin's token read and write on it. Enter its URL as the
+   plugin's `prefillObjecttypeUrl` (plugin 2.1.0). GZAC needs no object
+   management for it: the Verzoek plugin ignores notifications of
+   objecttypes it does not manage.
+2. **The form** — in Open Formulieren, an Objects API group with the
+   Objecten API at **the address GZAC's object management uses** (step 3
+   above; otherwise GZAC refuses the verzoek's URL) and a token that reads
+   `InstrumentPrefill` and writes `InstrumentVerzoek`. In the form: a user
+   variable (e.g. `aanvraag`) prefilled by the Objects API plugin from
+   `InstrumentPrefill` v1 with `data` mapped onto it and `bsn` onto its own
+   variable, and *skip ownership check* on — or a login on the form with
+   `aangevraagdDoor` as the ownership attribute; the read-only fields show
+   e.g. `data.productTitel` and `data.startdatum`, and the fields the
+   product needs ask the rest. Registration: Objects API v2, objecttype
+   `InstrumentVerzoek` v1, `type` = `instrument`, `bsn` and `data` from the
+   prefill plus the form's own fields under `data`.
+3. **The actie** — the producttype's `StartInstrument` actie gets static
+   `soort` = `formulier`, static `prefillType` = the URL of step 1
+   (optionally `prefillTypeVersion`) and as its url (`direct_url`) the
+   form's address. The app adds `initial_data_reference=<uuid>` to it.
+4. **The new tab** — enter the address of Open Formulieren as *Open
+   Formulieren* (`formulierenUrl`) in the PDCA configuration. GZAC opens a
+   form for the plan page only within that address (the manifest marks the
+   property `x-external-link`), and only on a GZAC that handles the plugin
+   SDK's `openExternal` (ARCHITECTURE §8); elsewhere the page shows the
+   form's link to copy.
+
+Such a product cannot be ingepland, so the intake does not offer it.
+Locally the compose stack runs Open Formulieren with such a form
+(`docker/openforms/setup.py`, a working example of steps 2 and 3:
+prefill variable `aanvraag`, registration mapping `type`, `bsn`, `data`
+and `data.toelichting`) and the dev seed makes `FINANCIELE-INTAKE` a
+product requested through it.

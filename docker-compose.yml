@@ -4,6 +4,8 @@
 #   openplan-*       Maykin Open Plan   (plannen register, http://localhost:7501)
 #   openproduct-*    Maykin Open Product (producttypen register, http://localhost:7502)
 #   openklant-*      Maykin Open Klant  (klantinteracties register, http://localhost:7504)
+#   openforms-*      Open Formulieren with the demo form of the form route
+#                    (http://localhost:7505/instrument-aanvraag/)
 #   pdca-app         The app itself (http://localhost:7500) — only with --profile app
 #
 # Two ways to run:
@@ -11,7 +13,7 @@
 #   docker compose up -d                           # deps only, app via ./gradlew bootRun
 #   docker compose --profile app up -d --build     # entire stack in Docker
 #
-# The 7500-7504 block (app itself on 7500) deliberately avoids every port used
+# The 7500-7505 block (app itself on 7500) deliberately avoids every port used
 # by the Valtimo project and its dependencies: GZAC stack (8001-8012, 8080,
 # 8081), plugin host samples (8090-8108), module databases (33xx, 543xx),
 # opensearch (3920x) and rabbitmq (4567x, 5567x).
@@ -28,9 +30,10 @@
 # superuser and provision fixed dev API tokens (see docker/*/init.py) that match
 # the local development values of the register plugins — no manual setup needed.
 #
-# Admin UIs: http://localhost:7501/admin/, http://localhost:7502/admin/ and
-# http://localhost:7504/admin/ (admin/admin). The registers run with the dev
-# settings in docker/register-dev/pdca_dev.py: a CSRF cookie per register,
+# Admin UIs: http://localhost:7501/admin/, http://localhost:7502/admin/,
+# http://localhost:7504/admin/ and http://localhost:7505/admin/ (admin/admin).
+# The registers and Open Formulieren run with the dev settings in
+# docker/register-dev/pdca_dev.py: a CSRF cookie per register,
 # DISABLE_2FA honoured, and every admin visitor logged in as `admin` unless
 # PDCA_ADMIN_AUTOLOGIN=false.
 
@@ -182,6 +185,12 @@ services:
       # gzac/dev-setup/registers/setup-registers.sh (fixed uuid); other
       # environments set their own (see README).
       PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE: ${PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE:-http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00001}
+      # The form route (ARCHITECTURE §6.2): FINANCIELE-INTAKE is requested
+      # through the Open Formulieren form below (openforms-*), with prefill
+      # objects of this objecttype (also from setup-registers.sh). An empty
+      # PDCA_FORMULIER_URL makes it a verzoek product like the others.
+      PDCA_INSTRUMENT_PREFILL_OBJECTTYPE: ${PDCA_INSTRUMENT_PREFILL_OBJECTTYPE:-http://host.docker.internal:8011/api/v2/objecttypes/00000000-0000-4000-8000-0000dca00007}
+      PDCA_FORMULIER_URL: ${PDCA_FORMULIER_URL-http://localhost:7505/instrument-aanvraag/}
     volumes:
       - ./docker/register-dev/pdca_dev.py:/app/src/openproduct/conf/pdca_dev.py:ro
       - ./docker/openproduct/init.py:/init/init.py:ro
@@ -289,8 +298,109 @@ services:
       openklant-init:
         condition: service_completed_successfully
 
+  # --------------------------- Open Formulieren ---------------------------
+  # The form of the form route (ARCHITECTURE §6.2): FINANCIELE-INTAKE is
+  # requested through http://localhost:7505/instrument-aanvraag/, which reads
+  # its prefill object from and files its verzoek in the Objecten API of the
+  # local GZAC stack (host.docker.internal:8010, the address GZAC's object
+  # management uses; docker/openforms/setup.py). The image is published for
+  # linux/amd64 only (emulated on Apple silicon). Admin:
+  # http://localhost:7505/admin/ (admin/admin).
+
+  openforms-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_USER: openforms
+      POSTGRES_DB: openforms
+    volumes:
+      - openforms-db-data:/var/lib/postgresql/data
+
+  openforms-redis:
+    image: redis:7-alpine
+
+  openforms-init:
+    image: openformulieren/open-forms:3.1.6
+    platform: linux/amd64
+    environment: &openforms-env
+      DJANGO_SETTINGS_MODULE: openforms.conf.pdca_dev
+      PDCA_ADMIN_AUTOLOGIN: ${PDCA_ADMIN_AUTOLOGIN:-true}
+      DISABLE_2FA: "true"
+      SECRET_KEY: pdca-dev-only-openforms-secret
+      DB_NAME: openforms
+      DB_USER: openforms
+      DB_HOST: openforms-db
+      ALLOWED_HOSTS: "*"
+      BASE_URL: http://localhost:7505
+      IS_HTTPS: "no"
+      CORS_ALLOW_ALL_ORIGINS: "true"
+      CACHE_DEFAULT: openforms-redis:6379/0
+      CACHE_AXES: openforms-redis:6379/0
+      CACHE_PORTALOCKER: openforms-redis:6379/0
+      CELERY_BROKER_URL: redis://openforms-redis:6379/1
+      CELERY_RESULT_BACKEND: redis://openforms-redis:6379/1
+      OTEL_SDK_DISABLED: "true"
+      TZ: Europe/Amsterdam
+      # The Objecten and Objecttypen API of the local GZAC stack, with the
+      # stack's fixture tokens, and the objecttypes setup-registers.sh creates.
+      PDCA_OBJECTEN_API_URL: ${PDCA_FORMULIER_OBJECTEN_API_URL:-http://host.docker.internal:8010/api/v2/}
+      PDCA_OBJECTEN_API_TOKEN: ${VALTIMO_OBJECTEN_API_TOKEN:-182c13e2209161852c53cef53a879f7a2f923430}
+      PDCA_OBJECTTYPEN_API_URL: ${PDCA_FORMULIER_OBJECTTYPEN_API_URL:-http://host.docker.internal:8011/api/v2/}
+      PDCA_OBJECTTYPEN_API_TOKEN: ${VALTIMO_OBJECTTYPEN_API_TOKEN:-cd63e158f3aca276ef284e3033d020a22899c728}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker/register-dev/pdca_dev.py:/app/src/openforms/conf/pdca_dev.py:ro
+      - ./docker/openforms/setup.py:/init/setup.py:ro
+    command:
+      - sh
+      - -c
+      - >-
+        /wait_for_db.sh
+        && python src/manage.py migrate
+        && python src/manage.py shell -c "exec(open('/init/setup.py').read())"
+    restart: "no"
+    depends_on:
+      - openforms-db
+      - openforms-redis
+
+  openforms:
+    image: openformulieren/open-forms:3.1.6
+    platform: linux/amd64
+    environment: *openforms-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker/register-dev/pdca_dev.py:/app/src/openforms/conf/pdca_dev.py:ro
+    ports:
+      - "7505:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/admin/login/')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    depends_on:
+      openforms-init:
+        condition: service_completed_successfully
+
+  # Registration (filing the verzoek) runs as a Celery task after submission.
+  openforms-celery:
+    image: openformulieren/open-forms:3.1.6
+    platform: linux/amd64
+    environment: *openforms-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker/register-dev/pdca_dev.py:/app/src/openforms/conf/pdca_dev.py:ro
+    command: /celery_worker.sh
+    depends_on:
+      openforms-init:
+        condition: service_completed_successfully
+
 volumes:
   pdca-database-data:
   openplan-db-data:
   openproduct-db-data:
   openklant-db-data:
+  openforms-db-data:

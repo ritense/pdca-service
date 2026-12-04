@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { InlineNotification, Modal, Select, SelectItem, TextArea, TextInput } from '@carbon/react';
-import type { Doel, DoelType, IngeplandInstrument, ProductType } from '../shared/api';
+import type { Doel, DoelType, IngeplandInstrument, InstrumentFormulier, ProductType } from '../shared/api';
+import type { OpenExternalRefusal } from '../shared/bridge';
 import { datumDeel, formatDate, vandaag } from '../shared/dates';
 import { aantal, doelTypeNaam, subdoelTypen, subdoelTypenVoorHoofddoel } from '../shared/labels';
 import { useSubmit } from '../shared/useSubmit';
@@ -24,6 +25,43 @@ export type StartdatumTarget =
   | { soort: 'aanvragen'; producttype: ProductType; doelUuid: string }
   | { soort: 'wijzigen'; rij: IngeplandInstrument; naam: string }
   | null;
+
+/** A prepared form GZAC did not open in a new tab, and why. */
+export type FormulierLink = { formulier: InstrumentFormulier; reden: OpenExternalRefusal };
+
+/** Why the form did not open, as it concerns the user or the administrator. */
+export function formulierNietGeopend(reden: OpenExternalRefusal): string {
+  switch (reden) {
+    case 'not_allowed':
+      return 'GZAC staat deze link niet toe. Vraag de beheerder het adres van Open Formulieren in te vullen bij '
+        + 'de PDCA-configuratie (Open Formulieren) en controleer de formulier-url van het product in Open Product.';
+    case 'no_activation':
+      return 'Het klaarzetten van het formulier duurde te lang om het nog als nieuw tabblad te mogen openen.';
+    case 'blocked':
+      return 'Je browser liet geen nieuw tabblad toe.';
+    case 'unsupported':
+      return 'Deze GZAC kan nog geen nieuw tabblad openen voor een formulier.';
+    default:
+      return 'De link naar het formulier kon niet worden geopend.';
+  }
+}
+
+/**
+ * The link of a prepared form GZAC did not open in a new tab (the reason
+ * explains why): to copy and open by hand.
+ */
+export function FormulierModal({ link, onClose }: { link: FormulierLink | null; onClose: () => void }) {
+  return (
+    <Modal open={!!link} passiveModal modalHeading={`Formulier voor ${link?.formulier.productTitel ?? ''}`} onRequestClose={onClose}>
+      <div className="pdca-modal-form">
+        <p>{link ? formulierNietGeopend(link.reden) : ''} Kopieer de link en open hem zelf in een nieuw tabblad.</p>
+        <TextInput id="formulier-link" labelText="Link naar het formulier" readOnly value={link?.formulier.url ?? ''}
+          onFocus={e => e.target.select()} />
+        <p>Het instrument verschijnt hier als aangevraagd zodra het formulier is ingezonden.</p>
+      </div>
+    </Modal>
+  );
+}
 
 /** Why a subdoel cannot be aborted or removed yet: what still runs under it, and how to end each kind. */
 function LopendWerk({ items }: { items: string[] }) {

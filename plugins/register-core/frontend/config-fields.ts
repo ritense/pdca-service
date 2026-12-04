@@ -16,13 +16,15 @@
 
 /**
  * One property of a register plugin's configuration. `baseUrl` and `url` are http(s) URLs (a base
- * URL loses its trailing slashes); a `secret` is never sent back by GZAC, so when editing an empty
- * field keeps the stored value. Labels come from the manifest translations
+ * URL loses its trailing slashes); an `optional` URL may also stay empty and is then left out. A
+ * `secret` is never sent back by GZAC, so when editing an empty field keeps the stored value.
+ * Labels come from the manifest translations
  * `config.<key>.label|help|invalid|required|keep|show|hide`.
  */
 export interface ConfigField {
   key: string;
   kind: "baseUrl" | "url" | "secret";
+  optional?: boolean;
   placeholder?: string;
   /** Value of the local development stack, filled in for a new configuration. */
   localDefault: string;
@@ -45,6 +47,7 @@ export function isHttpUrl(value: string): boolean {
 
 export function fieldValid(field: ConfigField, value: string, editing: boolean): boolean {
   if (field.kind === "secret") return editing || value.trim().length > 0;
+  if (field.optional && value.trim() === "") return true;
   return isHttpUrl(value.trim());
 }
 
@@ -53,8 +56,8 @@ export function configurationData(fields: ConfigField[], values: Record<string, 
   const data: Record<string, unknown> = {};
   for (const field of fields) {
     const value = (values[field.key] ?? "").trim();
-    if (field.kind === "secret") {
-      if (value) data[field.key] = value;
+    if (field.kind === "secret" || field.optional) {
+      if (value) data[field.key] = field.kind === "baseUrl" ? value.replace(/\/+$/, "") : value;
     } else {
       data[field.key] = field.kind === "baseUrl" ? value.replace(/\/+$/, "") : value;
     }

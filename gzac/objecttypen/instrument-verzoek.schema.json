@@ -1,7 +1,7 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "InstrumentVerzoek",
-    "description": "Verzoek om een instrument (product uit Open Product) voor een doel van een PDCA-plan. De PDCA-app maakt dit object aan; GZAC's Verzoek-plugin maakt er een instrumentdossier (instrument-verzoek) van.",
+    "description": "Verzoek om een instrument (product uit Open Product) voor een doel van een PDCA-plan. De PDCA-app maakt dit object aan, of een Open Formulieren-formulier op basis van een InstrumentPrefill; GZAC's Verzoek-plugin maakt er een instrumentdossier (instrument-verzoek) van.",
     "type": "object",
     "required": ["type", "data"],
     "properties": {

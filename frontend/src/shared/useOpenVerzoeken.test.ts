@@ -124,6 +124,48 @@ describe('useOpenVerzoeken', () => {
     expect(verzoekenVan).toHaveBeenLastCalledWith('plan-2');
   });
 
+  it('follows a form\'s verzoek each time the user comes back, also before it appears, until it has been seen', async () => {
+    const zichtbaar = vi.spyOn(document, 'visibilityState', 'get');
+    const kerendTerug = async (staat: DocumentVisibilityState) => {
+      zichtbaar.mockReturnValue(staat);
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    };
+    verzoekenVan.mockResolvedValue([]);
+    const { result } = await gemount();
+    act(() => result.current.volgFormulier(isDoel1));
+
+    await kerendTerug('hidden');
+    await verstrijk(120_000);
+    expect(herlaadPlan).not.toHaveBeenCalled();
+
+    await kerendTerug('visible');
+    await verstrijk(60_000);
+    expect(herlaadPlan).toHaveBeenCalledTimes(SCHEMA.length);
+
+    verzoekenVan.mockResolvedValue([verzoek('doel-1')]);
+    await kerendTerug('visible');
+    await verstrijk(2000);
+    verzoekenVan.mockResolvedValue([]);
+    await verstrijk(120_000);
+    const gevolgd = herlaadPlan.mock.calls.length;
+    expect(gevolgd).toBe(SCHEMA.length + 2);
+
+    await kerendTerug('visible');
+    await verstrijk(120_000);
+    expect(herlaadPlan).toHaveBeenCalledTimes(gevolgd);
+    zichtbaar.mockRestore();
+  });
+
+  it('stops waiting for the user to come back on unmount', async () => {
+    const { result, unmount } = await gemount();
+    act(() => result.current.volgFormulier(isDoel1));
+    unmount();
+
+    document.dispatchEvent(new Event('visibilitychange'));
+    await verstrijk(120_000);
+    expect(herlaadPlan).not.toHaveBeenCalled();
+  });
+
   it('following a new verzoek restarts the schedule', async () => {
     const { result } = await gemount();
     const momenten: number[] = [];
