@@ -8,7 +8,7 @@ tabs show the dossier's plan as soon as the app has created the dossier.
 |---|---|---|---|---|
 | `inwonerplan.zip` | 1.7.0 | Inwonerplan (PDCA) | Persoon (bsn) | Plan case type |
 | `binnenhof-renovatie.zip` | 1.7.0 | Binnenhof-renovatie (PDCA) | Object | Plan case type |
-| `intake-werk-participatie.zip` | 1.4.0 | Intake werk en participatie | Persoon (bsn) | Realistic W&P intake incl. DVKM decision table (see below) |
+| `intake-werk-participatie.zip` | 1.5.0 | Intake werk en participatie | Persoon (bsn) | Realistic W&P intake incl. DVKM decision table (see below) |
 | `renovatie-intake.zip` | 1.6.0 | Intake renovatie (PDCA) | Object | Minimal intake (start form → plan task) |
 | `instrument-verzoek.zip` | 1.3.0 | Instrumentaanvraag | — | Instrument dossier for every product requested for a plan, started by GZAC's Verzoek plugin (see below) |
 
@@ -213,7 +213,7 @@ followed by BSN (`inwonerplan`) or Object-id (`binnenhof-renovatie`),
 
 ## The realistic intake: `intake-werk-participatie` with the DVKM decision table
 
-`intake-werk-participatie.zip` (1.4.0, "Intake werk en participatie")
+`intake-werk-participatie.zip` (1.5.0, "Intake werk en participatie")
 demonstrates a realistic W&P intake: a small start form and a user task per
 conversation instead of one big start form, and a first mock of the DVKM
 'algorithm' as a **DMN decision requirements graph** — inwonergegevens in,
@@ -257,14 +257,20 @@ Goede demo):
    and *Hoofddoel* follow the advice and can be overridden, in which case
    *Advies overgenomen? = nee* asks for one of the eight DVKM
    afwijkgronden. Plus doelen and the instruments to request (see "Intake
-   forms").
+   forms"): the subdoelen are the sixteen of the DVKM aanpak for
+   inwonerpositie 4 "Ontwikkelen richting werk", in its four clusters
+   (Perspectief, Randvoorwaarden, Persoonlijke vermogens, Kansen), and
+   the products are the 49 trajecten and instrumenten that aanpak links to
+   them (`docker/openplan/reference_data.py`,
+   `docker/openproduct/reference_data.py`; a doeltype name holds 50
+   characters, so a few DVKM wordings are shortened).
    The **Doel** column only offers the subdoelen of the chosen hoofddoel.
    A form.io form inside GZAC cannot reach the PDCA API, so this zip
    carries a copy of the subdoelmapping in the select (`dataSrc: custom`,
    `refreshOn: hoofddoel`); `phase_config.subdoel_mapping` stays the source
    and drives the plan tabs and the create-plan task form. **Change the
    mapping in PDCA Beheer and you change the copy here too** — they are
-   seeded identically (Liquibase `003`). Switching the hoofddoel never
+   seeded identically (Liquibase `028`). Switching the hoofddoel never
    empties a filled row: an already-chosen subdoel stays selectable.
 5. **Plan aanmaken (PDCA)** — the external `create-plan` task form, shipped
    in the zip (see "PDCA connected at import"); the prefill shows
@@ -288,7 +294,8 @@ Goede demo):
 
 Demo variations are one click away in the intakegesprek: defaults →
 subdoelgroep **Ontwikkelen naar werk** / positie **4. Ontwikkelen richting
-werk** / hoofddoel **Duurzaam aan het werk**; *acute situatie = ja* →
+werk** / hoofddoel **Inzetbaarheid en perspectief op duurzaam werk**;
+*acute situatie = ja* →
 Crisis/positie 1; *ontheffing = ja* → Ontheffing/positie 1;
 *werknemersvaardigheden = goed* + *motivatie = aanwezig* → Snel aan het
 werk/positie 5.
@@ -327,14 +334,23 @@ input of the `create-plan` prefill:
   shows both dates as columns in the Doelen table.
 - **Demo defaults**: every subdoel gepland, with a startdatum and beoogde
   einddatum in the second half of 2027 that follow the order the subdoelen
-  come up in, so sorting them on the Doelen tab shows a difference;
-  `renovatie-intake` runs its plan from 1 July to 31 December 2027.
+  come up in, so sorting them on the Doelen tab shows a difference. The
+  W&P defaults are seven of the sixteen DVKM subdoelen, in the order of
+  the clusters (beroepsbeeld and profiel, kinderopvang and financiën,
+  werknemersvaardigheden and solliciteren, bemiddeling), with six of the
+  trajecten and instrumenten the DVKM links to them; the toelichting bij
+  het hoofddoel carries the DVKM strategie *Inzetbaarheid vergroten*
+  ("first place, then train"). `renovatie-intake` runs its plan from
+  1 July to 31 December 2027.
 - **Products** in the selects are producttypen seeded in Open Product, all
-  with a `StartInstrument` actie (`renovatie-intake` offers only the
-  objectdomein ones); the demo defaults put each under a subdoel with a
-  matching doelcategorie (a `doelcategorie` facet value of the producttype
-  equal to a category of the subdoel's doeltype), so the create-plan step
-  offers them as requestable.
+  with a `StartInstrument` actie (`intake-werk-participatie` the 49
+  trajecten and instrumenten of the DVKM aanpak, `renovatie-intake` only
+  the objectdomein ones); the demo defaults put each under a subdoel the
+  DVKM links it to (a `doelcategorie` facet value of the producttype equal
+  to a category of the subdoel's doeltype), so the create-plan step offers
+  them as requestable. A product requested through a form
+  (`MAATWERKBUDGET`) cannot be ingepland and is requested from the plan
+  page instead.
 - **Casemanager**: a checkbox column in the betrokkenen grid. At most
   one betrokkene can be marked (custom validation on the grid); that
   betrokkene becomes the plan's casemanager.
@@ -562,5 +578,5 @@ Such a product cannot be ingepland, so the intake does not offer it.
 Locally the compose stack runs Open Formulieren with such a form
 (`docker/openforms/setup.py`, a working example of steps 2 and 3:
 prefill variable `aanvraag`, registration mapping `type`, `bsn`, `data`
-and `data.toelichting`) and the dev seed makes `FINANCIELE-INTAKE` a
+and `data.toelichting`) and the dev seed makes `MAATWERKBUDGET` a
 product requested through it.

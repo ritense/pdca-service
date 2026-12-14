@@ -265,14 +265,14 @@
         <inputEntry id="cat-05-in"><text>"Ontwikkelen naar werk"</text></inputEntry>
         <outputEntry id="cat-05-sdg"><text>"Ontwikkelen naar werk"</text></outputEntry>
         <outputEntry id="cat-05-pos"><text>"4. Ontwikkelen richting werk"</text></outputEntry>
-        <outputEntry id="cat-05-hd"><text>"Duurzaam aan het werk"</text></outputEntry>
+        <outputEntry id="cat-05-hd"><text>"Inzetbaarheid en perspectief op duurzaam werk"</text></outputEntry>
       </rule>
       <rule id="cat-06-tijdens-werk">
         <description>Subdoelgroep van positie 4 (ontwikkelen tijdens werk)</description>
         <inputEntry id="cat-06-in"><text>"Ontwikkelen tijdens werk"</text></inputEntry>
         <outputEntry id="cat-06-sdg"><text>"Ontwikkelen tijdens werk"</text></outputEntry>
         <outputEntry id="cat-06-pos"><text>"4. Ontwikkelen richting werk"</text></outputEntry>
-        <outputEntry id="cat-06-hd"><text>"Duurzaam aan het werk"</text></outputEntry>
+        <outputEntry id="cat-06-hd"><text>"Inzetbaarheid en perspectief op duurzaam werk"</text></outputEntry>
       </rule>
       <rule id="cat-07-snel">
         <description>Enige subdoelgroep van positie 5</description>

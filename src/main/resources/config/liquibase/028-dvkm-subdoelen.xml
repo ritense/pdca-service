@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The subdoelen of the inwonerdomein are the sixteen subdoelen of the DVKM
+  aanpak for inwonerpositie 4 "Ontwikkelen richting werk", in four clusters
+  (Perspectief, Randvoorwaarden, Persoonlijke vermogens, Kansen), and the
+  hoofddoel of that positie is "Inzetbaarheid en perspectief op duurzaam werk"
+  (docker/openplan/reference_data.py; doeltype names hold 50 characters, so
+  a few DVKM wordings are shortened). The subdoel mapping of
+  the inwonerplan case type follows: that hoofddoel scopes all sixteen,
+  "Duurzaam aan het werk" (the hoofddoel of posities 3, 5 and 6) the ten that
+  still apply when the inwoner is close to work. The other two hoofddoelen
+  keep no entry (all subdoelen) until the DVKM aanpakken of posities 1 to 3
+  are known. The intake form of intake-werk-participatie carries a copy of
+  this mapping.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <changeSet id="028-01-seed-dvkm-subdoel-mapping" author="pdca" context="seed">
+        <update tableName="phase_config">
+            <column name="subdoel_mapping"><![CDATA[{
+  "Inzetbaarheid en perspectief op duurzaam werk": [
+    "Realistisch en uitgesproken beroepsbeeld",
+    "Leerbaarheid en haalbaar opleidingsniveau bekend",
+    "Belastbaarheid is onderzocht en vastgelegd",
+    "Profiel en werkwensen zijn vastgelegd en vindbaar",
+    "Vervoer naar activiteit, traject of werk geregeld",
+    "Kinderopvang is geregeld en betaalbaar",
+    "Financiële belemmeringen voor deelname weggenomen",
+    "Communicatie ondanks taal- of gehoorbarrière",
+    "Werknemersvaardigheden op niveau van de werkplek",
+    "Vakvaardigheden voor het beoogde beroep opgebouwd",
+    "Diploma of certificaat behaald",
+    "Taalvaardigheid vervolgstap behaald (A2 naar B1)",
+    "Sollicitatievaardigheden en presentatie op orde",
+    "Werkervaring opgedaan in een reële werkomgeving",
+    "Leerwerkplek of opleidingsplaats gerealiseerd",
+    "Bemiddeling naar betaald werk"
+  ],
+  "Duurzaam aan het werk": [
+    "Realistisch en uitgesproken beroepsbeeld",
+    "Profiel en werkwensen zijn vastgelegd en vindbaar",
+    "Vervoer naar activiteit, traject of werk geregeld",
+    "Kinderopvang is geregeld en betaalbaar",
+    "Financiële belemmeringen voor deelname weggenomen",
+    "Communicatie ondanks taal- of gehoorbarrière",
+    "Sollicitatievaardigheden en presentatie op orde",
+    "Werkervaring opgedaan in een reële werkomgeving",
+    "Leerwerkplek of opleidingsplaats gerealiseerd",
+    "Bemiddeling naar betaald werk"
+  ]
+}]]></column>
+            <where>case_definition_key = 'inwonerplan'</where>
+        </update>
+    </changeSet>
+
+</databaseChangeLog>

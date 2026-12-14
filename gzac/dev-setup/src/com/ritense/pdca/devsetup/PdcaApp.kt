@@ -45,6 +45,13 @@ class PdcaApp(private val api: GzacApi, private val values: DevValues) {
                         "on another host: ${response.excerpt()}. Remove that host in Admin → Plugins and re-run"
                 )
             }
+            if (response.status == 400 && response.body.contains(HOST_NOT_ALLOWED)) {
+                throw SetupException(
+                    "GZAC does not accept ${app.baseUrl} as plugin host: ${response.excerpt()}. " +
+                        "Restart the dev app with $ALLOW_HOST_ENV=${app.baseUrl} " +
+                        "(adds it to valtimo.external-plugin.additional-allowed-host-origins) and re-run"
+                )
+            }
             val host = response.orThrow("Registering the PDCA app").json()
             Console.info("'${app.name}' registered at ${app.baseUrl} (${host.text("id")}); GZAC polls it until the app answers")
             return host
@@ -150,6 +157,16 @@ class PdcaApp(private val api: GzacApi, private val values: DevValues) {
     }
 
     companion object {
+        /**
+         * Environment variable of the Valtimo dev app that adds an origin to the
+         * plugin hosts GZAC accepts (`valtimo.external-plugin.additional-allowed-host-origins`);
+         * its own list holds only its stack's plugin hosts.
+         */
+        const val ALLOW_HOST_ENV = "VALTIMO_EXTERNALPLUGIN_ADDITIONALALLOWEDHOSTORIGINS"
+
+        /** What GZAC answers (400) when the app's origin is not on that list. */
+        const val HOST_NOT_ALLOWED = "not an allowed plugin host address"
+
         /**
          * The contracts of [desired] (contract → target configuration id,
          * null when that configuration is missing) that [current], GZAC's

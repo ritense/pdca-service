@@ -60,7 +60,7 @@ data class PhaseConfig(
 
     /**
      * JSON object: hoofddoeltype name -> array of subdoeltype names that may
-     * be chosen under it, e.g. {"Duurzaam aan het werk": ["Nazorg en borging"]}.
+     * be chosen under it, e.g. {"Duurzaam aan het werk": ["Bemiddeling naar betaald werk"]}.
      * Keyed by name, like every other doeltype reference in the intake chain
      * (DMN output, task forms, prefill). A hoofddoel without an entry scopes
      * nothing: all subdoeltypen stay available.
