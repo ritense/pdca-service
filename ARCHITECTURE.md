@@ -1570,6 +1570,13 @@ failure is never turned into an empty list (§13.2).
   exist on Valtimo's `feature/external-plugin-contracts` branch and are not
   in a released Valtimo version yet. Without them the app starts, but every
   register call and every `/data` call fails (503).
+- **GZAC's plugin host allowlist.** GZAC registers an external app only
+  when its origin is on `valtimo.external-plugin.allowed-host-origins` or
+  `additional-allowed-host-origins`; otherwise the registration is refused
+  (400, "not an allowed plugin host address"). The Valtimo dev app lists
+  only its stack's plugin hosts, so locally the app's origin goes on the
+  latter through an environment variable when GZAC starts (README, "Local
+  GZAC stack"); the dev setup names it when it runs into the refusal.
 - **Building block tasks and GZAC's Epistola plugin (pending upstream).**
   Completing the task of an actie (§6.8) — like any building block's user
   task — fails (500, the task stays open) while GZAC runs an Epistola

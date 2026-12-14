@@ -110,7 +110,8 @@ class DevSetup(private val repoDir: File, private val settings: Settings) {
     }
 
     private companion object {
-        const val START_GZAC = "start it in the Valtimo checkout: ./gradlew :backend:apps:dev:bootRunWithDocker"
+        const val START_GZAC = "start it in the Valtimo checkout: ${PdcaApp.ALLOW_HOST_ENV}=http://localhost:7500 " +
+            "./gradlew :backend:apps:dev:bootRunWithDocker"
         const val START_APP = "./gradlew bootRun starts it"
         const val RETRY = "run ./gradlew gzacDevSetup"
     }

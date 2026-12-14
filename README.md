@@ -125,8 +125,14 @@ run from a Valtimo checkout (`../valtimo`, or `-PvaltimoDir=<path>`) that is
 never changed. In any order:
 
 1. In the Valtimo checkout (on `feature/epistola-dev-app` for the
-   evaluatieverslag): `./gradlew :backend:apps:dev:bootRunWithDocker`
-   (GZAC's backend and its docker stack, with the Epistola Suite).
+   evaluatieverslag):
+   `VALTIMO_EXTERNALPLUGIN_ADDITIONALALLOWEDHOSTORIGINS=http://localhost:7500 ./gradlew :backend:apps:dev:bootRunWithDocker`
+   (GZAC's backend and its docker stack, with the Epistola Suite). The
+   variable adds the app's origin to the plugin hosts GZAC accepts
+   (`valtimo.external-plugin.additional-allowed-host-origins`); the dev
+   app's own list holds only its stack's plugin hosts, and without it the
+   setup fails at *Registering the PDCA app* with "not an allowed plugin
+   host address".
 2. Here: `./gradlew bootRunWithDocker`, and answer its questions. It prints
    a checklist of the local GZAC and, when GZAC is not set up for PDCA yet,
    asks *Configure GZAC for PDCA? [y/n]*; *y* sets it up in the background
