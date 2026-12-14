@@ -1,14 +1,21 @@
 # The producttypen catalog (themas, organisaties, the facettype doelcategorie
 # and the producttypen) that the PDCA app offers as instruments. The inwoner
-# (W&P) producten carry the five W&P portfolio themes (Perspectief,
-# Randvoorwaarden, Persoonlijke vermogens, Kansen, Werkgeversdienstverlening);
-# the object-domain producten keep their own themes. Idempotent.
+# (W&P) producten are the trajecten and instrumenten of the DVKM aanpak for
+# inwonerpositie 4 "Ontwikkelen richting werk"; the object-domain producten
+# keep their own themes. Idempotent.
 #
 # The facettype "doelcategorie" links the catalog to the subdoelen of Open
 # Plan: its values are the doeltype categories of
 # docker/openplan/reference_data.py (all but the marker "Hoofddoel"), and a
 # producttype carries the categories under which the plan page offers it
-# (ARCHITECTURE.md §6.2). Themas stay the catalog's own taxonomy.
+# (ARCHITECTURE.md §6.2). A W&P producttype carries the names of the DVKM
+# subdoelen it is linked to, so the plan page offers under a subdoel exactly
+# the trajecten and instrumenten the DVKM links there; a producttype that
+# carried a cluster name instead (Perspectief, Randvoorwaarden, Persoonlijke
+# vermogens, Kansen) would be offered under every subdoel of that cluster.
+# Themas stay the catalog's own taxonomy: the W&P portfolio theme of the
+# product (its cluster, or Werkgeversdienstverlening for the werkgever
+# instruments).
 #
 # Every producttype also gets the actie "StartInstrument": that is what makes
 # it requestable from a plan. The actie is the start recipe the PDCA app
@@ -56,7 +63,8 @@ DOELCATEGORIE_FACET = "doelcategorie"
 VERZOEK_OBJECTTYPE = os.environ.get("PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE", "").strip()
 PREFILL_OBJECTTYPE = os.environ.get("PDCA_INSTRUMENT_PREFILL_OBJECTTYPE", "").strip()
 FORMULIER_URL = os.environ.get("PDCA_FORMULIER_URL", "").strip()
-FORMULIER_PRODUCT = "FINANCIELE-INTAKE"
+# A budget is requested with what the plan does not hold (bedrag, toelichting).
+FORMULIER_PRODUCT = "MAATWERKBUDGET"
 # Where the verzoek lands: the url of an api actie (Open Product requires one;
 # the app reaches the Objecten API through its GZAC contract).
 OBJECTEN_URL = os.environ.get("PDCA_OBJECTEN_URL", "http://host.docker.internal:8010").rstrip("/")
@@ -149,69 +157,225 @@ def facetwaarde(naam):
     return obj
 
 
+# The sixteen DVKM subdoelen of inwonerpositie 4, the doelcategorieen of the
+# W&P producten (names as docker/openplan/reference_data.py seeds them).
+BEROEPSBEELD = "Realistisch en uitgesproken beroepsbeeld"
+LEERBAARHEID = "Leerbaarheid en haalbaar opleidingsniveau bekend"
+BELASTBAARHEID = "Belastbaarheid is onderzocht en vastgelegd"
+PROFIEL = "Profiel en werkwensen zijn vastgelegd en vindbaar"
+VERVOER = "Vervoer naar activiteit, traject of werk geregeld"
+KINDEROPVANG = "Kinderopvang is geregeld en betaalbaar"
+FINANCIEN = "Financiële belemmeringen voor deelname weggenomen"
+COMMUNICATIE = "Communicatie ondanks taal- of gehoorbarrière"
+WERKNEMERSVAARDIGHEDEN = "Werknemersvaardigheden op niveau van de werkplek"
+VAKVAARDIGHEDEN = "Vakvaardigheden voor het beoogde beroep opgebouwd"
+DIPLOMA = "Diploma of certificaat behaald"
+TAAL = "Taalvaardigheid vervolgstap behaald (A2 naar B1)"
+SOLLICITATIE = "Sollicitatievaardigheden en presentatie op orde"
+WERKERVARING = "Werkervaring opgedaan in een reële werkomgeving"
+LEERWERKPLEK = "Leerwerkplek of opleidingsplaats gerealiseerd"
+BEMIDDELING = "Bemiddeling naar betaald werk"
+
+# The W&P portfolio themes (the DVKM clusters, and the werkgever side).
+PERSPECTIEF = "Perspectief"
+RANDVOORWAARDEN = "Randvoorwaarden"
+PERSOONLIJKE_VERMOGENS = "Persoonlijke vermogens"
+KANSEN = "Kansen"
+WERKGEVERSDIENSTVERLENING = "Werkgeversdienstverlening"
+
+GEMEENTE = ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag")
+WERKSE = ("WERKSE", "Werkse!", "Delft")
+ROC_MONDRIAAN = ("ROC-MONDRIAAN", "ROC Mondriaan", "Den Haag")
+ALLEHANDENWERK = ("ALLEHANDENWERK", "AlleHandenWerk", "Den Haag")
+DUDE_GOED = ("DUDE-GOED", "Dude Goed", "Den Haag")
+BA = ("BA", "B&A", "Den Haag")
+STRAAT_CONSULAAT = ("STRAAT-CONSULAAT", "Straat Consulaat", "Den Haag")
+CAPABEL = ("CAPABEL", "Capabel", "Den Haag")
+
+
+def wp(code, naam, samenvatting, thema, doelcategorieen, duur, instrumenttype, organisatie=GEMEENTE, keywords=()):
+    """A W&P producttype: a traject or instrument of the DVKM aanpak, for burgers."""
+    return {
+        "code": code,
+        "naam": naam,
+        "samenvatting": samenvatting,
+        "doelgroep": "burgers",
+        "thema": thema,
+        "doelcategorieen": doelcategorieen,
+        "organisatie": organisatie,
+        "keywords": list(keywords),
+        "duur": duur,
+        "instrumenttype": instrumenttype,
+    }
+
+
 # "doelcategorieen" are the doeltype categories of the subdoelen the
-# producttype is offered under (docker/openplan/reference_data.py).
+# producttype is offered under (docker/openplan/reference_data.py). The W&P
+# producten follow the DVKM aanpak for inwonerpositie 4 cluster by cluster;
+# a product the DVKM links to subdoelen of more than one cluster carries
+# them all (its thema is the cluster it is listed under first).
 PRODUCTTYPEN = [
-    {
-        "code": "WERKFIT-TRAJECT",
-        "naam": "Werkfit Traject WIO",
-        "samenvatting": "Traject gericht op het vergroten van werkfit-vaardigheden binnen de WIO-doelgroep",
-        "doelgroep": "burgers",
-        "thema": "Persoonlijke vermogens",
-        "doelcategorieen": ("Persoonlijke vermogens",),
-        "organisatie": ("WERKSE", "Werkse!", "Delft"),
-        "keywords": ["werkzoekenden", "wio-doelgroep"],
-        "duur": "6 maanden",
-        "instrumenttype": "training",
-    },
-    {
-        "code": "JOBCOACHING",
-        "naam": "Jobcoaching",
-        "samenvatting": "Individuele begeleiding op de werkplek door een gecertificeerde jobcoach",
-        "doelgroep": "burgers",
-        "thema": "Kansen",
-        "doelcategorieen": ("Kansen",),
-        "organisatie": ("RANDSTAD", "Randstad", "Diemen"),
-        "keywords": ["arbeidsbeperking", "werkenden met ondersteuningsbehoefte"],
-        "duur": "12 maanden",
-        "instrumenttype": "coaching",
-    },
-    {
-        "code": "LEERBAARHEIDSTOETS",
-        "naam": "Leerbaarheidstoets",
-        "samenvatting": "Assessment om leervermogen en ontwikkelmogelijkheden in kaart te brengen",
-        "doelgroep": "burgers",
-        "thema": "Perspectief",
-        "doelcategorieen": ("Perspectief",),
-        "organisatie": ("ROC-MONDRIAAN", "ROC Mondriaan", "Den Haag"),
-        "keywords": ["jongeren", "herintreders"],
-        "duur": "2 weken",
-        "instrumenttype": "training",
-    },
-    {
-        "code": "ORIENTEREND-AANBOD",
-        "naam": "Orienterend Aanbod",
-        "samenvatting": "Korte orientatieperiode om werkinteresses en mogelijkheden te verkennen",
-        "doelgroep": "burgers",
-        "thema": "Perspectief",
-        "doelcategorieen": ("Perspectief",),
-        "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
-        "keywords": ["werkzoekenden", "statushouders"],
-        "duur": "3 maanden",
-        "instrumenttype": "training",
-    },
-    {
-        "code": "NAZORGTRAJECT",
-        "naam": "Nazorgtraject",
-        "samenvatting": "Nazorg en monitoring na succesvolle plaatsing op een werkplek",
-        "doelgroep": "burgers",
-        "thema": "Werkgeversdienstverlening",
-        "doelcategorieen": ("Werkgeversdienstverlening",),
-        "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
-        "keywords": ["nazorg", "recent geplaatste werknemers"],
-        "duur": "6 maanden",
-        "instrumenttype": "coaching",
-    },
+    # Perspectief: vaststellen wat nodig is om inzetbaar te worden
+    wp("DPA-DIAGNOSE", "DPA diagnose en loopbaanoriëntatie",
+       "Diagnose van mogelijkheden en loopbaanoriëntatie, uitmondend in een realistisch beroepsbeeld",
+       PERSPECTIEF, (BEROEPSBEELD,), "6 weken", "training", keywords=("loopbaanoriëntatie", "beroepsbeeld")),
+    wp("LEERBAARHEIDSTOETS", "Leerbaarheidstoets",
+       "Assessment om leervermogen en haalbaar opleidingsniveau in kaart te brengen",
+       PERSPECTIEF, (LEERBAARHEID,), "2 weken", "onderzoek", ROC_MONDRIAAN, keywords=("leerbaarheid", "opleidingsniveau")),
+    wp("SOCIAAL-MEDISCHE-ADVISERING", "Sociaal Medische Advisering",
+       "Sociaal-medisch advies over de belastbaarheid van de inwoner",
+       PERSPECTIEF, (BELASTBAARHEID,), "4 weken", "onderzoek", keywords=("belastbaarheid", "medisch advies")),
+    wp("PSYCHISCHE-DIAGNOSE", "Psychische diagnose en hulpverlening",
+       "Psychische diagnostiek en de hulpverlening die daaruit volgt",
+       PERSPECTIEF, (BELASTBAARHEID,), "3 maanden", "onderzoek", keywords=("belastbaarheid", "psychische klachten")),
+    wp("ARBEIDSDESKUNDIG-ONDERZOEK", "Arbeidsdeskundig onderzoek",
+       "Arbeidsdeskundig onderzoek naar belastbaarheid en passende arbeid",
+       PERSPECTIEF, (BELASTBAARHEID,), "4 weken", "onderzoek", keywords=("belastbaarheid", "arbeidsdeskundige")),
+    wp("HALLOWERK-PROFIEL", "HalloWerk profiel en werktesten",
+       "Profiel met werkwensen en werktesten op HalloWerk, vindbaar voor werkgevers en accountmanagers",
+       PERSPECTIEF, (PROFIEL, SOLLICITATIE), "2 weken", "voorziening", keywords=("hallowerk", "profiel", "werktesten")),
+    # Randvoorwaarden: belemmeringen wegnemen die een traject in de weg staan
+    wp("VERVOER-FIETS", "Vervoersvoorziening fiets",
+       "Een fiets om activiteit, traject of werk te kunnen bereiken",
+       RANDVOORWAARDEN, (VERVOER,), "eenmalig", "voorziening", keywords=("vervoer", "fiets")),
+    wp("VERVOER-OV", "Vervoersvoorziening OV",
+       "Vergoeding van openbaar vervoer naar activiteit, traject of werk",
+       RANDVOORWAARDEN, (VERVOER,), "duur van het traject", "voorziening", keywords=("vervoer", "openbaar vervoer")),
+    wp("REISKOSTEN-CHIPBIZZ", "Reiskostenvergoeding Chipbizz",
+       "Reiskostenvergoeding via Chipbizz voor de duur van het traject",
+       RANDVOORWAARDEN, (VERVOER,), "duur van het traject", "financiele_ondersteuning", keywords=("vervoer", "reiskosten")),
+    wp("VISUELE-VOORZIENING", "Visuele voorziening",
+       "Voorziening voor inwoners met een visuele beperking om traject of werk te kunnen volgen",
+       RANDVOORWAARDEN, (VERVOER,), "eenmalig", "voorziening", keywords=("visuele beperking",)),
+    wp("FIETSLESSEN", "Fietslessen",
+       "Leren fietsen om zelfstandig naar activiteit, traject of werk te kunnen",
+       RANDVOORWAARDEN, (VERVOER,), "8 weken", "training", keywords=("vervoer", "fietsen")),
+    wp("KINDEROPVANGMAKELAAR", "Kinderopvangmakelaar",
+       "Bemiddeling naar passende en betaalbare kinderopvang zodat traject en werk mogelijk worden",
+       RANDVOORWAARDEN, (KINDEROPVANG,), "6 weken", "voorziening", keywords=("kinderopvang", "ouders")),
+    wp("MAATWERKBUDGET", "Maatwerkbudget",
+       "Budget op maat voor kosten die deelname aan traject of werk in de weg staan",
+       RANDVOORWAARDEN, (FINANCIEN,), "eenmalig", "financiele_ondersteuning", keywords=("maatwerk", "budget")),
+    wp("TBX-WERKNEMERSCHEQUE", "TBX Werknemerscheque",
+       "Cheque voor de werknemer ter dekking van kosten bij de start van werk",
+       RANDVOORWAARDEN, (FINANCIEN,), "eenmalig", "financiele_ondersteuning", keywords=("werknemerscheque",)),
+    wp("OMGAAN-MET-GELD", "Omgaan met geld",
+       "Cursus budgetteren en omgaan met geld",
+       RANDVOORWAARDEN, (FINANCIEN,), "6 weken", "training", keywords=("budgetteren", "schulden")),
+    wp("AOW-VOORLICHTING", "AOW voorlichting",
+       "Voorlichting over AOW, pensioen en de financiële gevolgen van werk",
+       RANDVOORWAARDEN, (FINANCIEN,), "1 dag", "training", keywords=("aow", "voorlichting")),
+    wp("TOLKENDIENST-DHW", "Tolkendienst DHW",
+       "Tolk bij gesprekken met de gemeente en uitvoerders van het traject",
+       RANDVOORWAARDEN, (COMMUNICATIE,), "per gesprek", "voorziening", keywords=("tolk", "taalbarrière")),
+    wp("TOLKVOORZIENING", "Tolkvoorziening (doventolk/schrijftolk)",
+       "Doventolk of schrijftolk bij gesprekken, traject en werk",
+       RANDVOORWAARDEN, (COMMUNICATIE,), "per gesprek", "voorziening", keywords=("doventolk", "schrijftolk")),
+    # Persoonlijke vermogens: vak- en werknemersvaardigheden naar het niveau van de functie brengen
+    wp("VRIJWILLIGERSWERK", "Vrijwilligerswerk",
+       "Vrijwilligerswerk om werkritme en werknemersvaardigheden op te bouwen",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN,), "6 maanden", "training", keywords=("vrijwilligerswerk", "werkritme")),
+    wp("MFIT-INSTAPECONOMIE", "Maatschappelijk Fit — Instapeconomie (wijkpartners)",
+       "Maatschappelijk Fit-traject in de instapeconomie bij wijkpartners",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN,), "6 maanden", "training", keywords=("maatschappelijk fit", "wijkpartners")),
+    wp("MFIT-COACHING-BA", "Maatschappelijk Fit coaching — B&A",
+       "Individuele coaching op maatschappelijke fitheid en werknemersvaardigheden",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN,), "6 maanden", "coaching", BA, keywords=("maatschappelijk fit", "coaching")),
+    wp("MFIT-WERKFIT-STRAAT-CONSULAAT", "Maatschappelijk Fit en Werkfit — Straat Consulaat D&T",
+       "Maatschappelijk Fit- en Werkfit-traject voor inwoners met een dak- of thuislozenachtergrond",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN,), "6 maanden", "training", STRAAT_CONSULAAT,
+       keywords=("maatschappelijk fit", "werkfit")),
+    wp("WERKFIT-WNV-ALLEHANDENWERK", "Werkfit Werknemersvaardigheden — AlleHandenWerk",
+       "Werkfit-traject gericht op werknemersvaardigheden, met werkervaring in een reële werkomgeving",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN, WERKERVARING), "6 maanden", "training", ALLEHANDENWERK,
+       keywords=("werkfit", "werknemersvaardigheden")),
+    wp("WERKFIT-WNV-DUDE-GOED", "Werkfit Werknemersvaardigheden — Dude Goed",
+       "Werkfit-traject gericht op werknemersvaardigheden, met werkervaring in een reële werkomgeving",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN, WERKERVARING), "6 maanden", "training", DUDE_GOED,
+       keywords=("werkfit", "werknemersvaardigheden")),
+    wp("WERKFIT-WNV-WIO", "Werkfit Werknemersvaardigheden — WIO",
+       "Werkfit-traject gericht op werknemersvaardigheden binnen de WIO-doelgroep, met werkervaring in een reële werkomgeving",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN, WERKERVARING), "6 maanden", "training", WERKSE,
+       keywords=("werkfit", "werknemersvaardigheden", "wio-doelgroep")),
+    wp("STIP-BAAN", "STiP-baan",
+       "Gesubsidieerde STiP-baan: werken aan werknemersvaardigheden op een echte werkplek",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN, WERKERVARING), "12 maanden", "training", keywords=("stip", "gesubsidieerd werk")),
+    wp("JOBCOACH-INTERN", "Jobcoach (intern)",
+       "Begeleiding op de werkplek door een jobcoach van de gemeente",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN,), "12 maanden", "coaching", keywords=("jobcoach", "begeleiding op de werkplek")),
+    wp("WERKBEGELEIDING-INTERN", "Werkbegeleiding (intern)",
+       "Werkbegeleiding door de gemeente tijdens traject of werk",
+       PERSOONLIJKE_VERMOGENS, (WERKNEMERSVAARDIGHEDEN,), "6 maanden", "coaching", keywords=("werkbegeleiding",)),
+    wp("SCHOLING-BEHOUD-UITKERING", "Scholing met behoud van uitkering",
+       "Opleiding of cursus met behoud van uitkering, gericht op een diploma of certificaat",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, DIPLOMA), "12 maanden", "training", keywords=("scholing", "diploma")),
+    wp("CURSUS-HACCP", "Cursus HACCP (Horeca)",
+       "HACCP-certificaat voor werk in de horeca",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, DIPLOMA), "1 dag", "training", keywords=("haccp", "horeca", "certificaat")),
+    wp("LEERBEDRIJF-WIJK-ZORG", "Leerbedrijf in de Wijk — Zorg",
+       "Leerwerkplek in de zorg in de eigen wijk, vakvaardigheden leren in de praktijk",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, LEERWERKPLEK), "6 maanden", "training", keywords=("leerbedrijf", "zorg")),
+    wp("WOT-VAKVAARDIGHEDEN-WIO", "Werkontwikkeltraject Vakvaardigheden — WIO",
+       "Werkontwikkeltraject gericht op vakvaardigheden binnen de WIO-doelgroep, op een leerwerkplek",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, LEERWERKPLEK), "6 maanden", "training", WERKSE,
+       keywords=("werkontwikkeltraject", "wio-doelgroep")),
+    wp("WOT-ZORG", "Werkontwikkeltraject Zorg",
+       "Werkontwikkeltraject naar een functie in de zorg, op een leerwerkplek",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, LEERWERKPLEK), "6 maanden", "training", keywords=("werkontwikkeltraject", "zorg")),
+    wp("WOT-ACTIVITEITENBEGELEIDER", "Werkontwikkeltraject Activiteitenbegeleider",
+       "Werkontwikkeltraject naar activiteitenbegeleider, op een leerwerkplek",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, LEERWERKPLEK), "6 maanden", "training",
+       keywords=("werkontwikkeltraject", "activiteitenbegeleider")),
+    wp("WOT-HUISHOUDELIJK-THUISZORG", "Werkontwikkeltraject Huishoudelijke medewerker (thuiszorg)",
+       "Werkontwikkeltraject naar huishoudelijke medewerker in de thuiszorg, op een leerwerkplek",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, LEERWERKPLEK), "6 maanden", "training",
+       keywords=("werkontwikkeltraject", "thuiszorg")),
+    wp("WOT-VOEDINGSASSISTENTE", "Werkontwikkeltraject Voedingsassistente",
+       "Werkontwikkeltraject naar voedingsassistente, op een leerwerkplek",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, LEERWERKPLEK), "6 maanden", "training",
+       keywords=("werkontwikkeltraject", "voedingsassistente")),
+    wp("STAGESTOEL-ZORG", "Stagestoel Zorg",
+       "Stageplek in de zorg om vakvaardigheden en werkervaring op te doen",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, WERKERVARING), "3 maanden", "training", keywords=("stage", "zorg")),
+    wp("ONTWIKKELBAAN", "Ontwikkelbaan",
+       "Tijdelijke baan met begeleiding en scholing, gericht op vakvaardigheden, een certificaat en werkervaring",
+       PERSOONLIJKE_VERMOGENS, (VAKVAARDIGHEDEN, DIPLOMA, WERKERVARING), "12 maanden", "training",
+       keywords=("ontwikkelbaan", "gesubsidieerd werk")),
+    wp("TAALACTIVITEITEN-SZW", "Taalactiviteiten SZW",
+       "Taalactiviteiten van SZW om het taalniveau richting B1 te brengen",
+       PERSOONLIJKE_VERMOGENS, (TAAL,), "3 maanden", "training", keywords=("taal", "nederlands")),
+    wp("MONDRIAAN-TAALOPLEIDING", "Mondriaan Taalopleiding",
+       "Taalopleiding Nederlands bij ROC Mondriaan",
+       PERSOONLIJKE_VERMOGENS, (TAAL,), "6 maanden", "training", ROC_MONDRIAAN, keywords=("taal", "nederlands")),
+    wp("TAALTRAINING-CAPABEL-A1-A2", "Taaltraining Capabel — Regulier A1-A2",
+       "Reguliere taaltraining van A1 naar A2",
+       PERSOONLIJKE_VERMOGENS, (TAAL,), "6 maanden", "training", CAPABEL, keywords=("taal", "a1-a2")),
+    wp("TAALTRAINING-CAPABEL-A2-B1", "Taaltraining Capabel — Flankerend A2-B1",
+       "Flankerende taaltraining van A2 naar B1, naast traject of werk",
+       PERSOONLIJKE_VERMOGENS, (TAAL,), "6 maanden", "training", CAPABEL, keywords=("taal", "a2-b1")),
+    wp("SOLLICITATIECENTRUM", "Sollicitatiecentrum",
+       "Training in solliciteren en presenteren: cv, brieven en gesprekken",
+       PERSOONLIJKE_VERMOGENS, (SOLLICITATIE,), "6 weken", "training", keywords=("solliciteren", "presentatie")),
+    # Kansen: werkervaring en een leerwerkplek realiseren
+    wp("BEMIDDELING-NAAR-WERK", "Bemiddeling naar werk",
+       "Bemiddeling naar een betaalde baan door de gemeente",
+       KANSEN, (BEMIDDELING,), "3 maanden", "coaching", keywords=("bemiddeling", "vacatures")),
+    wp("HERBEMIDDELING-ACCOUNTMANAGER", "Herbemiddeling door accountmanager",
+       "Herbemiddeling naar werk door de accountmanager na uitval of einde contract",
+       KANSEN, (BEMIDDELING,), "3 maanden", "coaching", keywords=("herbemiddeling", "accountmanager")),
+    wp("IPS-GGZ", "IPS — bemiddeling vanuit GGZ",
+       "Individuele plaatsing en steun: bemiddeling naar werk vanuit de GGZ-behandeling",
+       KANSEN, (BEMIDDELING,), "12 maanden", "coaching", keywords=("ips", "ggz")),
+    wp("PROEFPLAATSING", "Proefplaatsing",
+       "Proefplaatsing bij een werkgever met behoud van uitkering, met uitzicht op een contract",
+       KANSEN, (BEMIDDELING,), "2 maanden", "coaching", keywords=("proefplaatsing", "werkgever")),
+    wp("PROEFPLAATSINGSPREMIE", "Proefplaatsingspremie",
+       "Premie voor de werkgever die na een proefplaatsing een contract aanbiedt",
+       WERKGEVERSDIENSTVERLENING, (BEMIDDELING,), "eenmalig", "financiele_ondersteuning", keywords=("werkgever", "premie")),
+    wp("TBX-WERKGEVERSCHEQUE", "TBX Werkgeverscheque",
+       "Cheque voor de werkgever ter dekking van kosten bij het in dienst nemen van de inwoner",
+       WERKGEVERSDIENSTVERLENING, (BEMIDDELING,), "eenmalig", "financiele_ondersteuning", keywords=("werkgever", "werkgeverscheque")),
+    # objectdomein
     {
         "code": "BRANDVEILIGHEIDSONDERZOEK",
         "naam": "Brandveiligheidsonderzoek",
@@ -247,18 +411,6 @@ PRODUCTTYPEN = [
         "keywords": ["gebouweigenaren", "installatiebeheerders"],
         "duur": "1 week",
         "instrumenttype": "coaching",
-    },
-    {
-        "code": "FINANCIELE-INTAKE",
-        "naam": "Financiele Intake",
-        "samenvatting": "Inventarisatie van de financiele situatie en mogelijkheden voor ondersteuning",
-        "doelgroep": "burgers",
-        "thema": "Randvoorwaarden",
-        "doelcategorieen": ("Randvoorwaarden",),
-        "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
-        "keywords": ["bijstandsgerechtigden", "minima"],
-        "duur": "2 weken",
-        "instrumenttype": "financiele_ondersteuning",
     },
 ]
 

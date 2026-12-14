@@ -759,7 +759,12 @@ sequenceDiagram
   subdoel's doeltype (a doeltype without categories scopes nothing) and a
   **doelgroep** matching the plan's subject (persoon → `burgers`, object →
   `bedrijven_en_instellingen`; none fits everywhere). Categories and facet
-  values match by name; the dev seeds keep them equal.
+  values match by name; the dev seeds keep them equal. A category can be
+  as wide or as narrow as the register wants: the dev seed gives every W&P
+  subdoeltype its DVKM cluster and its own name as categories, and every
+  W&P producttype the names of the DVKM subdoelen it is linked to, so a
+  product is offered under exactly those subdoelen, while a product tagged
+  with a cluster name would be offered under every subdoel of that cluster.
 - **The start recipe** is the actie itself, typed as Open Product types its
   acties: an **`api`** actie with method `post` files a verzoek, a
   **`formulier`** actie opens a form; another type, or `api` without
@@ -889,7 +894,7 @@ sequenceDiagram
   management uses for it: the Objecten API writes object URLs on the host
   of the request, and GZAC only fetches an object whose URL starts with its
   configured Objecten API URL. The local compose stack runs such a form
-  (`docker/openforms/setup.py`) for `FINANCIELE-INTAKE`.
+  (`docker/openforms/setup.py`) for `MAATWERKBUDGET`.
 - **Nothing is requested before submission.** A prefill object is no
   verzoek and counts nowhere: a form that is never submitted leaves no open
   verzoek, and the product can be chosen again. Prefill objects are not

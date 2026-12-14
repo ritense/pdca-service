@@ -76,15 +76,20 @@ The `*-init` one-shot containers migrate, create the admin users, provision
 fixed dev API tokens (matching the register plugins' local defaults;
 `docker/*/init.py`) and seed the reference data (`docker/*/reference_data.py`):
 plantypen, doeltypen (fixed uuids; category `Hoofddoel` marks hoofddoel
-types, the other categories are the doelcategorieën) and instrumenttypen in
-Open Plan, in Open Product the facettype `doelcategorie` with those
-categories as its values and the producttypen with their themas, facet
-values and `StartInstrument` actie, and in Open Organisatie the medewerkers
+types, the other categories are the doelcategorieën; the inwonerdomein
+doeltypen are the hoofddoel and the sixteen subdoelen of the DVKM aanpak
+for inwonerpositie 4 "Ontwikkelen richting werk", each subdoel categorised
+by its cluster and its own name) and instrumenttypen in Open Plan, in Open
+Product the facettype `doelcategorie` with those categories as its values
+and the producttypen (the 49 trajecten and instrumenten of that aanpak,
+each carrying the subdoelen the DVKM links it to, and the objectdomein
+products) with their themas, facet values and `StartInstrument` actie, and
+in Open Organisatie the medewerkers
 the demo intakes name (Sanne Jansen, Mark de Boer, Peter Bakker, Karin
 Visser and colleagues), each with a functie in an organisatorische eenheid;
 the external partners of the demos (Werkse!, Brandweer NL,
 Rijksvastgoedbedrijf) are eenheden of their own. No plans are seeded: they
-are created through the intake case types. `FINANCIELE-INTAKE` is requested through the form in Open
+are created through the intake case types. `MAATWERKBUDGET` is requested through the form in Open
 Formulieren (`docker/openforms/setup.py`: the services of the GZAC stack's
 Objecten and Objecttypen API, an Objects API group and the form
 `instrument-aanvraag`, which prefills from the `InstrumentPrefill` object
@@ -242,7 +247,7 @@ Variables of the local stack and tooling, not of the app:
 | `PDCA_ADMIN_AUTOLOGIN` | compose register services | `false` turns the admin auto-login off |
 | `PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the `InstrumentVerzoek` objecttype URL written into the `StartInstrument` acties; the compose default is the local GZAC stack's objecttype; without it a product request reports the missing objecttype |
 | `PDCA_OBJECTEN_URL` | `docker/openproduct/reference_data.py` | the Objecten API written as the url of the `StartInstrument` acties of type `api` (default `http://host.docker.internal:8010`); informational, the app files through its `objecten` contract |
-| `PDCA_FORMULIER_URL` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the Open Formulieren form `FINANCIELE-INTAKE` is requested through (compose default: the stack's `http://localhost:7505/instrument-aanvraag/`); set it empty to make it a verzoek product like the others |
+| `PDCA_FORMULIER_URL` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the Open Formulieren form `MAATWERKBUDGET` is requested through (compose default: the stack's `http://localhost:7505/instrument-aanvraag/`); set it empty to make it a verzoek product like the others |
 | `PDCA_FORMULIER_OBJECTEN_API_URL`, `PDCA_FORMULIER_OBJECTTYPEN_API_URL`, `VALTIMO_OBJECTEN_API_TOKEN`, `VALTIMO_OBJECTTYPEN_API_TOKEN` | compose `openforms-*`, `docker/openforms/setup.py` | the Objecten and Objecttypen API the form reads and writes and their tokens (defaults: the GZAC stack at `host.docker.internal:8010`/`8011`, its fixture tokens); the Objecten API must be the address GZAC's object management uses |
 | `PDCA_INSTRUMENT_PREFILL_OBJECTTYPE` | compose `openproduct-init`, `docker/openproduct/reference_data.py` | the `InstrumentPrefill` objecttype URL written into that form product's actie; the compose default is the local GZAC stack's objecttype |
 | `PDCA_APP_IMAGE` | compose `pdca-app` | run a pre-built image instead of building from source |
@@ -330,11 +335,19 @@ Rerunning the Open Product seed with the variable updates the existing
 `StartInstrument` acties (also from the shape before Open Product 1.10) and
 tags the seeded producttypen with the facettype `doelcategorie`. With
 `PDCA_FORMULIER_URL` and `PDCA_INSTRUMENT_PREFILL_OBJECTTYPE` as well,
-`FINANCIELE-INTAKE` becomes a product requested through that form;
+`MAATWERKBUDGET` becomes a product requested through that form;
 `PDCA_OBJECTEN_URL` is the Objecten API the acties name as their url.
 
 ### Upgrade notes
 
+- **DVKM doeltypen and producttypen** — the inwonerdomein reference data
+  is the DVKM aanpak for inwonerpositie 4: a fourth hoofddoeltype, sixteen
+  subdoeltypen under new uuids and 49 producttypen. The seeds never delete,
+  so a register database from before keeps the nine old subdoeltypen and the
+  six old W&P producttypen next to them: reseed a fresh database (locally
+  `docker compose down -v`) or remove them by hand. Liquibase `028` replaces
+  the subdoel mapping of the `inwonerplan` case type; plans created before
+  keep their old subdoelen.
 - **Signed host contract** — the app refuses unsigned calls from GZAC and
   direct browser calls. An existing GZAC registration keeps working only
   when its secret equals `PDCA_HOST_SECRET` (change it in GZAC's admin;
