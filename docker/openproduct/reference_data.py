@@ -4,11 +4,15 @@
 # Randvoorwaarden, Persoonlijke vermogens, Kansen, Werkgeversdienstverlening);
 # the object-domain producten keep their own themes. Idempotent.
 #
-# The facettype "doelcategorie" links the catalog to the subdoelen of Open
-# Plan: its values are the doeltype categories of
-# docker/openplan/reference_data.py (all but the marker "Hoofddoel"), and a
-# producttype carries the categories under which the plan page offers it
+# The facettype "doelcategorie" scopes the catalog to subdoeltypen via their
+# facetten: its values have FIXED uuids, an Open Plan subdoeltype carries the
+# URNs of the values it offers (docker/openplan/reference_data.py), and a
+# producttype carries the values under which the plan page offers it
 # (ARCHITECTURE.md §6.2). Themas stay the catalog's own taxonomy.
+#
+# Instrument producttypen allow the product statuses the plan uses (gereed,
+# actief, verlopen, ingetrokken) and validate the verbruiksobject that holds
+# the hours spent ({"uren": n}).
 #
 # Every producttype also gets the actie "StartInstrument": that is what makes
 # it requestable from a plan. The actie is the start recipe the PDCA app
@@ -23,9 +27,7 @@
 # or run this script again with the variable set. A rerun without it keeps
 # the objecttype the actie has, also one from before Open Product 1.10; the
 # rest of the actie is reset. The parameter "startStatus" is the status the
-# instrument starts with in the plan (actief or gepland), the parameter
-# "instrumenttype" the Open Plan instrumenttype it gets (one of the
-# instrumenttypen docker/openplan/reference_data.py seeds).
+# instrument starts with in the plan (actief or gepland).
 #
 # With PDCA_FORMULIER_URL set (an Open Formulieren form that turns an
 # InstrumentPrefill object into an InstrumentVerzoek; locally the compose
@@ -49,10 +51,25 @@ import os
 from datetime import date
 
 from openproduct.locaties.models import Organisatie
-from openproduct.producttypen.models import Actie, FacetType, FacetWaarde, Parameter, ProductType, Thema
+from uuid import UUID
+
+from openproduct.producttypen.models import Actie, FacetType, FacetWaarde, JsonSchema, Parameter, ProductType, Thema
 
 START_ACTIE = "StartInstrument"
 DOELCATEGORIE_FACET = "doelcategorie"
+# Must match docker/openplan/reference_data.py.
+FACETWAARDEN = {
+    "Randvoorwaarden": "77777777-7777-7777-7777-777777777701",
+    "Perspectief": "77777777-7777-7777-7777-777777777702",
+    "Persoonlijke vermogens": "77777777-7777-7777-7777-777777777703",
+    "Kansen": "77777777-7777-7777-7777-777777777704",
+    "Werkgeversdienstverlening": "77777777-7777-7777-7777-777777777705",
+    "Analyse & Advies": "77777777-7777-7777-7777-777777777711",
+    "Training & Educatie": "77777777-7777-7777-7777-777777777712",
+    "Inspectie & Controle": "77777777-7777-7777-7777-777777777713",
+}
+TOEGESTANE_STATUSSEN = ["gereed", "actief", "verlopen", "ingetrokken"]
+VERBRUIKSOBJECT_SCHEMA = "pdca-instrument-verbruik"
 VERZOEK_OBJECTTYPE = os.environ.get("PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE", "").strip()
 PREFILL_OBJECTTYPE = os.environ.get("PDCA_INSTRUMENT_PREFILL_OBJECTTYPE", "").strip()
 FORMULIER_URL = os.environ.get("PDCA_FORMULIER_URL", "").strip()
@@ -132,7 +149,7 @@ def facettype():
     if obj is None:
         obj = FacetType.objects.create(
             naam=DOELCATEGORIE_FACET,
-            omschrijving="Doelcategorie van Open Plan waaronder het producttype in een plan wordt aangeboden",
+            omschrijving="Doelcategorie waaronder het producttype in een plan wordt aangeboden; Open Plan subdoeltypen verwijzen ernaar in hun facetten",
             facetteerbaar=True,
             meervoudig_toegestaan=True,
             verplicht=False,
@@ -145,12 +162,30 @@ DOELCATEGORIE = facettype()
 
 
 def facetwaarde(naam):
-    obj, _ = FacetWaarde.objects.get_or_create(facet_type=DOELCATEGORIE, naam=naam)
+    obj, _ = FacetWaarde.objects.get_or_create(
+        uuid=UUID(FACETWAARDEN[naam]), defaults={"facet_type": DOELCATEGORIE, "naam": naam}
+    )
     return obj
 
 
-# "doelcategorieen" are the doeltype categories of the subdoelen the
-# producttype is offered under (docker/openplan/reference_data.py).
+def verbruiksobject_schema():
+    obj, _ = JsonSchema.objects.update_or_create(
+        naam=VERBRUIKSOBJECT_SCHEMA,
+        defaults={
+            "schema": {
+                "type": "object",
+                "properties": {"uren": {"type": "integer", "minimum": 0}},
+            }
+        },
+    )
+    return obj
+
+
+VERBRUIKSOBJECT = verbruiksobject_schema()
+
+
+# "doelcategorieen" are the doelcategorie facet values of the subdoeltypen
+# the producttype is offered under (docker/openplan/reference_data.py).
 PRODUCTTYPEN = [
     {
         "code": "WERKFIT-TRAJECT",
@@ -162,7 +197,6 @@ PRODUCTTYPEN = [
         "organisatie": ("WERKSE", "Werkse!", "Delft"),
         "keywords": ["werkzoekenden", "wio-doelgroep"],
         "duur": "6 maanden",
-        "instrumenttype": "training",
     },
     {
         "code": "JOBCOACHING",
@@ -174,7 +208,6 @@ PRODUCTTYPEN = [
         "organisatie": ("RANDSTAD", "Randstad", "Diemen"),
         "keywords": ["arbeidsbeperking", "werkenden met ondersteuningsbehoefte"],
         "duur": "12 maanden",
-        "instrumenttype": "coaching",
     },
     {
         "code": "LEERBAARHEIDSTOETS",
@@ -186,7 +219,6 @@ PRODUCTTYPEN = [
         "organisatie": ("ROC-MONDRIAAN", "ROC Mondriaan", "Den Haag"),
         "keywords": ["jongeren", "herintreders"],
         "duur": "2 weken",
-        "instrumenttype": "training",
     },
     {
         "code": "ORIENTEREND-AANBOD",
@@ -198,7 +230,6 @@ PRODUCTTYPEN = [
         "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
         "keywords": ["werkzoekenden", "statushouders"],
         "duur": "3 maanden",
-        "instrumenttype": "training",
     },
     {
         "code": "NAZORGTRAJECT",
@@ -210,7 +241,6 @@ PRODUCTTYPEN = [
         "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
         "keywords": ["nazorg", "recent geplaatste werknemers"],
         "duur": "6 maanden",
-        "instrumenttype": "coaching",
     },
     {
         "code": "BRANDVEILIGHEIDSONDERZOEK",
@@ -222,7 +252,6 @@ PRODUCTTYPEN = [
         "organisatie": ("BRANDWEER-NL", "Brandweer NL", "Arnhem"),
         "keywords": ["gebouweigenaren", "monumentenbeheerders"],
         "duur": "4 weken",
-        "instrumenttype": "coaching",
     },
     {
         "code": "BHV-TRAINING",
@@ -234,7 +263,6 @@ PRODUCTTYPEN = [
         "organisatie": ("VEILIGHEIDSREGIO", "Veiligheidsregio", "Den Haag"),
         "keywords": ["bhv-ers", "medewerkers"],
         "duur": "2 dagen",
-        "instrumenttype": "training",
     },
     {
         "code": "INSPECTIEDIENST",
@@ -246,7 +274,6 @@ PRODUCTTYPEN = [
         "organisatie": ("TUV-NEDERLAND", "TUV Nederland", "Best"),
         "keywords": ["gebouweigenaren", "installatiebeheerders"],
         "duur": "1 week",
-        "instrumenttype": "coaching",
     },
     {
         "code": "FINANCIELE-INTAKE",
@@ -258,7 +285,6 @@ PRODUCTTYPEN = [
         "organisatie": ("GEMEENTE-DEN-HAAG", "Gemeente Den Haag", "Den Haag"),
         "keywords": ["bijstandsgerechtigden", "minima"],
         "duur": "2 weken",
-        "instrumenttype": "financiele_ondersteuning",
     },
 ]
 
@@ -285,7 +311,10 @@ for spec in PRODUCTTYPEN:
     # Also for a producttype from before the facet existed.
     pt.facetwaarden.add(*[facetwaarde(naam) for naam in spec["doelcategorieen"]])
     ensure_parameter(pt, "startStatus", "actief")
-    ensure_parameter(pt, "instrumenttype", spec["instrumenttype"])
+    if pt.toegestane_statussen != TOEGESTANE_STATUSSEN or pt.verbruiksobject_schema_id != VERBRUIKSOBJECT.id:
+        pt.toegestane_statussen = TOEGESTANE_STATUSSEN
+        pt.verbruiksobject_schema = VERBRUIKSOBJECT
+        pt.save()
     print(f"[openproduct-reference-data] Producttype {spec['code']}: actie {START_ACTIE} {ensure_start_actie(pt)}")
 
 if not VERZOEK_OBJECTTYPE:

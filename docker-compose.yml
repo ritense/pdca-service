@@ -19,9 +19,11 @@
 # 8081), plugin host samples (8090-8108), module databases (33xx, 543xx),
 # opensearch (3920x) and rabbitmq (4567x, 5567x).
 #
-# Open Plan has no published Docker image yet, so it is built from GitHub source
-# (pinned commit) on first `docker compose up`; subsequent runs use the cached
-# image. Open Product, Open Klant and Open Organisatie are pulled from Docker
+# Open Plan is built from GitHub source, pinned on a commit, on first
+# `docker compose up` (Maykin publishes only a moving `latest` image);
+# subsequent runs use the cached image. When the pin moves to a commit that
+# rewrote Open Plan's migrations, start from a fresh database:
+# `docker compose down -v`, then rebuild (`up -d --build`). Open Product, Open Klant and Open Organisatie are pulled from Docker
 # Hub. The app never calls the registers itself: it reaches them through GZAC
 # and the register plugins (openplan, openproduct, openklant, openorganisatie).
 # A plugin host running in Docker on this machine reaches the registers at
@@ -97,7 +99,7 @@ services:
 
   openplan-init:
     build:
-      context: https://github.com/maykinmedia/open-plan.git#b1f945de592a5e5e0f1a6c993d30138db36eaa59
+      context: https://github.com/maykinmedia/open-plan.git#1052f29ef9c54cac6a7dfa131e5579c09b1b69ec
     image: pdca/openplan:local
     environment: &openplan-env
       DJANGO_SETTINGS_MODULE: openplan.conf.pdca_dev
@@ -131,7 +133,7 @@ services:
 
   openplan:
     build:
-      context: https://github.com/maykinmedia/open-plan.git#b1f945de592a5e5e0f1a6c993d30138db36eaa59
+      context: https://github.com/maykinmedia/open-plan.git#1052f29ef9c54cac6a7dfa131e5579c09b1b69ec
     image: pdca/openplan:local
     environment: *openplan-env
     volumes:

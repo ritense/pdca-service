@@ -5,7 +5,7 @@
 # Provisions:
 #   1. a fixed DRF token for the admin superuser (the local development token
 #      the openplan plugin's configuration screen starts with,
-#      plugins/openplan/frontend/config.tsx);
+#      plugins/openplan/ui/config.tsx);
 #   2. the reference data in reference_data.py (also runnable on its own on
 #      environments that keep their own tokens).
 #

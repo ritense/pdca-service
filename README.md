@@ -64,7 +64,7 @@ In two steps instead: `docker compose up -d`, then `./gradlew bootRun`.
 
 | Service | Address | Notes |
 |---|---|---|
-| Open Plan | <http://localhost:7501> | built from GitHub source on first `up` (no published image; pinned commit); admin `admin`/`admin` |
+| Open Plan | <http://localhost:7501> | built from GitHub source on first `up`, pinned on a commit (Maykin publishes only a moving `latest` image); Plannen API v1; admin `admin`/`admin` |
 | Open Product | <http://localhost:7502> | `maykinmedia/open-product:1.10.0`; admin `admin`/`admin` |
 | pdca-database | localhost:7503 | PostgreSQL 17 for the overlay (db/user/password `pdca`) |
 | Open Klant | <http://localhost:7504> | `maykinmedia/open-klant:2.19.1` (linux/amd64, emulated on Apple silicon); admin `admin`/`admin` |
@@ -74,12 +74,15 @@ In two steps instead: `docker compose up -d`, then `./gradlew bootRun`.
 
 The `*-init` one-shot containers migrate, create the admin users, provision
 fixed dev API tokens (matching the register plugins' local defaults;
-`docker/*/init.py`) and seed the reference data (`docker/*/reference_data.py`):
-plantypen, doeltypen (fixed uuids; category `Hoofddoel` marks hoofddoel
-types, the other categories are the doelcategorieën) and instrumenttypen in
-Open Plan, in Open Product the facettype `doelcategorie` with those
-categories as its values and the producttypen with their themas, facet
-values and `StartInstrument` actie, and in Open Organisatie the medewerkers
+`docker/*/init.py`) and seed the reference data (`docker/*/reference_data.py`),
+all with fixed uuids: in Open Plan the domeinen, one configuratie per plan
+case type (*Werk en participatie*, *Renovatie object*) and per configuratie
+its positietypen, hoofddoeltypen (doeltypen), subdoeltypen (each with the
+`doelcategorie` facet values it offers products for as `facetten` URNs) and
+the evaluatietype *Evaluatiegesprek*; in Open Product the facettype
+`doelcategorie` with those values and the producttypen with their themas,
+facet values, `StartInstrument` actie, allowed product statuses and
+verbruiksobject schema; and in Open Organisatie the medewerkers
 the demo intakes name (Sanne Jansen, Mark de Boer, Peter Bakker, Karin
 Visser and colleagues), each with a functie in an organisatorische eenheid;
 the external partners of the demos (Werkse!, Brandweer NL,
@@ -109,7 +112,7 @@ Goede), `123456782` (Jan van Dijk), `999990019` (Fatima El Amrani),
 `234567892` (contact person for object plans). The
 `intake-werk-participatie` aanmelding generates a fresh elfproef-valid bsn
 per run instead, because an inwoner may hold only one active plan per plan
-case type; Open Plan gets a persoon for any bsn on the fly.
+case type.
 
 ## Running it in GZAC
 
@@ -326,6 +329,11 @@ Open Organisatie needs no reference data: a real environment holds its own
 medewerkers (synchronised through SCIM). `docker/openorganisatie/reference_data.py`
 seeds the demo medewerkers the dev intakes name, for a demo environment only.
 
+The Open Plan seed brings the types with its fixed uuids in line on every
+run (names, configuratie links, facetten); types an environment adds itself
+are left alone. A plan case type finds its configuratie by name
+(`configuratieNaam` in PDCA Beheer).
+
 Rerunning the Open Product seed with the variable updates the existing
 `StartInstrument` acties (also from the shape before Open Product 1.10) and
 tags the seeded producttypen with the facettype `doelcategorie`. With
@@ -334,6 +342,15 @@ tags the seeded producttypen with the facettype `doelcategorie`. With
 `PDCA_OBJECTEN_URL` is the Objecten API the acties name as their url.
 
 ### Upgrade notes
+
+- **Open Plan with Plannen API v1** — Open Plan moves to a model of plan →
+  subject → positie → doel → subdoel with evaluaties, and its migrations were
+  rewritten upstream: every environment starts with a **fresh Open Plan
+  database and a fresh PDCA database** (locally `docker compose down -v`);
+  existing plans are not carried over. Seed the new reference data in Open
+  Plan and rerun the Open Product seed (the facet values get fixed uuids,
+  the instrument producttypen their allowed statuses and verbruiksobject
+  schema).
 
 - **Signed host contract** — the app refuses unsigned calls from GZAC and
   direct browser calls. An existing GZAC registration keeps working only

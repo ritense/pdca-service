@@ -518,7 +518,7 @@ signature or GZAC's answers about a user.
 | Persoon of a plan | Open Plan | created from the bsn when Open Plan does not know it |
 | Doelen: hoofddoel and subdoelen, hierarchy (`doel.hoofdDoel`), doeltype, status, resultaat, `toelichtingResultaat` | Open Plan | the plan's hoofddoel is its actief doel of a hoofddoel type; no overlay copy |
 | Instruments: titel, status, startdatum, `product` URN, `zaak` (instrument dossier URN), instrumenttype | Open Plan | managed by the instrument dossier (§6.2) |
-| Reference data: doeltypen (category `Hoofddoel` marks hoofddoel types, the other categories are the doelcategorieën a subdoel offers products for), plantypen, instrumenttypen | Open Plan | seeded in the dev stack |
+| Reference data: domeinen, configuraties (one per plan case type), and per configuratie its positietypen, doeltypen (the hoofddoelen), subdoeltypen (their `facetten` are the `doelcategorie` facet values they offer products for) and evaluatietypen | Open Plan | seeded with fixed uuids (`docker/openplan/reference_data.py`) |
 | Medewerkers with their functies, and the organisatorische eenheden those functies belong to | Open Organisatie | read-only; the app keeps them for a minute at a time (the directory, §6.9) |
 | Producttypen, their `doelcategorie` facet values and doelgroep, the `StartInstrument` actie and parameters `startStatus`/`instrumenttype` | Open Product | decide what can be requested and how (§6.2) |
 | Contactmomenten (planned and taken place) with onderwerpobject and betrokkene partij; their `inhoud` is the klantbeeld entry | Open Klant | klantcontacten (§6.4) |
