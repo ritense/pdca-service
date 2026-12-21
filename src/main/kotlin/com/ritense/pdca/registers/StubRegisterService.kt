@@ -21,14 +21,14 @@ import org.springframework.stereotype.Service
 
 /**
  * Display-only stub data for registers that are NOT part of this
- * integration: BRP persoonsgegevens (Open Plan only stores bsn +
- * klant/persoonsprofiel URNs) and an objectenregister. In a full Common
+ * integration: BRP persoonsgegevens (an Open Plan subject only stores the
+ * bsn and the klant URN) and an objectenregister. In a full Common
  * Ground deployment these would be Haal Centraal BRP and the Objecten API.
  * Served to the frontend by [RegisterStubController] and used for the
  * subject of a new plan dossier.
  *
- * The bsn's are 11-proef-valid test numbers matching the demo personen
- * seeded into Open Plan by docker/openplan/init.py. Being demo data, the
+ * The bsn's are 11-proef-valid test numbers matching the demo personen of
+ * the bundled intake case types. Being demo data, the
  * stubs answer only with `pdca.display-stubs.enabled` (PDCA_DISPLAY_STUBS,
  * set for local development and demos, off by default); otherwise every
  * lookup finds nothing, so the bundles show the subject's id and no new
