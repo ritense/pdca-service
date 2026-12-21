@@ -2119,10 +2119,10 @@ Details, versions and the manual setup steps:
 
 | Bundle (`frontend/src/`) | Manifest key | GZAC surface | Purpose |
 |---|---|---|---|
-| `plan-overview` | `plan-overview` | case tab *Planoverzicht* | plan header and actions, KPIs, plan data, hoofddoel, betrokkenen |
+| `plan-overview` | `plan-overview` | case tab *Planoverzicht* | plan header and status actions, KPIs, plan data (positie, hoofddoel), betrokkenen |
 | `plan-goals` | `plan-goals` | case tab *Doelen* | hoofddoel and subdoelen with their voortgang and toelichting, instruments with their notes, acties |
 | `plan-evaluations` | `plan-evaluations` | case tab *Evaluaties* | planned and past evaluations with their evaluatieverslag, start of an evaluation |
-| `pdca-admin` | `pdca-admin` | page *PDCA Beheer* | case configuration per case type |
+| `pdca-admin` | `pdca-admin` | page *PDCA Beheer* | case configuration per case type, including its Open Plan configuratie |
 | `create-plan` | `create-plan` | task form | prefilled plan creation from an intake (§6.1) |
 | `evaluation-panel` | `evaluation` | side panel | the running evaluation (§6.5); once completed, its evaluatieverslag and planning the next one |
 
@@ -2177,42 +2177,68 @@ bundles, so nothing is loaded from third parties.
   the browser (`listAll`) read at most 20 pages; a longer listing fails
   instead of showing part of it, like the backend's pager (§7.2).
 - **Every source has its own state** (`useResource`: data, error, loading,
-  reload). What a page cannot work without (the plan, the doeltypen, the
-  voortgangsstatussen, the case configuration) fails the page with a retry
-  (`LaadFout`); an optional part says in place that it could not be loaded
-  (`NietGeladen`) — for example no "Instrument aanvragen" menu while the
-  requestable producttypen are unknown.
+  reload). What a page cannot work without (the plan and its structure,
+  the voortgangsstatussen, the case configuration) fails the page with a
+  retry (`LaadFout`); an optional part says in place that it could not be
+  loaded (`NietGeladen`) — for example no "Instrument aanvragen" menu while
+  the requestable producttypen are unknown, or no type choices while the
+  configuratie's types are unknown.
+- **The plan's structure** is read top-down through the proxy: the plan,
+  then with the subject from the plan details (§10.1) its positie
+  (`positie?subject__uuid`), the hoofddoel under it (`doel?positie__uuid`)
+  and the subdoelen under that (`subdoel?doel__uuid`); `usePlanData` returns
+  them as `structuur`, the subdoelen in the overlay's `sortering`. The
+  plan's instruments come from the backend in one call
+  (`GET /instrumenten?planUuid`, §6.2), never from Open Product directly.
+- **Type lists** come per plan case type: `GET /configuratie/{caseKey}`
+  gives the Open Plan configuratie, then `laadPlanTypen`/`usePlanTypen`
+  read its doeltypen and subdoeltypen (`configuraties__uuid`) and its
+  positietypen (the full list, filtered in the browser on their
+  `configuraties`).
 - **Shared hooks** — `usePlanVoorDossier` behind `PlanDossierPagina` (the
   frame of the three plan tabs; 404 = no plan yet), `usePlanData` (the parts
   of a plan a tab needs, in parallel), `useEvaluatieSessie`,
   `useOpenVerzoeken`, `useDocumenten` (the plan's documents, §13.3),
-  `useCaseConfig`, and `useSubmit` (blocks a second submit; a failure stays
+  `useCaseConfig`, `usePlanTypen`, and `useSubmit` (blocks a second submit; a failure stays
   in the modal or form).
 - **Dates** (`shared/dates.ts`) — a plain date is a calendar day and never
   converted; a datetime shows its local date and time.
 
 ### 13.3 Behaviour that matters for correctness
 
-- **Dossier-managed instruments** show their status and the **Dossier**
-  button, never Afronden or Afbreken (§6.2), and the close-plan modal
-  blocks while one runs.
+- **Instruments are products managed by their dossier** (§6.2): a row
+  shows the product status (*Gepland* for gereed, *Gestart* for actief,
+  *Afgerond* for verlopen — *Niet behaald* with resultaat `gefaald` —,
+  *Afgebroken* for ingetrokken), its hours and the **Dossier** button (to
+  `/cases/<key>/document/<id>` from the instrument's dossier), never
+  Afronden or Afbreken. A gereed one offers *Starten*. The close-plan modal
+  blocks while one is gereed or actief.
 - **Subdoel abort and removal** follow the backend rule (§6.3): the modal
-  names what still runs under the subdoel — each actief instrument (and
-  whether its dossier manages it), open aanvraag and open actie task — and
-  says how to end it, and offers no confirm until nothing runs.
+  names what still runs under the subdoel — each gereed or actief
+  instrument, open aanvraag and open actie task — and says how to end it,
+  and offers no confirm until nothing runs.
 - **Subdoelen order** — above the list a *Sorteren op* choice: startdatum
-  (the default, oldest first), beoogde einddatum or title, each ascending
+  (the default, oldest first; the beoogde startdatum while the subdoel has
+  not started), beoogde einddatum or naam, each ascending
   or descending; a subdoel without the date goes last, ties keep the order
   the subdoelen were added in (`sortering`, `plan-goals/subdoelVolgorde.ts`). The choice is the
   viewer's own and lasts while the tab is open: the sandboxed iframe has no
   storage of its own. Each subdoel card shows both dates (*Start* and
-  *Beoogd*), and adding or editing a subdoel sets both.
-- **Plan lock** (§6.7) — past concept and outside the user's evaluation of
-  the plan, the tabs disable what is locked, with the hint *"Wijzig je
-  tijdens een evaluatie"*: on the Doelen tab "Subdoel toevoegen", a
-  subdoel's Afronden, Bewerken, Afbreken and Verwijderen and "Instrument
-  aanvragen", with a *Plan vastgesteld* notice; on the Planoverzicht the
-  toelichting bij het hoofddoel and the status menu's way back to concept.
+  *Beoogd*), and adding or editing a subdoel sets both (the beoogde
+  einddatum strictly after the beoogde startdatum).
+- **Plan lock** (§6.7) — while the plan's status is not `concept` and
+  outside the user's evaluation of the plan, the tabs disable what is
+  locked, with the hint *"Wijzig je tijdens een evaluatie"*: on the Doelen
+  tab "Subdoel toevoegen", a subdoel's Afronden, Bewerken, Afbreken and
+  Verwijderen and "Instrument aanvragen", with a *Plan vastgesteld* notice;
+  on the Planoverzicht the toelichting bij het hoofddoel and the positie.
+- **Plan status** is Open Plan's (*Concept*, *Vastgesteld*, *Gepauzeerd*,
+  *Afgerond*, *Afgebroken*). The status menu offers the one step that
+  applies — *Vaststellen* in concept, *Pauzeren* when vastgesteld,
+  *Hervatten* when paused — plus *Afronden* and *Afbreken* while the plan
+  is open and *Heractiveren* once it is closed; each is a backend use case
+  (§6.3). The plan header shows naam, status, positie, the beoogde
+  einddatum and, once closed, the einddatum and reason.
 - **Acties** (§6.8) — the actie modal says the actie becomes a task in the
   dossier's task list with its title, description and deadline, which are
   fixed from then on. An actie with a task shows its status and *Taak in
@@ -2223,7 +2249,7 @@ bundles, so nothing is loaded from third parties.
   only when the subdoel has requestable producttypen; the empty list says
   which of the two applies. Choosing a product asks its startdatum (today
   by default, no past dates): the button reads *Nu aanvragen* for today on
-  a plan past concept and *Plannen* otherwise, and the text says when the
+  a vastgesteld plan and *Plannen* otherwise, and the text says when the
   instrument is requested. An instrument row shows its startdatum. A
   `formulier` product (`startSoort`: the type of its StartInstrument actie
   in the producttype listing the page already loads; the backend decides)
@@ -2238,7 +2264,7 @@ bundles, so nothing is loaded from third parties.
   header counts the subdoel's instruments by the status they show, only the
   statuses that occur (*"Instrumenten (1 gestart, 1 aangevraagd, 2
   gepland)"*, open verzoeken as aangevraagd). A gepland row's menu offers *Startdatum wijzigen*,
-  *Nu aanvragen* (past concept) and *Verwijderen*, locked like the
+  *Nu aanvragen* (vastgesteld) and *Verwijderen*, locked like the
   requests (§6.7); a refused one shows *"Niet aangevraagd: <reden>"* with
   *Opnieuw proberen*. Aborting or removing the subdoel says they are
   dropped, closing the plan warns that they lapse. In an evaluation the
@@ -2256,12 +2282,25 @@ bundles, so nothing is loaded from third parties.
   When the Objecten API cannot be read the page says so instead.
 - **Lifecycle actions are use cases** (§6.3): every button that changes a
   status calls one backend endpoint; the close-plan modal shows the
-  afsluitcheck first. A closed doel shows its register status and no
-  voortgangsstatus, only its interne and externe toelichting.
-- **Plangegevens** on the Planoverzicht edit only the casemanager (one
-  of the betrokkenen) and the toelichting bij het hoofddoel; hoofddoel,
-  subdoelgroep and positie come from the intake and are read-only. Editing
-  a subdoel shows its doeltype read-only.
+  afsluitcheck first. A closed subdoel shows its register status and no
+  voortgangsstatus, only its interne and externe notitie (the subdoel's
+  `notitieIntern`/`notitieExtern`, written through the doeldetails). A
+  subdoel completed as niet behaald is `afgebroken` in Open Plan and shows
+  as *Afgebroken* with its reason.
+- **Plangegevens** on the Planoverzicht edit the casemanager (one of the
+  betrokkenen), the toelichting bij het hoofddoel (the hoofddoel's
+  `omschrijving`, the bundles' only direct register write, recorded on
+  HOOFDDOEL in an evaluation) and the positie (a positietype of the
+  configuratie, `PUT /plannen/{uuid}/positie`, recorded on POSITIE);
+  hoofddoel and subdoelgroep come from the intake and are read-only.
+  Editing a subdoel shows its subdoeltype read-only.
+- **Instrument catalog** — the producttypen offered under a subdoel are
+  those with a `doelcategorie` facet value its subdoeltype lists in
+  `facetten`, narrowed by the doelgroep of the plan's subject type.
+- **PDCA Beheer** — each plan case type picks its Open Plan configuratie
+  (`configuratieNaam`; the names come from the configuraties the type lists
+  name, with free text when they cannot be read), and the subdoelmapping
+  editor offers that configuratie's doeltypen and subdoeltypen.
 - **Betrokkenen are picked, not typed** (§6.9): the Betrokkenen card and
   the create-plan form choose a medewerker with `MedewerkerKiezer`, a combo
   box that searches `GET /medewerkers?zoek` as the user types (debounced)
@@ -2328,7 +2367,11 @@ bundles, so nothing is loaded from third parties.
   `globalThis.pdfjsWorker`, which makes pdf.js skip `new Worker`) and
   fetches nothing: no wasm decoders, cMaps or standard font data, the
   generated PDFs embed their fonts.
-- **Create-plan form** — each instrument row has an optional startdatum
+- **Create-plan form** — the choice lists are the configuratie's doeltypen,
+  subdoeltypen and positietypen; a hoofddoel needs a positie. The titel
+  defaults to *"Plan – <naam> – <startdatum dd-mm-jjjj>"*; a titel another
+  plan has (400 *"er bestaat al een plan met deze titel"*) shows on the
+  titel field until it changes. Each instrument row has an optional startdatum
   (empty: its subdoel's), and the section says the instruments are planned
   and requested from their startdatum once the plan is vastgesteld. A
   backend refusal is shown above the button and leaves the form usable; a

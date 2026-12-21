@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Button, Layer, OverflowMenu, OverflowMenuItem, Tag } from '@carbon/react';
 import { Checkmark, ChevronDown, Close, Launch } from '@carbon/react/icons';
 import { navigateHost } from '../shared/bridge';
-import { Actie, Doel, IngeplandInstrument, Instrument, OpenVerzoek, ProductType, productTypeByUrn, startSoort } from '../shared/api';
+import { Actie, IngeplandInstrument, OpenVerzoek, PlanInstrument, ProductType, productTypeByUrn, startSoort, Subdoel } from '../shared/api';
 import { formatDate } from '../shared/dates';
-import { actieAfgesloten, actieStatus, heeftOpenTaak, ingeplandStatus, instrumentStatus, priorityLabel } from '../shared/labels';
+import {
+  actieAfgesloten, actieStatus, heeftOpenTaak, ingeplandStatus, instrumentLopend, instrumentStatus, priorityLabel,
+} from '../shared/labels';
 import { VERGRENDELD_HINT } from '../shared/planSlot';
-import { parseDossierUrn } from '../shared/urn';
+import { instrumentNaam } from './doelenActies';
 import type { DoelenHandlers } from './SubdoelCard';
 import type { DoelenModel } from './useDoelenModel';
 import { InstrumentVoortgangNotities } from './VoortgangNotities';
@@ -18,55 +20,50 @@ const VERZOEK_TRAAG_MINUTEN = 10;
 const openDossier = (caseDefinitionKey: string, documentId: string) =>
   navigateHost(`/cases/${caseDefinitionKey}/document/${documentId}`);
 
-/** One instrument under a subdoel: its state actions, its acties and its "Voortgang & notities". */
+/**
+ * One instrument under a subdoel (a product in Open Product): its status,
+ * its acties and its "Voortgang & notities". A gereed instrument can be
+ * started here; its instrument dossier alone completes or cancels it.
+ */
 export function InstrumentRij({ inst, doel, model, producttypen, handlers }: {
-  inst: Instrument; doel: Doel; model: DoelenModel; producttypen: ProductType[] | undefined; handlers: DoelenHandlers;
+  inst: PlanInstrument; doel: Subdoel; model: DoelenModel; producttypen: ProductType[] | undefined; handlers: DoelenHandlers;
 }) {
   const [voortgangOpen, setVoortgangOpen] = useState(false);
-  const pt = producttypen ? productTypeByUrn(producttypen, inst.product) : undefined;
-  const idet = model.detailsVanInstrument(inst.uuid);
-  const status = instrumentStatus(inst, idet);
-  const actief = inst.status === 'actief';
-  const gepland = actief && idet?.uitvoeringsStatus === 'GEPLAND';
+  const pt = producttypen?.find(p => p.uuid === inst.producttypeUuid || (!!inst.producttypeCode && p.code === inst.producttypeCode));
+  const idet = inst.details ?? undefined;
+  const status = instrumentStatus(inst);
+  const lopend = instrumentLopend(inst);
+  const gereed = inst.status === 'gereed';
+  const naam = instrumentNaam(inst);
   const acties = model.actiesVanInstrument(inst.uuid);
-  // Instrument created by an instrument dossier: the zaak register field
-  // carries that dossier's URN, and that dossier alone completes or cancels it.
-  const dossierRef = parseDossierUrn(inst.zaak);
+  const dossier = inst.dossier?.caseDefinitionKey ? { ...inst.dossier, caseDefinitionKey: inst.dossier.caseDefinitionKey } : null;
   return (
     <div className="pdca-instrument">
       <div className="pdca-action-row">
         <div className="pdca-row-main">
-          <span className="pdca-text-wrap">{inst.titel}</span>
+          <span className="pdca-text-wrap">{naam}</span>
           {pt && <span className="pdca-meta-text">— {pt.organisaties[0]?.organisatie.naam || pt.code}{pt.themas[0] ? ` · ${pt.themas[0].naam}` : ''}</span>}
-          {inst.startdatum && <span className="pdca-meta-text">· start {formatDate(inst.startdatum)}</span>}
-          {idet?.urenBesteed != null && <Tag size="sm" type="cool-gray">{idet.urenBesteed} uur</Tag>}
+          {inst.startDatum && <span className="pdca-meta-text">· start {formatDate(inst.startDatum)}</span>}
+          {inst.uren != null && <Tag size="sm" type="cool-gray">{inst.uren} uur</Tag>}
           {idet?.effectiviteitScore != null && <Tag size="sm" type="teal">effectiviteit {idet.effectiviteitScore}/5</Tag>}
         </div>
         <div className="pdca-row-actions">
           <Tag size="sm" type={status.tag}>{status.label}</Tag>
-          {dossierRef && (
+          {dossier && (
             <Button size="sm" kind="ghost" renderIcon={Launch} title="Open het instrumentdossier van dit instrument"
-              onClick={() => openDossier(dossierRef.caseDefinitionKey, dossierRef.documentId)}>
+              onClick={() => openDossier(dossier.caseDefinitionKey, dossier.documentId)}>
               Dossier
             </Button>
           )}
-          {gepland && (
+          {gereed && (
             <Button size="sm" kind="ghost" disabled={handlers.busy} onClick={() => handlers.startInstrument(inst)}>Starten</Button>
           )}
-          {actief && !gepland && !dossierRef && (
-            <Button size="sm" kind="ghost" renderIcon={Checkmark} disabled={handlers.busy}
-              onClick={() => handlers.rondInstrumentAf(inst)}>Afronden</Button>
-          )}
-          <OverflowMenu size="sm" flipped aria-label={`Meer acties voor ${inst.titel}`} iconDescription="Meer acties">
-            {actief && (
+          <OverflowMenu size="sm" flipped aria-label={`Meer acties voor ${naam}`} iconDescription="Meer acties">
+            {lopend && (
               <OverflowMenuItem itemText="Actie toevoegen"
                 onClick={() => handlers.nieuweActie({ doelUuid: doel.uuid, instrumentUuid: inst.uuid })} />
             )}
             <OverflowMenuItem itemText="Voortgang & notities" onClick={() => setVoortgangOpen(open => !open)} />
-            {actief && !dossierRef && (
-              <OverflowMenuItem itemText="Afbreken" isDelete hasDivider
-                onClick={() => handlers.breekAf({ kind: 'instrument', uuid: inst.uuid, titel: inst.titel })} />
-            )}
           </OverflowMenu>
         </div>
       </div>
@@ -79,7 +76,7 @@ export function InstrumentRij({ inst, doel, model, producttypen, handlers }: {
       )}
       {voortgangOpen && (
         <InstrumentPanel>
-          <InstrumentVoortgangNotities id={inst.uuid} details={idet}
+          <InstrumentVoortgangNotities inst={inst}
             onSave={handlers.bewaarInstrumentBijwerken(inst)} onSluiten={() => setVoortgangOpen(false)} />
         </InstrumentPanel>
       )}

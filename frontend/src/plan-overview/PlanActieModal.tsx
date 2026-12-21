@@ -5,11 +5,10 @@ import { NietGeladen } from '../shared/Meldingen';
 import { useSubmit } from '../shared/useSubmit';
 import type { PlanActie } from './overzichtActies';
 
-/** "2 lopende subdoelen, 1 instrument en 1 aanvraag" for what is still open; empty when nothing is. */
+/** "2 lopende subdoelen, 1 aanvraag en 1 open taak" for what is still open; empty when nothing is. */
 function openOnderdelen(check: AfsluitCheck): string {
   const delen = [
     check.openSubdoelen > 0 ? `${check.openSubdoelen} ${check.openSubdoelen === 1 ? 'lopend subdoel' : 'lopende subdoelen'}` : null,
-    check.openInstrumenten > 0 ? `${check.openInstrumenten} ${check.openInstrumenten === 1 ? 'lopend instrument' : 'lopende instrumenten'}` : null,
     check.openVerzoeken ? `${check.openVerzoeken} ${check.openVerzoeken === 1 ? 'aanvraag zonder instrument' : 'aanvragen zonder instrument'}` : null,
     check.openTaken > 0 ? `${check.openTaken} ${check.openTaken === 1 ? 'open taak' : 'open taken'}` : null,
   ].filter(Boolean) as string[];
@@ -18,12 +17,11 @@ function openOnderdelen(check: AfsluitCheck): string {
 
 /**
  * Closing or reopening the plan. Before closing, the backend tells what is
- * still open, so the modal can warn; running instrument dossiers block it.
+ * still open, so the modal can warn; running instruments block it.
  */
-export function PlanActieModal({ actie, planUuid, weergaveStatus, onClose, onSubmit }: {
+export function PlanActieModal({ actie, planUuid, onClose, onSubmit }: {
   actie: PlanActie | null;
   planUuid: string;
-  weergaveStatus: string;
   onClose: () => void;
   /** Throws on failure, so the modal keeps the error and stays open. */
   onSubmit: (actie: PlanActie, reden: string) => Promise<void>;
@@ -66,7 +64,7 @@ export function PlanActieModal({ actie, planUuid, weergaveStatus, onClose, onSub
       <div className="pdca-modal-form">
         {fout && <InlineNotification kind="error" title="Opslaan mislukt" subtitle={fout} lowContrast hideCloseButton />}
         {actie === 'heractiveren' ? (
-          <p>Het plan wordt weer actief, met status {weergaveStatus}. De einddatum en de reden van beëindigen vervallen.</p>
+          <p>Het plan wordt weer actief, met status Vastgesteld. De einddatum en de reden van beëindigen vervallen.</p>
         ) : <>
           {checkFout != null && <NietGeladen wat="Wat er nog openstaat" error={checkFout} onRetry={laadCheck} />}
           {geblokkeerd && (

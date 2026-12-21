@@ -9,7 +9,7 @@ import { OverzichtSkeleton } from '../shared/Skeletons';
 import { useEvaluatieSessie } from '../shared/useEvaluatieSessie';
 import { eersteFout } from '../shared/useResource';
 import { KpiTegels } from './KpiTegels';
-import { overzichtActies, PlanActie } from './overzichtActies';
+import { overzichtActies, PlanActie, StatusStap } from './overzichtActies';
 import { PlanActieModal } from './PlanActieModal';
 import { PlanGegevens, RecenteEvaluaties } from './PlanGegevens';
 import { PlanKop, SubjectKaart } from './PlanKop';
@@ -21,7 +21,7 @@ export function PlanOverview() {
   return <PlanDossierPagina skeleton={<OverzichtSkeleton />}>{props => <OverzichtPagina {...props} />}</PlanDossierPagina>;
 }
 
-function OverzichtPagina({ documentId, plan, details, setPlan, setDetails }: PlanPaginaProps) {
+function OverzichtPagina({ documentId, plan, details, setPlan }: PlanPaginaProps) {
   const overzicht = useOverzicht(plan, details);
   /** The user's running evaluation; while it is on this plan, every change here is recorded in it. */
   const evaluatie = useEvaluatieSessie(documentId);
@@ -37,21 +37,25 @@ function OverzichtPagina({ documentId, plan, details, setPlan, setDetails }: Pla
       : <OverzichtSkeleton />;
   }
 
-  const { betrokkenen } = model.data;
+  const { betrokkenen, structuur } = model.data;
   const casemanager = betrokkenen.find(b => b.isPrimary) ?? null;
-  const acties = overzichtActies(plan, details, betrokkenen);
-  const vergrendeld = isVergrendeld(plan.uuid, details, model.planStatusOpties, evaluatie.session);
+  const positietypen = overzicht.typen.data?.positietypen;
+  const acties = overzichtActies(plan, structuur, betrokkenen, positietypen);
+  const vergrendeld = isVergrendeld(plan, evaluatie.session);
   const setBetrokkenen = (lijst: typeof betrokkenen) => overzicht.planData.mutate(d => ({ ...d!, betrokkenen: lijst }));
+  const setStructuur = (wijziging: Partial<typeof structuur>) =>
+    overzicht.planData.mutate(d => ({ ...d!, structuur: { ...d!.structuur, ...wijziging } }));
 
   const showSuccess = (msg: string) => {
     setSuccessMsg(msg);
     setTimeout(() => setSuccessMsg(null), 3000);
   };
 
-  const weergaveStatus = async (status: string) => {
+  const statusStap = async (stap: StatusStap) => {
     try {
-      setDetails(await acties.weergaveStatus(status));
-      showSuccess('Planstatus gewijzigd naar ' + status);
+      const { plan: bijgewerkt, melding } = await acties.statusStap(stap);
+      setPlan(bijgewerkt);
+      showSuccess(melding);
     } catch (e) {
       setError('Planstatus wijzigen mislukt: ' + foutmelding(e));
     }
@@ -71,17 +75,22 @@ function OverzichtPagina({ documentId, plan, details, setPlan, setDetails }: Pla
       {evaluatie.session?.planUuid === plan.uuid && <EvaluatieBanner />}
       {evaluatie.fout != null && <NietGeladen wat="Je lopende evaluatie" error={evaluatie.fout} onRetry={evaluatie.opnieuw} />}
 
-      <PlanKop plan={plan} details={details} casemanager={casemanager} planStatusOpties={model.planStatusOpties}
-        vergrendeld={vergrendeld} onWeergaveStatus={weergaveStatus} onPlanActie={setPlanActie} />
-      <SubjectKaart plan={plan} subject={overzicht.subject} />
+      <PlanKop plan={plan} details={details} positie={structuur.positie?.naam} casemanager={casemanager}
+        onStatusStap={statusStap} onPlanActie={setPlanActie} />
+      <SubjectKaart details={details} subject={overzicht.subject} />
       <KpiTegels model={model} />
 
       <div className="pdca-content-grid">
         <div>
-          <PlanGegevens plan={plan} details={details} model={model} casemanager={casemanager} vergrendeld={vergrendeld}
+          {overzicht.typen.error != null && (
+            <NietGeladen wat="De positietypen van het plan" error={overzicht.typen.error} onRetry={overzicht.typen.reload} />
+          )}
+          <PlanGegevens details={details} model={model} positietypen={positietypen} casemanager={casemanager}
+            vergrendeld={vergrendeld}
             onSave={async (veld, waarde) => {
               const resultaat = await acties.bewaarVeld(veld, waarde);
-              if ('plan' in resultaat) setPlan(resultaat.plan);
+              if ('hoofddoel' in resultaat) setStructuur({ hoofddoel: resultaat.hoofddoel });
+              else if ('positie' in resultaat) setStructuur({ positie: resultaat.positie });
               else setBetrokkenen(resultaat.betrokkenen);
               showSuccess('Wijziging opgeslagen');
             }} />
@@ -101,7 +110,7 @@ function OverzichtPagina({ documentId, plan, details, setPlan, setDetails }: Pla
         </div>
       </div>
 
-      <PlanActieModal actie={planActie} planUuid={plan.uuid} weergaveStatus={details.weergaveStatus || 'Concept'}
+      <PlanActieModal actie={planActie} planUuid={plan.uuid}
         onClose={() => setPlanActie(null)}
         onSubmit={async (actie, reden) => {
           const { plan: bijgewerkt, melding } = await acties.planActie(actie, reden);

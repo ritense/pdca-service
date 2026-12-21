@@ -4,9 +4,8 @@ import {
   TextArea, Tile,
 } from '@carbon/react';
 import { CenterCircle, Document, Edit, Group, Milestone, UserFollow, type CarbonIconType } from '@carbon/react/icons';
-import type { Betrokkene, Klantcontact, Plan, PlanDetails } from '../shared/api';
+import type { Betrokkene, Klantcontact, PlanDetails, Positietype } from '../shared/api';
 import { formatDate } from '../shared/dates';
-import { doelTypeNaam } from '../shared/labels';
 import { VERGRENDELD_HINT } from '../shared/planSlot';
 import { useSubmit } from '../shared/useSubmit';
 import type { PlanVeld } from './overzichtActies';
@@ -15,7 +14,7 @@ import type { OverzichtModel } from './useOverzicht';
 const betrokkeneNaam = (b: Betrokkene) => (b.bekend ? [b.naam, b.functie].filter(Boolean).join(' · ') : 'Onbekende medewerker');
 
 interface VeldDefinitie {
-  key: PlanVeld | 'hoofddoel' | 'subdoelgroep' | 'beginPositie';
+  key: PlanVeld | 'hoofddoel' | 'subdoelgroep';
   label: string;
   emptyText: string;
   /** Carbon icon marking the field in the list. */
@@ -29,21 +28,22 @@ interface VeldDefinitie {
   placeholder?: string;
   /** Shown instead of the edit button when the field cannot be edited yet. */
   hint?: string;
-  /** Set when the plan is created from the intake; shown without edit button. */
+  /** Set when the plan is created from the intake and never edited here; shown without edit button. */
   readOnly?: boolean;
 }
 
 /**
- * The plan fields. Only the casemanager (one of the plan's betrokkenen)
- * and the explanation for the inwoner are edited here — the explanation,
- * once the plan is locked, only during an evaluation; hoofddoel,
- * subdoelgroep and positie are set when the plan is created from the intake
- * and shown read-only.
+ * The plan fields. The casemanager (one of the plan's betrokkenen), the
+ * explanation for the inwoner (the hoofddoel's omschrijving) and the
+ * positie are edited here — the latter two, once the plan is locked, only
+ * during an evaluation; hoofddoel and subdoelgroep are set when the plan is
+ * created from the intake and shown read-only.
  */
-export function PlanGegevens({ plan, details, model, casemanager, vergrendeld, onSave }: {
-  plan: Plan;
+export function PlanGegevens({ details, model, positietypen, casemanager, vergrendeld, onSave }: {
   details: PlanDetails;
   model: OverzichtModel;
+  /** The positietypen of the plan's configuratie; undefined while they are not loaded. */
+  positietypen: Positietype[] | undefined;
   casemanager: Betrokkene | null;
   /** The plan's locked parts cannot change now (see isVergrendeld). */
   vergrendeld: boolean;
@@ -54,15 +54,17 @@ export function PlanGegevens({ plan, details, model, casemanager, vergrendeld, o
   const [waarde, setWaarde] = useState('');
   const { saving, fout, submit, reset } = useSubmit();
   const betrokkenen = model.data.betrokkenen;
+  const { positie, hoofddoel } = model.data.structuur;
+  const positietypeUuid = positie?.positietype?.uuid ?? positietypen?.find(t => t.naam === positie?.naam)?.uuid;
 
   const velden: VeldDefinitie[] = [
     {
       key: 'hoofddoel', label: 'Hoofddoel', emptyText: 'Nog geen hoofddoel gekozen', icon: CenterCircle, tint: 'blue',
-      value: model.hoofddoelType?.uuid || '', display: doelTypeNaam(model.hoofddoelType), readOnly: true,
+      value: hoofddoel?.naam, readOnly: true,
     },
     {
       key: 'notitie', label: 'Toelichting bij hoofddoel', emptyText: 'Geen toelichting', icon: Document, tint: 'green',
-      value: plan.notitie, hint: vergrendeld ? VERGRENDELD_HINT : undefined,
+      value: hoofddoel?.omschrijving, readOnly: !hoofddoel, hint: hoofddoel && vergrendeld ? VERGRENDELD_HINT : undefined,
     },
     {
       key: 'casemanager', label: 'Casemanager', emptyText: 'Nog geen casemanager', icon: UserFollow,
@@ -77,8 +79,13 @@ export function PlanGegevens({ plan, details, model, casemanager, vergrendeld, o
       value: details.subdoelgroep, readOnly: true,
     },
     {
-      key: 'beginPositie', label: 'Positie', emptyText: 'Nog niet gezet', icon: Milestone, tint: 'cyan',
-      value: details.beginPositie, readOnly: true,
+      key: 'positie', label: 'Positie', emptyText: 'Nog niet gezet', icon: Milestone, tint: 'cyan',
+      value: positietypeUuid ?? '', display: positie?.naam ?? '',
+      options: positietypen?.map(t => ({ value: t.uuid, text: t.naam })),
+      placeholder: '-- Kies een positie --',
+      readOnly: !positie,
+      hint: !positie ? undefined : vergrendeld ? VERGRENDELD_HINT
+        : !positietypen ? 'De positietypen zijn niet geladen.' : undefined,
     },
   ];
 
@@ -133,7 +140,7 @@ export function PlanGegevens({ plan, details, model, casemanager, vergrendeld, o
                     </div>
                   </Stack>
                 ) : <>
-                  <span className={`pdca-veld-waarde${veld.value ? '' : ' empty'}`}>
+                  <span className={`pdca-veld-waarde${(veld.display ?? veld.value) ? '' : ' empty'}`}>
                     {(veld.display ?? veld.value) || veld.emptyText}
                   </span>
                   <span className="pdca-veld-label">{veld.label}</span>

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, InlineNotification, Layer, Select, SelectItem, Tag } from '@carbon/react';
 import { ArrowRight, ChevronRight } from '@carbon/react/icons';
-import { CompletedEvaluation, ContactmomentDetails, Doel, DocumentAanvraag, Klantcontact, pdca } from '../shared/api';
+import { CompletedEvaluation, ContactmomentDetails, DocumentAanvraag, Klantcontact, pdca, Subdoel } from '../shared/api';
 import { jsonLijst } from '../shared/caseConfig';
 import { formatDate, formatTime } from '../shared/dates';
 import { Evaluatieverslag } from '../shared/Evaluatieverslag';
@@ -122,7 +122,7 @@ export function ContactmomentKaart({
   verslagMaken: boolean;
   /** Makes the evaluatieverslag of the evaluation session (again). */
   onMaakVerslag: (sessieId: string) => Promise<unknown>;
-  subdoelen: Doel[];
+  subdoelen: Subdoel[];
   /** Starting is not possible while an evaluation runs or one is being started. */
   startenUit: boolean;
   onStart: () => void;
@@ -183,7 +183,7 @@ export function ContactmomentKaart({
 
 /** An actiepunt of a contactmoment, which can become an actie under one of the plan's subdoelen. */
 function Actiepunt({ id, tekst, contactmomentUuid, subdoelen }: {
-  id: string; tekst: string; contactmomentUuid: string; subdoelen: Doel[];
+  id: string; tekst: string; contactmomentUuid: string; subdoelen: Subdoel[];
 }) {
   const [doelUuid, setDoelUuid] = useState('');
   const [resultaat, setResultaat] = useState<{ kind: 'success' | 'error'; tekst: string } | null>(null);
@@ -191,7 +191,7 @@ function Actiepunt({ id, tekst, contactmomentUuid, subdoelen }: {
     if (!doelUuid) return;
     try {
       await pdca.acties.create({ doelUuid, title: tekst, contactmomentUuid });
-      setResultaat({ kind: 'success', tekst: `Actie aangemaakt onder "${subdoelen.find(d => d.uuid === doelUuid)?.titel ?? 'het doel'}"` });
+      setResultaat({ kind: 'success', tekst: `Actie aangemaakt onder "${subdoelen.find(d => d.uuid === doelUuid)?.naam ?? 'het doel'}"` });
     } catch (e) {
       setResultaat({ kind: 'error', tekst: 'Actie aanmaken mislukt: ' + foutmelding(e) });
     }
@@ -202,7 +202,7 @@ function Actiepunt({ id, tekst, contactmomentUuid, subdoelen }: {
       <Select id={`ap-doel-${id}`} size="sm" labelText="" hideLabel className="pdca-actiepunt-doel" value={doelUuid}
         onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setDoelUuid(e.target.value)}>
         <SelectItem value="" text="Maak actie onder doel..." />
-        {subdoelen.filter(d => d.status !== 'geannuleerd').map(d => <SelectItem key={d.uuid} value={d.uuid} text={d.titel} />)}
+        {subdoelen.filter(d => d.status !== 'afgebroken').map(d => <SelectItem key={d.uuid} value={d.uuid} text={d.naam} />)}
       </Select>
       <Button size="sm" kind="ghost" renderIcon={ArrowRight} disabled={!doelUuid} onClick={maakActie}>Maak actie</Button>
     </Layer>

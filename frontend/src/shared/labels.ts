@@ -1,24 +1,18 @@
 /**
- * Labels for the Open Plan status domain (actief/afgerond/geannuleerd,
- * resultaat behaald/gefaald), the local PDCA actie workflow and the other
- * domain values the plan tabs show.
+ * Labels for the register statuses (plan, doel and subdoel in Open Plan,
+ * instrument products in Open Product), the local PDCA actie workflow and
+ * the other domain values the plan tabs show.
  */
 
-import { DOELCATEGORIE_FACET, type VoortgangBetekenis, type VoortgangStatusOptie } from './types';
+import type { DoelStatus, SubjectSoort, VoortgangBetekenis, VoortgangStatusOptie } from './types';
 import { isVerlopen } from './dates';
-import { parseSubject } from './urn';
+import { facetwaardeUuid } from './urn';
 
 const PRIORITY_LABELS: Record<string, string> = {
   HIGH: 'Hoog', NORMAL: 'Normaal', LOW: 'Laag',
 };
 
-/** Plantype = the dienstverlening the plan falls under. */
-const DIENSTVERLENING_LABELS: Record<string, string> = {
-  werk: 'Terug naar werk', pip: 'Inburgering (PIP)', inkomen: 'Inkomensondersteuning',
-};
-
 export function priorityLabel(s: string): string { return PRIORITY_LABELS[s] || s; }
-export function dienstverleningLabel(s: string): string { return DIENSTVERLENING_LABELS[s] || s; }
 
 /** Carbon tag colours (the `type` of a Carbon Tag). */
 export type TagKleur =
@@ -40,38 +34,43 @@ const NIET_BEHAALD: StatusWeergave = { label: 'Niet behaald', tag: 'red' };
 /**
  * The lifecycle shared by hoofddoel, subdoel and instrument (an actie
  * follows it too, see actieStatus): Gepland -> Gestart -> Afgerond |
- * Afgebroken, and Niet behaald for afgerond with resultaat gefaald. The
- * register knows only actief/afgerond/geannuleerd; for actief the caller
- * decides between Gepland and Gestart.
+ * Afgebroken. Open Plan names the end of a doel behaald; a doel that is not
+ * behaald is afgebroken with its toelichting.
  */
-function levenscyclus(
-  item: { status: string; resultaat?: string | null }, gestart: boolean,
-): StatusWeergave {
-  if (item.status === 'geannuleerd') return AFGEBROKEN;
-  if (item.status === 'afgerond') return item.resultaat === 'gefaald' ? NIET_BEHAALD : AFGEROND;
-  return gestart ? GESTART : GEPLAND;
+const DOEL_STATUSSEN: Record<DoelStatus, StatusWeergave> = {
+  gepland: GEPLAND, gestart: GESTART, behaald: AFGEROND, afgebroken: AFGEBROKEN,
+};
+
+/** Whether a (sub)doel still runs: gepland or gestart. */
+export function isLopend(doel: { status: string }): boolean {
+  return doel.status === 'gepland' || doel.status === 'gestart';
+}
+
+/** Status of a subdoel or the hoofddoel. */
+export function doelStatus(doel: { status: string }): StatusWeergave {
+  return DOEL_STATUSSEN[doel.status as DoelStatus] ?? { label: doel.status, tag: 'gray' };
 }
 
 /**
- * Status of a subdoel or the hoofddoel. An active subdoel is Gestart once
- * its overlay uitvoeringsstatus says so and Gepland until then; an active
- * hoofddoel is Gestart unless its overlay explicitly says Gepland.
+ * Status of an instrument, from its product in Open Product: gereed is
+ * Gepland, actief Gestart, verlopen Afgerond (Niet behaald when its result
+ * is gefaald) and ingetrokken Afgebroken.
  */
-export function doelStatus(
-  doel: { status: string; resultaat?: string | null },
-  details?: { uitvoeringsStatus?: string | null } | null,
-  hoofddoel = false,
+export function instrumentStatus(
+  instrument: { status: string | null; details?: { resultaat?: string | null } | null },
 ): StatusWeergave {
-  const uitvoering = details?.uitvoeringsStatus;
-  return levenscyclus(doel, hoofddoel ? uitvoering !== 'GEPLAND' : uitvoering === 'GESTART');
+  switch (instrument.status) {
+    case 'gereed': return GEPLAND;
+    case 'actief': return GESTART;
+    case 'verlopen': return instrument.details?.resultaat === 'gefaald' ? NIET_BEHAALD : AFGEROND;
+    case 'ingetrokken': return AFGEBROKEN;
+    default: return { label: instrument.status || 'Onbekend', tag: 'gray' };
+  }
 }
 
-/** Status of an instrument: an active one is Gestart unless its overlay says Gepland. */
-export function instrumentStatus(
-  instrument: { status: string; resultaat?: string | null },
-  details?: { uitvoeringsStatus?: string | null } | null,
-): StatusWeergave {
-  return levenscyclus(instrument, details?.uitvoeringsStatus !== 'GEPLAND');
+/** Whether an instrument still runs (gereed or actief): its instrument dossier has to end it. */
+export function instrumentLopend(instrument: { status: string | null }): boolean {
+  return instrument.status === 'gereed' || instrument.status === 'actief';
 }
 
 /**
@@ -128,15 +127,22 @@ export function heeftOpenTaak(actie: { status: string; taakProcessInstanceId?: s
   return !!actie.taakProcessInstanceId && !actieAfgesloten(actie);
 }
 
-/**
- * Status of a plan: while it runs (register actief) its configured
- * weergavestatus (Concept, Vastgesteld, ...); a closed plan is Afgerond or
- * Afgebroken (register geannuleerd).
- */
-export function planStatus(status: string, weergaveStatus?: string | null): StatusWeergave {
-  if (status === 'afgerond') return AFGEROND;
-  if (status === 'geannuleerd') return AFGEBROKEN;
-  return { label: weergaveStatus || 'Concept', tag: 'blue' };
+const PLAN_STATUSSEN: Record<string, StatusWeergave> = {
+  concept: { label: 'Concept', tag: 'cool-gray' },
+  vastgesteld: { label: 'Vastgesteld', tag: 'blue' },
+  pauze: { label: 'Gepauzeerd', tag: 'warm-gray' },
+  afgerond: AFGEROND,
+  afgebroken: AFGEBROKEN,
+};
+
+/** Status of a plan in Open Plan: concept, vastgesteld, pauze, afgerond or afgebroken. */
+export function planStatus(status: string): StatusWeergave {
+  return PLAN_STATUSSEN[status] ?? { label: status, tag: 'gray' };
+}
+
+/** Whether a plan is closed (afgerond or afgebroken): only heractiveren is left. */
+export function planGesloten(plan: { status: string }): boolean {
+  return plan.status === 'afgerond' || plan.status === 'afgebroken';
 }
 
 /**
@@ -169,49 +175,25 @@ export function aantal(n: number, enkelvoud: string, meervoud: string): string {
   return `${n} ${n === 1 ? enkelvoud : meervoud}`;
 }
 
-/**
- * Doeltype register: DoelType.doelType carries the name
- * of the fixed, defined doel; the category "Hoofddoel" marks hoofddoel
- * types and every other category is a doelcategorie (below).
- */
-type DoelTypeLike = { uuid: string; doelType: string; categorieen: { naam: string }[] };
-
-/** Marker category separating hoofddoel types from subdoel types. */
-const HOOFDDOEL_CATEGORIE = 'Hoofddoel';
-
-export function doelTypeNaam(doelType: DoelTypeLike | undefined): string {
-  return doelType?.doelType || '';
-}
-
-export function isHoofddoelType(doelType: DoelTypeLike): boolean {
-  return doelType.categorieen?.some(c => c.naam === HOOFDDOEL_CATEGORIE) ?? false;
-}
-
-export function hoofddoelTypen(doeltypen: DoelTypeLike[]): DoelTypeLike[] {
-  return doeltypen.filter(isHoofddoelType);
-}
-
-export function subdoelTypen(doeltypen: DoelTypeLike[]): DoelTypeLike[] {
-  return doeltypen
-    .filter(t => !isHoofddoelType(t))
-    .sort((a, b) => a.doelType.localeCompare(b.doelType));
+/** Register types by naam, A–Z. */
+export function opNaam<T extends { naam: string }>(typen: T[]): T[] {
+  return [...typen].sort((a, b) => a.naam.localeCompare(b.naam));
 }
 
 /**
  * The subdoeltypen that may be chosen under a hoofddoel: the case config's
  * subdoelmapping (PhaseConfig.subdoelMapping, a JSON object keyed by
- * hoofddoeltype name) narrows the register's subdoeltypen. The register
- * cannot relate two doeltypen, so the catalog lives in the case config until
- * Open Plan models it.
+ * hoofddoeltype naam) narrows the subdoeltypen of the configuratie. Open
+ * Plan does not relate a doeltype to subdoeltypen, so that lives in the
+ * case config.
  *
  * Unscoped — all subdoeltypen — when there is no mapping, no hoofddoel, or
- * no entry for this hoofddoel: the same "empty = always" convention as the
- * categories of a doeltype.
+ * no entry for this hoofddoel ("empty = always").
  */
-export function subdoelTypenVoorHoofddoel(
-  doeltypen: DoelTypeLike[], hoofddoelNaam: string | null | undefined, subdoelMapping?: string | null,
-): DoelTypeLike[] {
-  const alle = subdoelTypen(doeltypen);
+export function subdoelTypenVoorHoofddoel<T extends { naam: string }>(
+  subdoeltypen: T[], hoofddoelNaam: string | null | undefined, subdoelMapping?: string | null,
+): T[] {
+  const alle = opNaam(subdoeltypen);
   if (!hoofddoelNaam || !subdoelMapping?.trim()) return alle;
   let toegestaan: string[] | undefined;
   try {
@@ -220,52 +202,35 @@ export function subdoelTypenVoorHoofddoel(
     return alle; // malformed config must not empty the choice list
   }
   if (!toegestaan?.length) return alle;
-  return alle.filter(t => toegestaan.includes(t.doelType));
+  return alle.filter(t => toegestaan.includes(t.naam));
 }
 
-type ProductTypeLike = { facetwaarden: { naam: string; actief: boolean; facet_type: { naam: string } }[]; doelgroep?: string };
+type ProductTypeLike = { facetwaarden: { uuid: string; actief: boolean }[]; doelgroep?: string };
 
-/**
- * Categories of a doeltype: its categories minus the Hoofddoel marker (W&P
- * portfolio themes in the inwonerdomein, own categories in the
- * objectdomein). A producttype carries the categories it is offered under
- * as values of the facettype `doelcategorie`, by the same names.
- */
-export function doelTypeCategorieen(doelType: DoelTypeLike | undefined): string[] {
-  return (doelType?.categorieen ?? []).map(c => c.naam).filter(n => n !== HOOFDDOEL_CATEGORIE);
-}
-
-/** The doelcategorieën of a producttype: its active values of the facettype `doelcategorie` (name matched case-insensitively, as the catalog is loaded). */
-export function doelcategorieenVan(producttype: ProductTypeLike): string[] {
-  return producttype.facetwaarden
-    .filter(f => f.actief && f.facet_type.naam.toLowerCase() === DOELCATEGORIE_FACET)
-    .map(f => f.naam);
+/** The doelcategorieën of a subdoeltype: the facet value uuids its `facetten` name. */
+export function doelcategorieenVan(subdoeltype: { facetten?: { urn: string }[] } | undefined): string[] {
+  return (subdoeltype?.facetten ?? []).map(f => facetwaardeUuid(f.urn)).filter((u): u is string => !!u);
 }
 
 /**
- * The producttypen that fit under a doel: a doelcategorie among the
- * doeltype's categories, within the doelgroep of the plan subject. A
- * doeltype without categories scopes nothing and a producttype without
- * doelgroep fits everywhere ("empty = always").
+ * The producttypen that fit under a subdoel: an active facet value among
+ * the subdoeltype's doelcategorieën, within the doelgroep of the plan
+ * subject. A subdoeltype without doelcategorieën scopes nothing and a
+ * producttype without doelgroep fits everywhere ("empty = always").
  */
 export function producttypenVoorDoel<T extends ProductTypeLike>(
-  producttypen: T[], doelType: DoelTypeLike | undefined, doelgroep?: string,
+  producttypen: T[], subdoeltype: { facetten?: { urn: string }[] } | undefined, doelgroep?: string,
 ): T[] {
-  const categorieen = doelTypeCategorieen(doelType);
+  const categorieen = doelcategorieenVan(subdoeltype);
   return producttypen.filter(p =>
     (!doelgroep || !p.doelgroep || p.doelgroep === doelgroep) &&
-    (categorieen.length === 0 || doelcategorieenVan(p).some(c => categorieen.includes(c))));
+    (categorieen.length === 0 || p.facetwaarden.some(f => f.actief && categorieen.includes(f.uuid))));
 }
 
-/**
- * Open Product doelgroep of a plan subject, read from the domeinregister URN
- * (a persoon or object URN, see `urn.ts`); undefined for a plan without
- * subject, which scopes nothing.
- */
-export function doelgroepVoorSubject(domeinregister: string | null | undefined): string | undefined {
-  const subject = parseSubject(domeinregister);
-  if (subject?.kind === 'persoon') return 'burgers';
-  if (subject?.kind === 'object') return 'bedrijven_en_instellingen';
+/** Open Product doelgroep of a plan subject; undefined without subject, which scopes nothing. */
+export function doelgroepVoorSubject(subjectType: SubjectSoort | null | undefined): string | undefined {
+  if (subjectType === 'PERSON') return 'burgers';
+  if (subjectType === 'OBJECT') return 'bedrijven_en_instellingen';
   return undefined;
 }
 
@@ -289,9 +254,9 @@ export function doelBalkKleur(
 }
 
 /**
- * Names of the lifecycle statuses a doel shows (register status plus
- * gepland/gestart); a voortgangsstatus may not reuse them. "Behaald" is no
- * lifecycle label and may be one. Mirrors VoortgangStatusOptie in the backend.
+ * Names of the lifecycle statuses a doel shows; a voortgangsstatus may not
+ * reuse them. "Behaald" is no lifecycle label and may be one. Mirrors
+ * VoortgangStatusOptie in the backend.
  */
 export const GERESERVEERDE_STATUSNAMEN = ['gepland', 'gestart', 'afgerond', 'afgebroken', 'niet behaald'];
 
@@ -302,7 +267,7 @@ function codeAlsNaam(code: string): string {
 }
 
 /**
- * Voortgangsstatus of an active subdoel or hoofddoel (overlay
+ * Voortgangsstatus of a running subdoel or hoofddoel (overlay
  * DoelDetails.voortgangStatus), looked up in the plan's list. A status that
  * was removed from the list keeps showing, in gray.
  */
@@ -342,10 +307,8 @@ const WIJZIGING_LABELS: Record<string, string> = {
   PRODUCT_FORMULIER_GEOPEND: 'Formulier geopend voor instrument',
   INSTRUMENT_STARTDATUM: 'Startdatum instrument',
   INGEPLAND_VERWIJDERD: 'Gepland instrument verwijderd',
-  HOOFDDOEL_GEWISSELD: 'Hoofddoel gewisseld',
   HOOFDDOEL_TOELICHTING: 'Toelichting bij hoofddoel',
   PLAN_STATUS: 'Status plan',
-  WEERGAVESTATUS: 'Planstatus',
   POSITIE: 'Positie',
   SUBDOELGROEP: 'Subdoelgroep',
   CASEMANAGER: 'Casemanager',
@@ -362,7 +325,7 @@ const TEKST_WIJZIGINGEN = new Set([
 export function wijzigingHeeftReden(soort: string): boolean { return !TEKST_WIJZIGINGEN.has(soort); }
 
 const SUBJECT_TYPE_LABELS: Record<string, string> = {
-  PLAN: 'Plan', HOOFDDOEL: 'Hoofddoel', SUBDOEL: 'Subdoel', INSTRUMENT: 'Instrument', ACTIE: 'Actie',
+  PLAN: 'Plan', POSITIE: 'Positie', HOOFDDOEL: 'Hoofddoel', SUBDOEL: 'Subdoel', INSTRUMENT: 'Instrument', ACTIE: 'Actie',
 };
 
 export function subjectTypeLabel(s: string): string { return SUBJECT_TYPE_LABELS[s] || s; }

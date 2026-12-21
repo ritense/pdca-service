@@ -2,7 +2,8 @@
  * Endpoints of the create-plan task form (on the shared HTTP client): the
  * prefill from the intake dossier's content and the one-call plan creation.
  * A refusal is an `HttpError` carrying the backend's own `detail` (unknown
- * hoofddoel, positie outside the register, the one-active-plan rule), so the
+ * hoofddoel, positie outside the configuratie, the one-active-plan rule, a
+ * titel that is taken), so the
  * form can tell a refusal (4xx) from an interrupted creation (409 "wordt al
  * aangemaakt", 5xx, no answer) that a retry completes.
  */
@@ -26,10 +27,8 @@ export interface PlanPrefill {
   startdatum?: string;
   streefEinddatum?: string;
   beginPositie?: string;
-  dienstverlening?: string;
   hoofddoel?: string;
   subdoelgroep?: string;
-  weergaveStatus?: string;
   doelen?: Record<string, unknown>[];
   instrumenten?: Record<string, unknown>[];
   contactmomenten?: Record<string, unknown>[];
@@ -45,7 +44,11 @@ export interface PlanPrefillResponse {
   prefill?: PlanPrefill | null;
 }
 
+/** Status of an intake subdoel; an afgerond one is behaald unless its `resultaat` is gefaald. */
 export type DoelStatus = 'gepland' | 'gestart' | 'afgerond';
+
+/** The backend's reason when the titel is taken: plan titles are unique in Open Plan. */
+export const TITEL_BESTAAT = 'er bestaat al een plan met deze titel';
 export type EvaluatieStatus = 'gepland' | 'afgerond';
 
 export interface PlanIntakeRequest {
@@ -56,10 +59,9 @@ export interface PlanIntakeRequest {
   subjectNaam: string | null;
   titel: string;
   notitie: string;
-  dienstverlening: string | null;
+  /** Doeltype naam of the hoofddoel; it needs a beginPositie (positietype naam). */
   hoofddoel: string;
   subdoelgroep: string | null;
-  weergaveStatus: string | null;
   beginPositie: string | null;
   startdatum: string | null;
   streefEinddatum: string | null;
@@ -68,7 +70,7 @@ export interface PlanIntakeRequest {
   })[];
   /**
    * Instrumenten the plan gets as gepland: producttype code, subdoel
-   * (doeltype name; empty = the first) and startdatum (null = the subdoel's).
+   * (subdoeltype name; empty = the first) and startdatum (null = the subdoel's).
    */
   instrumenten: { product: string; doel: string; startdatum: string | null }[];
   contactmomenten: (Record<string, unknown> & { datum: string; status: EvaluatieStatus; notitie: string })[];

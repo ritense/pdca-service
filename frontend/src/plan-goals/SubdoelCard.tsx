@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Button, InlineNotification, Layer, OverflowMenu, OverflowMenuItem, Tag } from '@carbon/react';
 import { Add, Checkmark, ChevronRight } from '@carbon/react/icons';
-import type { Doel, IngeplandInstrument, Instrument, OpenVerzoek, ProductType } from '../shared/api';
+import type { Doel, IngeplandInstrument, OpenVerzoek, PlanInstrument, ProductType, Subdoel } from '../shared/api';
 import { formatDate, isVerlopen } from '../shared/dates';
-import { aantal, doelBalkKleur, doelStatus, instrumentenTelling, instrumentStatus } from '../shared/labels';
+import {
+  aantal, doelBalkKleur, doelStatus, instrumentenTelling, instrumentStatus, isLopend, planGesloten,
+} from '../shared/labels';
 import { NietGeladen } from '../shared/Meldingen';
 import { VERGRENDELD_HINT } from '../shared/planSlot';
 import type { Resource } from '../shared/useResource';
@@ -21,15 +23,14 @@ export interface DoelenHandlers {
   vergrendeld: boolean;
   /** The plan is still in concept: nothing is requested yet, every chosen instrument is gepland. */
   planInConcept: boolean;
-  startDoel: (doel: Doel) => void;
-  rondDoelAf: (doel: Doel) => void;
-  bewerkDoel: (doel: Doel) => void;
+  startDoel: (doel: Subdoel) => void;
+  rondDoelAf: (doel: Subdoel) => void;
+  bewerkDoel: (doel: Subdoel) => void;
   breekAf: (target: NonNullable<AfbreekTarget>) => void;
-  verwijderDoel: (doel: Doel) => void;
+  verwijderDoel: (doel: Subdoel) => void;
   nieuweActie: (ctx: ActieContext) => void;
   actieStatus: (id: string, actie: string) => void;
-  startInstrument: (inst: Instrument) => void;
-  rondInstrumentAf: (inst: Instrument) => void;
+  startInstrument: (inst: PlanInstrument) => void;
   /** A product chosen under "Instrument aanvragen"; its startdatum is asked next. */
   kiesProduct: (producttype: ProductType, doelUuid: string) => void;
   wijzigIngepland: (rij: IngeplandInstrument, naam: string) => void;
@@ -37,8 +38,8 @@ export interface DoelenHandlers {
   verwijderIngepland: (rij: IngeplandInstrument, naam: string) => void;
   /** Retries a gepland instrument the registers refused: from today, or its later date. */
   probeerIngeplandOpnieuw: (rij: IngeplandInstrument, naam: string) => void;
-  bewaarDoelBijwerken: (kind: 'SUBDOEL' | 'HOOFDDOEL', doel: Doel) => (invoer: VoortgangInvoer) => Promise<void>;
-  bewaarInstrumentBijwerken: (inst: Instrument) =>
+  bewaarDoelBijwerken: (kind: 'SUBDOEL' | 'HOOFDDOEL', doel: Doel | Subdoel) => (invoer: VoortgangInvoer) => Promise<void>;
+  bewaarInstrumentBijwerken: (inst: PlanInstrument) =>
     (registratie: RegistratieInvoer | null, notities: Notities | null) => Promise<void>;
 }
 
@@ -47,7 +48,7 @@ export interface DoelenHandlers {
  * time moves on: once it has passed on a doel that still runs, it is marked
  * verlopen instead of blocked.
  */
-function BeoogdDatum({ datum, lopend }: { datum?: string; lopend: boolean }) {
+function BeoogdDatum({ datum, lopend }: { datum?: string | null; lopend: boolean }) {
   if (!datum) return null;
   const verlopen = lopend && isVerlopen(datum);
   return (
@@ -57,31 +58,31 @@ function BeoogdDatum({ datum, lopend }: { datum?: string; lopend: boolean }) {
   );
 }
 
-/** The plan's active hoofddoel (the strategy) as a fixed card; it is set when the plan is created from the intake. */
+/** The plan's hoofddoel (the strategy) as a fixed card; it is set when the plan is created from the intake. */
 export function HoofddoelCard({ doel, model, handlers }: { doel: Doel; model: DoelenModel; handlers: DoelenHandlers }) {
   const [open, setOpen] = useState(false);
-  const details = model.detailsVanDoel(doel.uuid);
-  const status = doelStatus(doel, details, true);
-  const balk = doelBalkKleur(status, details?.voortgangStatus, model.voortgangOpties);
+  const voortgang = model.voortgangVan(doel);
+  const status = doelStatus(doel);
+  const balk = doelBalkKleur(status, voortgang.voortgangStatus, model.voortgangOpties);
   return (
     <Layer className={`pdca-goal-card pdca-goal-card--hoofddoel pdca-goal-card--${balk}`}>
       <div className="pdca-goal-header" onClick={() => setOpen(o => !o)}>
         <div className="pdca-row-main">
           <ChevronRight size={16} className={`pdca-chevron${open ? ' pdca-chevron--open' : ''}`} />
           <Tag size="sm" type="high-contrast">Hoofddoel</Tag>
-          <span className="pdca-text-wrap pdca-goal-titel--hoofddoel">{doel.titel}</span>
-          {doel.beschrijving && <span className="pdca-text-ellipsis pdca-goal-beschrijving">— {doel.beschrijving}</span>}
+          <span className="pdca-text-wrap pdca-goal-titel--hoofddoel">{doel.naam}</span>
+          {doel.omschrijving && <span className="pdca-text-ellipsis pdca-goal-beschrijving">— {doel.omschrijving}</span>}
         </div>
         <div className="pdca-row-actions">
           {/* The plan's beoogde einddatum: the subdoel dates below are read against it. */}
-          <BeoogdDatum datum={model.details.streefEinddatum} lopend={model.plan.status === 'actief'} />
-          {details?.voortgangStatus && <VoortgangTag code={details.voortgangStatus} opties={model.voortgangOpties} />}
+          <BeoogdDatum datum={model.plan.beoogdeEinddatum} lopend={!planGesloten(model.plan)} />
+          {voortgang.voortgangStatus && <VoortgangTag code={voortgang.voortgangStatus} opties={model.voortgangOpties} />}
           <Tag size="sm" type={status.tag}>{status.label}</Tag>
         </div>
       </div>
       {open && (
         <div className="pdca-goal-body">
-          <DoelVoortgangNotities id={doel.uuid} details={details} metVoortgang opties={model.voortgangOpties}
+          <DoelVoortgangNotities id={doel.uuid} voortgang={voortgang} metVoortgang opties={model.voortgangOpties}
             onSave={handlers.bewaarDoelBijwerken('HOOFDDOEL', doel)} />
         </div>
       )}
@@ -91,7 +92,7 @@ export function HoofddoelCard({ doel, model, handlers }: { doel: Doel; model: Do
 
 /** One subdoel: its state actions, acties, instruments with their open requests and geplande ones, and voortgang & notes. */
 export function SubdoelCard({ doel, model, producttypen, verzoeken, ingepland, handlers }: {
-  doel: Doel;
+  doel: Subdoel;
   model: DoelenModel;
   producttypen: Resource<ProductType[]>;
   verzoeken: Resource<OpenVerzoek[]>;
@@ -99,24 +100,25 @@ export function SubdoelCard({ doel, model, producttypen, verzoeken, ingepland, h
   handlers: DoelenHandlers;
 }) {
   const [open, setOpen] = useState(false);
-  const details = model.detailsVanDoel(doel.uuid);
+  const voortgang = model.voortgangVan(doel);
   const acties = model.actiesVan(doel.uuid);
   const instrumenten = model.instrumentenVan(doel.uuid);
   const openVerzoeken = verzoekenVan(verzoeken.data, doel.uuid);
   const geplande = ingeplandVan(ingepland.data, doel.uuid);
-  const status = doelStatus(doel, details);
-  const actief = doel.status === 'actief';
-  const gestart = details?.uitvoeringsStatus === 'GESTART';
+  const status = doelStatus(doel);
+  const actief = isLopend(doel);
+  const gestart = doel.status === 'gestart';
+  const start = doel.startdatum ?? doel.beoogdeStartdatum;
   const aantalActies = model.alleActiesVan(doel.uuid).length;
   // Without the producttypen nothing can be said about what is requestable.
   const aanvraagbaar = producttypen.data ? aanvraagbareProducttypen(model, producttypen.data, doel) : null;
-  const balk = doelBalkKleur(status, actief ? details?.voortgangStatus : null, model.voortgangOpties);
+  const balk = doelBalkKleur(status, actief ? voortgang.voortgangStatus : null, model.voortgangOpties);
   return (
     <Layer className={`pdca-goal-card status-${doel.status} pdca-goal-card--${balk}`}>
       <div className="pdca-goal-header" onClick={() => setOpen(o => !o)}>
         <div className="pdca-row-main pdca-row-main--nowrap">
           <ChevronRight size={16} className={`pdca-chevron${open ? ' pdca-chevron--open' : ''}`} />
-          <span className="pdca-text-wrap pdca-goal-titel">{doel.titel}</span>
+          <span className="pdca-text-wrap pdca-goal-titel">{doel.naam}</span>
         </div>
         <div className="pdca-row-actions">
           {(aantalActies > 0 || instrumenten.length > 0) && (
@@ -126,35 +128,35 @@ export function SubdoelCard({ doel, model, producttypen, verzoeken, ingepland, h
           )}
           {openVerzoeken.length > 0 && <Tag size="sm" type="blue">{aantal(openVerzoeken.length, 'aanvraag', 'aanvragen')} loopt</Tag>}
           {geplande.length > 0 && <Tag size="sm" type="purple">{geplande.length} gepland</Tag>}
-          {doel.startdatum && <span className="pdca-muted-count">Start: {formatDate(doel.startdatum)}</span>}
-          <BeoogdDatum datum={details?.streefEinddatum} lopend={model.plan.status === 'actief' && actief} />
-          {actief && details?.voortgangStatus && <VoortgangTag code={details.voortgangStatus} opties={model.voortgangOpties} />}
+          {start && <span className="pdca-muted-count">Start: {formatDate(start)}</span>}
+          <BeoogdDatum datum={doel.beoogdeEinddatum} lopend={!planGesloten(model.plan) && actief} />
+          {actief && voortgang.voortgangStatus && <VoortgangTag code={voortgang.voortgangStatus} opties={model.voortgangOpties} />}
           <Tag size="sm" type={status.tag}>{status.label}</Tag>
         </div>
       </div>
       {open && (
         <div className="pdca-goal-body">
-          {doel.beschrijving && <p className="pdca-goal-toelichting">{doel.beschrijving}</p>}
-          {doel.status === 'geannuleerd' && doel.toelichtingResultaat && (
+          {doel.omschrijving && <p className="pdca-goal-toelichting">{doel.omschrijving}</p>}
+          {doel.status === 'afgebroken' && doel.toelichtingReden && (
             <InlineNotification className="pdca-notification" kind="warning" title="Afgebroken"
-              subtitle={doel.toelichtingResultaat} lowContrast hideCloseButton />
+              subtitle={doel.toelichtingReden} lowContrast hideCloseButton />
           )}
 
           <div className="pdca-goal-actions">
-            {actief && !gestart && (
+            {doel.status === 'gepland' && (
               <Button size="sm" kind="primary" disabled={handlers.busy} onClick={() => handlers.startDoel(doel)}>Starten</Button>
             )}
-            {actief && gestart && (
+            {gestart && (
               <Button size="sm" kind="primary" renderIcon={Checkmark} disabled={handlers.busy || handlers.vergrendeld}
                 title={handlers.vergrendeld ? VERGRENDELD_HINT : undefined}
                 onClick={() => handlers.rondDoelAf(doel)}>Afronden</Button>
             )}
-            <OverflowMenu size="sm" aria-label={`Meer acties voor ${doel.titel}`} iconDescription="Meer acties">
+            <OverflowMenu size="sm" aria-label={`Meer acties voor ${doel.naam}`} iconDescription="Meer acties">
               <OverflowMenuItem itemText="Bewerken" disabled={handlers.vergrendeld} onClick={() => handlers.bewerkDoel(doel)} />
               {actief && (
                 <OverflowMenuItem itemText="Afbreken" isDelete hasDivider disabled={handlers.vergrendeld}
                   onClick={() => handlers.breekAf({
-                    kind: 'doel', uuid: doel.uuid, titel: doel.titel, lopendWerk: model.lopendWerkVan(doel.uuid, verzoeken.data, 'afbreken'),
+                    uuid: doel.uuid, naam: doel.naam, lopendWerk: model.lopendWerkVan(doel.uuid, verzoeken.data),
                     vervalt: geplande.map(rij => ingeplandNaam(rij, producttypen.data)),
                   })} />
               )}
@@ -178,7 +180,7 @@ export function SubdoelCard({ doel, model, producttypen, verzoeken, ingepland, h
             <div className="pdca-section-title">
               <span>
                 Instrumenten ({instrumentenTelling([
-                  ...instrumenten.map(i => instrumentStatus(i, model.detailsVanInstrument(i.uuid)).label),
+                  ...instrumenten.map(i => instrumentStatus(i).label),
                   ...openVerzoeken.map(() => 'Aangevraagd'),
                   ...geplande.map(() => 'Gepland'),
                 ])})
@@ -191,7 +193,7 @@ export function SubdoelCard({ doel, model, producttypen, verzoeken, ingepland, h
                     A product requested through a form opens that form instead. */}
                 {aanvraagbaar && aanvraagbaar.length > 0 && (
                   <ProductMenu producttypen={aanvraagbaar} planInConcept={handlers.planInConcept}
-                    disabled={!actief ? 'Alleen bij een actief doel' : handlers.vergrendeld ? VERGRENDELD_HINT : null}
+                    disabled={!actief ? 'Alleen bij een lopend subdoel' : handlers.vergrendeld ? VERGRENDELD_HINT : null}
                     onKies={p => handlers.kiesProduct(p, doel.uuid)} />
                 )}
               </div>
@@ -219,7 +221,7 @@ export function SubdoelCard({ doel, model, producttypen, verzoeken, ingepland, h
             )}
           </div>
 
-          <DoelVoortgangNotities id={doel.uuid} details={details} metVoortgang={actief} opties={model.voortgangOpties}
+          <DoelVoortgangNotities id={doel.uuid} voortgang={voortgang} metVoortgang={actief} opties={model.voortgangOpties}
             onSave={handlers.bewaarDoelBijwerken('SUBDOEL', doel)} />
         </div>
       )}

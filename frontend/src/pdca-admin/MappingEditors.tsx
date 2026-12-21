@@ -1,26 +1,27 @@
 import React from 'react';
 import { Button, Checkbox, Select, SelectItem, TextInput } from '@carbon/react';
 import { Add, TrashCan } from '@carbon/react/icons';
-import type { DoelType } from '../shared/api';
-import { doelTypeNaam, hoofddoelTypen, subdoelTypen } from '../shared/labels';
+import type { Doeltype, Subdoeltype } from '../shared/api';
 import { MappingRij, PREFILL_VELDEN, STANDAARD_MAPPING, SubdoelMappingRij } from './configForm';
 import { hintStyle } from './LijstEditors';
 
 /**
  * Which subdoeltypen may be chosen under which hoofddoeltype (per case type).
- * Both sides come from the doeltype register, so the mapping is picked rather
- * than typed — it is keyed by name and a typo would silently scope nothing.
- * A hoofddoel without a row keeps all subdoelen available.
+ * Both sides come from the case type's configuratie in Open Plan (its
+ * doeltypen and subdoeltypen), so the mapping is picked rather than typed —
+ * it is keyed by name and a typo would silently scope nothing. A hoofddoel
+ * without a row keeps all subdoelen available.
  */
-export function SubdoelMappingEditor({ rijen, onChange, doeltypen }: {
+export function SubdoelMappingEditor({ rijen, onChange, doeltypen, subdoeltypen }: {
   rijen: SubdoelMappingRij[];
   onChange: (rijen: SubdoelMappingRij[]) => void;
-  doeltypen: DoelType[];
+  doeltypen: Doeltype[];
+  subdoeltypen: Subdoeltype[];
 }) {
-  const hoofddoelen = hoofddoelTypen(doeltypen);
-  const subdoelen = subdoelTypen(doeltypen);
+  const hoofddoelen = doeltypen;
+  const subdoelen = subdoeltypen;
   const gebruikt = rijen.map(r => r.hoofddoel);
-  const vrij = hoofddoelen.filter(h => !gebruikt.includes(doelTypeNaam(h)));
+  const vrij = hoofddoelen.filter(h => !gebruikt.includes(h.naam));
 
   const wijzig = (i: number, deel: Partial<SubdoelMappingRij>) =>
     onChange(rijen.map((r, ri) => (ri === i ? { ...r, ...deel } : r)));
@@ -40,20 +41,20 @@ export function SubdoelMappingEditor({ rijen, onChange, doeltypen }: {
                 onChange={e => wijzig(i, { hoofddoel: e.target.value })}>
                 {!rij.hoofddoel && <SelectItem value="" text="-- kies hoofddoel --" />}
                 {hoofddoelen
-                  .filter(h => doelTypeNaam(h) === rij.hoofddoel || !gebruikt.includes(doelTypeNaam(h)))
-                  .map(h => <SelectItem key={h.uuid} value={doelTypeNaam(h)} text={doelTypeNaam(h)} />)}
+                  .filter(h => h.naam === rij.hoofddoel || !gebruikt.includes(h.naam))
+                  .map(h => <SelectItem key={h.uuid} value={h.naam} text={h.naam} />)}
               </Select>
               <Button size="sm" kind="danger--ghost" renderIcon={TrashCan} iconDescription="Verwijderen" hasIconOnly
                 onClick={() => onChange(rijen.filter((_, ri) => ri !== i))} />
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 8 }}>
               {subdoelen.map(sd => (
-                <Checkbox key={sd.uuid} id={`subdoelmap-${i}-${sd.uuid}`} labelText={doelTypeNaam(sd)}
-                  checked={rij.subdoelen.includes(doelTypeNaam(sd))}
-                  onChange={() => toggle(i, doelTypeNaam(sd))} />
+                <Checkbox key={sd.uuid} id={`subdoelmap-${i}-${sd.uuid}`} labelText={sd.naam}
+                  checked={rij.subdoelen.includes(sd.naam)}
+                  onChange={() => toggle(i, sd.naam)} />
               ))}
               {subdoelen.length === 0 && (
-                <span style={hintStyle}>Geen subdoeltypen in het register.</span>
+                <span style={hintStyle}>Geen subdoeltypen in deze configuratie.</span>
               )}
             </div>
             {rij.subdoelen.length === 0 && (
@@ -65,7 +66,7 @@ export function SubdoelMappingEditor({ rijen, onChange, doeltypen }: {
         ))}
       </div>
       <Button size="sm" kind="tertiary" renderIcon={Add} disabled={vrij.length === 0}
-        onClick={() => onChange([...rijen, { hoofddoel: doelTypeNaam(vrij[0]), subdoelen: [] }])}>
+        onClick={() => onChange([...rijen, { hoofddoel: vrij[0].naam, subdoelen: [] }])}>
         Hoofddoel toevoegen
       </Button>
       {rijen.length > 0 && (

@@ -2,7 +2,6 @@ import React from 'react';
 import { Button, Tag, Tile } from '@carbon/react';
 import { Edit, TrashCan } from '@carbon/react/icons';
 import type { PhaseConfig, VoortgangStatusOptie } from '../shared/api';
-import { jsonLijst } from '../shared/caseConfig';
 import { voortgangStatus } from '../shared/labels';
 import { parseSubdoelMapping, parseVoortgang } from './configForm';
 
@@ -27,9 +26,8 @@ export function ConfigTabel({ configs, standaardVoortgang, onBewerk, onVerwijder
         <thead>
           <tr>
             <th style={thStyle}>Dossiertype</th>
-            <th style={thStyle}>Planstatussen</th>
+            <th style={thStyle}>Configuratie</th>
             <th style={thStyle}>Voortgangsstatussen</th>
-            <th style={thStyle}>Positietypen</th>
             <th style={thStyle}>Subdoelen per hoofddoel</th>
             <th style={{ ...thStyle, textAlign: 'right' }}>Acties</th>
           </tr>
@@ -38,7 +36,6 @@ export function ConfigTabel({ configs, standaardVoortgang, onBewerk, onVerwijder
           {configs.map(cfg => {
             const voortgang = parseVoortgang(cfg.voortgangStatussen);
             const lijst = voortgang ?? standaardVoortgang;
-            const posities = jsonLijst(cfg.positieTypen);
             const subdoelMapping = parseSubdoelMapping(cfg.subdoelMapping);
             return (
               <tr key={cfg.caseDefinitionKey} style={{ borderBottom: '1px solid var(--cds-border-subtle)' }}>
@@ -51,7 +48,9 @@ export function ConfigTabel({ configs, standaardVoortgang, onBewerk, onVerwijder
                   )}
                 </td>
                 <td style={tdStyle}>
-                  <div style={tagsStyle}>{jsonLijst(cfg.planStatussen).map(p => <Tag key={p} size="sm" type="teal">{p}</Tag>)}</div>
+                  {cfg.planCaseDefinitionKey ? <span style={nvtStyle}>n.v.t. (intake)</span>
+                    : cfg.configuratieNaam ? <Tag size="sm" type="teal">{cfg.configuratieNaam}</Tag>
+                    : <span style={nvtStyle}>niet gekozen</span>}
                 </td>
                 <td style={tdStyle}>
                   {cfg.planCaseDefinitionKey ? <span style={nvtStyle}>n.v.t. (intake)</span> : (
@@ -63,12 +62,6 @@ export function ConfigTabel({ configs, standaardVoortgang, onBewerk, onVerwijder
                       {!voortgang && <span style={nvtStyle}>standaard</span>}
                     </div>
                   )}
-                </td>
-                <td style={tdStyle}>
-                  <div style={tagsStyle}>
-                    {posities.length === 0 ? <span style={nvtStyle}>geen (vrije invoer)</span>
-                      : posities.map(p => <Tag key={p} size="sm" type="cyan">{p}</Tag>)}
-                  </div>
                 </td>
                 <td style={tdStyle}>
                   <div style={tagsStyle}>

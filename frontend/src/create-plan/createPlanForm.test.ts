@@ -1,32 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CaseConfig } from '../shared/caseConfig';
-import type { DoelType, Medewerker, ProductType } from '../shared/types';
+import type { Medewerker, ProductType } from '../shared/types';
 import {
   beginState, BetrokkeneRij, EvaluatieRij, FormActie, formReducer, FormState, maakRequest, ontbreekt, Registers, vulVoor, zoekMedewerker,
 } from './createPlanForm';
 
-const doeltype = (doelType: string, categorie = 'Werk'): DoelType => ({
-  uuid: `dt-${doelType}`, doelType, categorieen: [{ uuid: `cat-${categorie}`, naam: categorie }],
-});
+const type = (naam: string) => ({ uuid: `t-${naam}`, naam });
 
 const producttype = (code: string): ProductType => ({
   uuid: `pt-${code}`, code, naam: code, themas: [], organisaties: [], facetwaarden: [], keywords: [], parameters: [],
 });
 
 const REGISTERS: Registers = {
-  plantypen: [{ uuid: 'p1', type: 'Participatie' }, { uuid: 'p2', type: 'Schulddienstverlening' }],
-  doeltypen: [doeltype('Werk vinden', 'Hoofddoel'), doeltype('Cv maken'), doeltype('Taalcursus')],
+  doeltypen: [type('Werk vinden')],
+  subdoeltypen: [type('Cv maken'), type('Taalcursus')],
+  positietypen: [type('Trede 1'), type('Trede 2')],
   producttypen: [producttype('SCHULDHULP'), producttype('TAAL')],
 };
 
 const SANNE: Medewerker = {
   uuid: 'm-1', naam: 'Sanne Jansen', email: 's.jansen@denhaag.nl', telefoon: '', functie: 'Regiebehandelaar', organisatie: 'Werk en Inkomen', actief: true,
-};
-
-const CONFIG: CaseConfig = {
-  planStatussen: [],
-  positieTypen: ['Trede 1', 'Trede 2'],
-  subdoelMapping: null,
 };
 
 const doe = (state: FormState, ...acties: FormActie[]) => acties.reduce(formReducer, state);
@@ -57,7 +49,7 @@ describe('formReducer', () => {
   });
 
   it('moves the default first evaluation along with the startdatum, but not an edited one', () => {
-    const { state } = vulVoor({}, REGISTERS, CONFIG);
+    const { state } = vulVoor({}, REGISTERS);
     const [auto] = state.evaluaties;
     const handmatig: EvaluatieRij = { ...auto, key: 999, datum: '2026-05-01', auto: false };
     const metTwee = { ...state, evaluaties: [auto, handmatig] };
@@ -68,7 +60,7 @@ describe('formReducer', () => {
   });
 
   it('leaves the evaluations alone for an invalid startdatum', () => {
-    const { state } = vulVoor({}, REGISTERS, CONFIG);
+    const { state } = vulVoor({}, REGISTERS);
     const na = doe(state, { type: 'veld', veld: 'startdatum', waarde: '' });
     expect(na.startdatum).toBe('');
     expect(na.evaluaties).toBe(state.evaluaties);
@@ -97,7 +89,7 @@ describe('formReducer', () => {
   });
 
   it('edits one row; editing an evaluation detaches it from the startdatum', () => {
-    const { state } = vulVoor({}, REGISTERS, CONFIG);
+    const { state } = vulVoor({}, REGISTERS);
     const key = state.evaluaties[0].key;
     const na = doe(state, { type: 'wijzigRij', sectie: 'evaluaties', key, wijziging: { notitie: 'Agenda' } });
     expect(na.evaluaties[0]).toMatchObject({ notitie: 'Agenda', auto: false });
@@ -161,15 +153,15 @@ describe('ontbreekt', () => {
       { type: 'toevoegen', sectie: 'subdoelen' },
       { type: 'toevoegen', sectie: 'instrumenten' },
       { type: 'toevoegen', sectie: 'instrumenten' });
-    expect(ontbreekt(state)).toEqual(['BSN', 'titel', 'hoofddoel', 'doel bij 1 subdoel', 'instrumenttype bij 2 instrumenten']);
+    expect(ontbreekt(state)).toEqual(['BSN', 'titel', 'hoofddoel', 'positie', 'doel bij 1 subdoel', 'instrumenttype bij 2 instrumenten']);
     expect(ontbreekt(doe(state, { type: 'subject', subjectType: 'OBJECT' }))[0]).toBe('object-ID');
   });
 
-  it('names a subdoel that starts after its beoogde einddatum', () => {
+  it('names a subdoel that does not start before its beoogde einddatum', () => {
     const { state } = vulVoor({
-      subjectId: '999993653', titel: 'Plan', hoofddoel: 'Werk vinden',
-      doelen: [{ doelType: 'Cv maken', startdatum: '2027-10-01', streefEinddatum: '2027-09-01' }],
-    }, REGISTERS, CONFIG);
+      subjectId: '999993653', titel: 'Plan', hoofddoel: 'Werk vinden', beginPositie: 'Trede 1',
+      doelen: [{ doelType: 'Cv maken', startdatum: '2027-09-01', streefEinddatum: '2027-09-01' }],
+    }, REGISTERS);
     expect(ontbreekt(state)).toEqual(['startdatum vóór de beoogde einddatum bij 1 subdoel']);
     expect(state.open.subdoelen).toBe(true);
   });
@@ -178,17 +170,17 @@ describe('ontbreekt', () => {
     const state = doe(beginState(),
       { type: 'subject', subjectId: ' 999993653 ' },
       { type: 'veld', veld: 'titel', waarde: 'Plan' },
-      { type: 'veld', veld: 'hoofddoel', waarde: 'Werk vinden' });
+      { type: 'veld', veld: 'hoofddoel', waarde: 'Werk vinden' },
+      { type: 'veld', veld: 'beginPositie', waarde: 'Trede 1' });
     expect(ontbreekt(state)).toEqual([]);
   });
 });
 
 describe('vulVoor', () => {
   it('without a prefill: defaults, a first evaluation six weeks after today, and no notice', () => {
-    const { state, melding } = vulVoor({}, REGISTERS, CONFIG);
+    const { state, melding } = vulVoor({}, REGISTERS);
     expect(melding).toBeNull();
     expect(state.startdatum).toBe('2026-01-15');
-    expect(state.dienstverlening).toBe('Participatie');
     expect(state.evaluaties).toHaveLength(1);
     expect(state.evaluaties[0]).toMatchObject({ datum: '2026-02-26', auto: true, status: 'gepland' });
     expect(state.open).toEqual({ subdoelen: true, instrumenten: true, evaluaties: false, betrokkenen: true });
@@ -198,17 +190,17 @@ describe('vulVoor', () => {
     const { state, melding } = vulVoor({
       subjectType: 'PERSON', subjectId: ' 999993653 ', naam: 'Jan', titel: 'Plan Jan', notitie: 'Toelichting',
       startdatum: '2026-01-31T23:30:00Z', streefEinddatum: '2026-06-30', subdoelgroep: 'Jongeren',
-      beginPositie: 'Trede 2', dienstverlening: 'Schulddienstverlening', hoofddoel: 'Werk vinden',
+      beginPositie: 'Trede 2', hoofddoel: 'Werk vinden',
       doelen: [{ doelType: 'Cv maken', beschrijving: 'Cv af', status: 'gestart', voortgang: 50, toelichting: 'blijft' }],
       instrumenten: [{ product: 'TAAL', doel: 'Cv maken', titel: 'genegeerd' }],
       contactmomenten: [{ datum: '2026-02-10T09:00:00', status: 'afgerond', notitie: 'Gesprek', kanaal: 'telefoon' }],
       betrokkenen: [{ naam: 'Piet', email: ' p@example.org ', casemanager: true, telefoon: '06' }],
-    }, REGISTERS, CONFIG);
+    }, REGISTERS);
 
     expect(state).toMatchObject({
       subjectType: 'PERSON', subjectId: '999993653', titel: 'Plan Jan', toelichting: 'Toelichting',
       startdatum: '2026-02-01', streefEinddatum: '2026-06-30', subdoelgroep: 'Jongeren', beginPositie: 'Trede 2',
-      dienstverlening: 'Schulddienstverlening', hoofddoel: 'Werk vinden',
+      hoofddoel: 'Werk vinden',
     });
     expect(state.subdoelen).toEqual([expect.objectContaining({
       doelType: 'Cv maken', beschrijving: 'Cv af', status: 'gestart', extra: { toelichting: 'blijft' },
@@ -223,7 +215,7 @@ describe('vulVoor', () => {
     expect(state.open).toEqual({ subdoelen: false, instrumenten: false, evaluaties: false, betrokkenen: false });
     expect(melding).toEqual({
       soort: 'info',
-      tekst: 'Voorgevuld vanuit de intake van dit dossier (13 velden). Controleer en vul aan waar nodig.',
+      tekst: 'Voorgevuld vanuit de intake van dit dossier (12 velden). Controleer en vul aan waar nodig.',
     });
   });
 
@@ -231,10 +223,10 @@ describe('vulVoor', () => {
     const { state } = vulVoor({
       subjectId: '999993653', titel: 'Plan', hoofddoel: 'Werk vinden', doelen: [{ doelType: 'Cv maken' }],
       instrumenten: [{ product: 'TAAL', doel: 'Cv maken', startdatum: '2027-03-01T00:00:00+01:00' }, { product: 'SCHULDHULP' }],
-    }, REGISTERS, CONFIG);
+    }, REGISTERS);
 
     expect(state.instrumenten.map(i => i.startdatum)).toEqual(['2027-03-01', '']);
-    expect(maakRequest(state, 'doc-1', null, null).instrumenten).toEqual([
+    expect(maakRequest(state, 'doc-1', null).instrumenten).toEqual([
       { product: 'TAAL', doel: 'Cv maken', startdatum: '2027-03-01' },
       { product: 'SCHULDHULP', doel: '', startdatum: null },
     ]);
@@ -242,42 +234,45 @@ describe('vulVoor', () => {
 
   it('does not take over values outside the registers and names them in a warning', () => {
     const { state, melding } = vulVoor({
-      beginPositie: 'Trede 9', dienstverlening: 'Onbekend', hoofddoel: 'Cv maken',
+      beginPositie: 'Trede 9', hoofddoel: 'Cv maken',
       doelen: [{ doelType: 'Vliegen' }],
       instrumenten: [{ product: 'ONBEKEND' }],
-    }, REGISTERS, CONFIG);
+    }, REGISTERS);
 
     expect(state.beginPositie).toBe('');
-    expect(state.dienstverlening).toBe('Participatie');
     expect(state.hoofddoel).toBe('');
     expect(melding?.soort).toBe('warning');
     expect(melding?.tekst).toContain(
-      'Let op: positie "Trede 9", dienstverlening "Onbekend", hoofddoel "Cv maken", subdoel "Vliegen", instrument "ONBEKEND" uit de intake staat niet in het register.');
+      'Let op: positie "Trede 9", hoofddoel "Cv maken", subdoel "Vliegen", instrument "ONBEKEND" uit de intake staat niet in het register.');
   });
 
   it('takes over the startdatum and beoogde einddatum of a subdoel by their date part', () => {
     const { state } = vulVoor({
       doelen: [{ doelType: 'Cv maken', startdatum: '2027-07-01T00:00:00+02:00', streefEinddatum: '2027-08-15' }, { doelType: 'Taalcursus' }],
-    }, REGISTERS, CONFIG);
+    }, REGISTERS);
     expect(state.subdoelen.map(d => [d.startdatum, d.streefEinddatum, d.extra])).toEqual([
       ['2027-07-01', '2027-08-15', {}], ['', '', {}],
     ]);
   });
 
-  it('names the plan after the subject without a titel', () => {
-    expect(vulVoor({ naam: 'Jan' }, REGISTERS, CONFIG).state.titel).toBe('Plan – Jan');
-    expect(vulVoor({}, REGISTERS, CONFIG).state.titel).toBe('');
+  it('names the plan after the subject and its startdatum without a titel', () => {
+    expect(vulVoor({ naam: 'Jan' }, REGISTERS).state.titel).toBe('Plan – Jan – 15-01-2026');
+    expect(vulVoor({ naam: 'Jan', startdatum: '2026-03-01' }, REGISTERS).state.titel).toBe('Plan – Jan – 01-03-2026');
+    expect(vulVoor({ naam: 'Jan', titel: 'Eigen titel' }, REGISTERS).state.titel).toBe('Eigen titel');
+    expect(vulVoor({}, REGISTERS).state.titel).toBe('');
   });
 
   it('keeps only the first casemanager and drops a betrokkene without name or e-mail', () => {
     const { state } = vulVoor({
       betrokkenen: [{ naam: 'A', casemanager: true }, { naam: 'B', casemanager: true }, { naam: 'C', casemanager: 'ja' }, { naam: ' ' }],
-    }, REGISTERS, CONFIG);
+    }, REGISTERS);
     expect(state.betrokkenen.map(b => [b.naam, b.casemanager])).toEqual([['A', true], ['B', false], ['C', false]]);
   });
 
   it('requires a medewerker for every betrokkene before the plan can be created', () => {
-    const { state } = vulVoor({ subjectId: '999993653', titel: 'Plan', hoofddoel: 'Werk vinden', betrokkenen: [{ naam: 'A' }] }, REGISTERS, CONFIG);
+    const { state } = vulVoor({
+      subjectId: '999993653', titel: 'Plan', hoofddoel: 'Werk vinden', beginPositie: 'Trede 1', betrokkenen: [{ naam: 'A' }],
+    }, REGISTERS);
     expect(ontbreekt(state)).toEqual(['medewerker uit Open Organisatie bij 1 betrokkene']);
     const gekozen = doe(state, { type: 'wijzigRij', sectie: 'betrokkenen', key: state.betrokkenen[0].key, wijziging: { medewerker: SANNE } });
     expect(ontbreekt(gekozen)).toEqual([]);
@@ -288,14 +283,14 @@ describe('vulVoor', () => {
     const { state } = vulVoor({
       doelen: [null, 'tekst', { doelType: 'Cv maken', status: 'onbekend' }] as unknown as Record<string, unknown>[],
       contactmomenten: [{ notitie: 'zonder datum' }],
-    }, REGISTERS, CONFIG);
+    }, REGISTERS);
     expect(state.subdoelen).toHaveLength(1);
     expect(state.subdoelen[0].status).toBe('gepland');
     expect(state.evaluaties[0]).toMatchObject({ datum: '', notitie: 'zonder datum' });
   });
 
   it('starts the first evaluation six weeks after a prefilled startdatum', () => {
-    const { state } = vulVoor({ startdatum: '2026-03-01' }, REGISTERS, CONFIG);
+    const { state } = vulVoor({ startdatum: '2026-03-01' }, REGISTERS);
     expect(state.evaluaties[0]).toMatchObject({ datum: '2026-04-12', auto: true });
   });
 });
@@ -306,22 +301,24 @@ describe('maakRequest', () => {
       subjectId: '999993653', titel: ' Plan ', hoofddoel: 'Werk vinden',
       doelen: [{ doelType: 'Cv maken', beschrijving: 'Cv', toelichting: 'blijft', startdatum: '2027-07-01' }],
       betrokkenen: [{ naam: ' Sanne Jansen ', email: ' s.jansen@denhaag.nl ', casemanager: true }, { naam: 'Onbekend' }],
-    }, REGISTERS, CONFIG);
+    }, REGISTERS);
     const zonderDatum = doe(
       doe(state, { type: 'toevoegen', sectie: 'evaluaties' }),
       { type: 'wijzigRij', sectie: 'betrokkenen', key: state.betrokkenen[0].key, wijziging: { medewerker: SANNE } },
     );
 
-    const request = maakRequest(zonderDatum, 'doc-1', 'Jan', 'Actief');
+    const request = maakRequest(zonderDatum, 'doc-1', 'Jan');
     expect(request).toMatchObject({
       documentId: 'doc-1', subjectType: 'PERSON', subjectId: '999993653', subjectNaam: 'Jan', titel: 'Plan',
-      notitie: '', dienstverlening: 'Participatie', hoofddoel: 'Werk vinden', subdoelgroep: null, weergaveStatus: 'Actief',
+      notitie: '', hoofddoel: 'Werk vinden', subdoelgroep: null,
       beginPositie: null, startdatum: '2026-01-15', streefEinddatum: null,
       doelen: [{
         toelichting: 'blijft', doelType: 'Cv maken', beschrijving: 'Cv', status: 'gepland', startdatum: '2027-07-01', streefEinddatum: null,
       }],
       instrumenten: [],
     });
+    expect(request).not.toHaveProperty('dienstverlening');
+    expect(request).not.toHaveProperty('weergaveStatus');
     expect(request.contactmomenten).toEqual([{ datum: '2026-02-26', status: 'gepland', notitie: '' }]);
     expect(request.betrokkenen).toEqual([{ medewerkerUuid: SANNE.uuid, casemanager: true }]);
   });

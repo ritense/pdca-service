@@ -1,14 +1,14 @@
 import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { Accordion, Button, InlineLoading, InlineNotification, Layer } from '@carbon/react';
 import { navigateHost, submitTask } from '../shared/bridge';
-import { FacettypeOntbreekt, type Medewerker, openplan, openproduct, pdca } from '../shared/api';
-import { laadCaseConfig } from '../shared/caseConfig';
-import { foutmelding, HttpError } from '../shared/http';
+import { FacettypeOntbreekt, type Medewerker, openproduct, pdca } from '../shared/api';
+import { laadCaseConfig, laadPlanTypen } from '../shared/caseConfig';
+import { foutmelding, HttpError, isHttpStatus } from '../shared/http';
 import { aantal } from '../shared/labels';
 import { LaadFout } from '../shared/Meldingen';
 import { useInitContext } from '../shared/PdcaRoot';
 import { useResource } from '../shared/useResource';
-import { createPlanApi } from './createPlanApi';
+import { createPlanApi, TITEL_BESTAAT } from './createPlanApi';
 import { beginState, BetrokkeneRij, formReducer, maakRequest, ontbreekt, Registers, vulVoor, zoekMedewerker } from './createPlanForm';
 import { BetrokkenenSectie, EvaluatiesSectie, InstrumentenSectie, SubdoelenSectie } from './LijstSecties';
 import { PlanVeldenSectie } from './PlanVeldenSectie';
@@ -30,17 +30,18 @@ import { SubjectSectie, useSubjectZoeker } from './SubjectSectie';
  */
 
 /**
- * Register choice lists: values are the register names (no uuids); the
- * backend looks them up itself. Without the facettype that scopes the
- * catalog the form offers no instruments (the plan page says what is
- * missing); the plan can still be created.
+ * Register choice lists: the types of the plan case type's configuratie in
+ * Open Plan and the Open Product catalog. Values are the register names (no
+ * uuids); the backend looks them up itself. Without the facettype that
+ * scopes the catalog the form offers no instruments (the plan page says
+ * what is missing); the plan can still be created.
  */
-async function laadRegisters(): Promise<Registers> {
-  const [plantypen, doeltypen, producttypen] = await Promise.all([
-    openplan.plantypen.list(), openplan.doeltypen.list(),
+async function laadRegisters(planCaseDefinitionKey: string): Promise<Registers> {
+  const [typen, producttypen] = await Promise.all([
+    laadPlanTypen(planCaseDefinitionKey),
     openproduct.producttypen.listVoorDoelcategorieen().catch(e => { if (e instanceof FacettypeOntbreekt) return []; throw e; }),
   ]);
-  return { plantypen, doeltypen, producttypen };
+  return { doeltypen: typen.doeltypen, subdoeltypen: typen.subdoeltypen, positietypen: typen.positietypen, producttypen };
 }
 
 /**
@@ -79,9 +80,9 @@ export function CreatePlan() {
   // Without the intake there is nothing to create the plan from, and the
   // backend reads the same dossier when the plan is created.
   const prefill = useResource(documentId ? () => createPlanApi.prefill(documentId) : null, [documentId]);
-  const registers = useResource(laadRegisters, []);
-  /** The plan case type, from the intake case type's configuration; its configuration supplies the lists. */
+  /** The plan case type, from the intake case type's configuration; its configuratie in Open Plan supplies the lists. */
   const caseKey = prefill.data?.planCaseDefinitionKey ?? null;
+  const registers = useResource(caseKey ? () => laadRegisters(caseKey) : null, [caseKey]);
   const caseConfig = useResource(caseKey ? () => laadCaseConfig(caseKey) : null, [caseKey]);
 
   const [state, dispatch] = useReducer(formReducer, undefined, beginState);
@@ -90,6 +91,8 @@ export function CreatePlan() {
   const zoeker = useSubjectZoeker(prefill.data?.prefill);
   const [bezig, setBezig] = useState(false);
   const [fout, setFout] = useState('');
+  /** The titel the backend refused because a plan has it already. */
+  const [bezetteTitel, setBezetteTitel] = useState<string | null>(null);
   const [melding, setMelding] = useState<{ titel: string; tekst?: string } | null>(null);
   const [afronding, setAfronding] = useState<TaakAfronding | null>(null);
   const [afronden, setAfronden] = useState(false);
@@ -99,7 +102,7 @@ export function CreatePlan() {
   useEffect(() => {
     if (toegepast.current || !prefill.data || !registers.data || !caseConfig.data) return;
     toegepast.current = true;
-    const { state: gevuld, melding: m } = vulVoor(prefill.data.prefill ?? {}, registers.data, caseConfig.data);
+    const { state: gevuld, melding: m } = vulVoor(prefill.data.prefill ?? {}, registers.data);
     dispatch({ type: 'vervang', state: gevuld });
     setPrefillMelding(m);
     setKlaar(true);
@@ -151,8 +154,7 @@ export function CreatePlan() {
     const p = prefill.data.prefill;
     const id = state.subjectId.trim();
     const intakeNaam = p && String(p.subjectId ?? '') === id ? p.naam || p.objectNaam || null : null;
-    const request = maakRequest(state, documentId, zoeker.subject?.id === id ? zoeker.subject.naam : intakeNaam,
-      p?.weergaveStatus || caseConfig.data?.planStatussen[0] || null);
+    const request = maakRequest(state, documentId, zoeker.subject?.id === id ? zoeker.subject.naam : intakeNaam);
 
     setBezig(true);
     setFout('');
@@ -178,6 +180,8 @@ export function CreatePlan() {
       // 409: another attempt is still running (its message says to wait). An
       // interrupted attempt (5xx, no answer) is completed by the next one.
       const status = e instanceof HttpError ? e.status : 0;
+      // A taken titel shows on the titel field itself, until it is changed.
+      if (isHttpStatus(e, 400) && e.detail.includes(TITEL_BESTAAT)) setBezetteTitel(request.titel);
       setFout(status === 0 || status >= 500
         ? `${foutmelding(e, 'dossier')} Probeer het opnieuw: wat al is aangemaakt, wordt hergebruikt.`
         : foutmelding(e, 'dossier'));
@@ -218,7 +222,8 @@ export function CreatePlan() {
       )}
       <SubjectSectie subjectType={state.subjectType} subjectId={state.subjectId} poging={state.poging} zoeker={zoeker}
         onChange={deel => dispatch({ type: 'subject', ...deel })} />
-      <PlanVeldenSectie velden={state} registers={registers.data} posities={caseConfig.data.positieTypen} poging={state.poging}
+      <PlanVeldenSectie velden={state} registers={registers.data} poging={state.poging}
+        titelFout={bezetteTitel !== null && state.titel.trim() === bezetteTitel ? 'Er bestaat al een plan met deze titel' : null}
         onChange={(veld, waarde) => dispatch({ type: 'veld', veld, waarde })} />
       <Accordion align="start" className="cp-secties">
         <SubdoelenSectie {...sectieProps} />

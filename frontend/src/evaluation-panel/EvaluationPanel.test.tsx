@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { openklant } from '../shared/api';
 import {
-  currentEvaluationSession, EvaluationSession, listEvaluationChanges, planTitle, updateEvaluationDraft,
+  currentEvaluationSession, EvaluationChange, EvaluationSession, listEvaluationChanges, planTitle, updateEvaluationDraft,
 } from '../shared/evaluationSession';
 import type { Klantcontact } from '../shared/types';
 import { EvaluationPanel } from './EvaluationPanel';
@@ -43,9 +43,9 @@ const draft = vi.mocked(updateEvaluationDraft);
 const opgeslagen = (verwacht: Parameters<typeof updateEvaluationDraft>[0]) =>
   waitFor(() => expect(draft).toHaveBeenCalledWith(verwacht), { timeout: 2500 });
 
-async function gerenderd(s: EvaluationSession = sessie(), klantcontacten: Klantcontact[] = []) {
+async function gerenderd(s: EvaluationSession = sessie(), klantcontacten: Klantcontact[] = [], wijzigingen: EvaluationChange[] = []) {
   vi.mocked(currentEvaluationSession).mockResolvedValue(s);
-  vi.mocked(listEvaluationChanges).mockResolvedValue([]);
+  vi.mocked(listEvaluationChanges).mockResolvedValue(wijzigingen);
   vi.mocked(planTitle).mockResolvedValue('Plan Erika');
   vi.mocked(openklant.klantcontacten.listByPlan).mockResolvedValue(klantcontacten);
   draft.mockResolvedValue(s);
@@ -109,5 +109,22 @@ describe('EvaluationPanel', () => {
 
     expect(await screen.findByText('Bespreken: sollicitaties en budget')).toBeTruthy();
     expect(screen.getByText(/^Geplande evaluatie van /)).toBeTruthy();
+  });
+
+  it('lists a change of the positie and of the toelichting bij het hoofddoel under their own onderdeel', async () => {
+    const wijziging = (extra: Partial<EvaluationChange>): EvaluationChange => ({
+      id: 'w', subjectType: 'PLAN', subjectUuid: 'plan-1', subjectTitel: null, soort: 'PLAN_STATUS',
+      vanWaarde: null, naarWaarde: null, toelichting: null, createdAt: '2026-11-27T10:05:00', ...extra,
+    });
+    await gerenderd(sessie(), [], [
+      wijziging({ id: 'w1', subjectType: 'POSITIE', subjectUuid: 'positie-1', subjectTitel: 'Positie', soort: 'POSITIE',
+        vanWaarde: 'Trede 1', naarWaarde: 'Trede 2' }),
+      wijziging({ id: 'w2', subjectType: 'HOOFDDOEL', subjectUuid: 'doel-1', subjectTitel: 'Werk vinden', soort: 'HOOFDDOEL_TOELICHTING',
+        naarWaarde: 'Erika wil binnen een jaar werk' }),
+    ]);
+
+    expect(await screen.findByText('Positie: Trede 1 → Trede 2')).toBeTruthy();
+    expect(screen.getByText('Werk vinden')).toBeTruthy();
+    expect(screen.getByText('Toelichting bij hoofddoel: Erika wil binnen een jaar werk')).toBeTruthy();
   });
 });

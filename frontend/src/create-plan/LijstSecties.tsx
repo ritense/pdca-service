@@ -5,7 +5,6 @@ import { Add, TrashCan } from '@carbon/react/icons';
 import { heeftStartActie, ProductType, startSoort } from '../shared/api';
 import { formatDate, vandaag } from '../shared/dates';
 import { doelgroepVoorSubject, producttypenVoorDoel, subdoelTypenVoorHoofddoel } from '../shared/labels';
-import { subjectUrn } from '../shared/urn';
 import type { DoelStatus, EvaluatieStatus } from './createPlanApi';
 import { subdoelEinddatumFout, subdoelStartdatumFout } from './createPlanForm';
 import type { FormActie, FormState, InstrumentRij, Registers, Sectie } from './createPlanForm';
@@ -68,7 +67,7 @@ function Rij({ label, onVerwijder, children }: { label: string; onVerwijder: () 
 
 export function SubdoelenSectie(props: SectieProps) {
   const { state, dispatch, registers, subdoelMapping } = props;
-  const opties = subdoelTypenVoorHoofddoel(registers.doeltypen, state.hoofddoel, subdoelMapping).map(t => t.doelType);
+  const opties = subdoelTypenVoorHoofddoel(registers.subdoeltypen, state.hoofddoel, subdoelMapping).map(t => t.naam);
   const wijzig = (key: number, wijziging: Record<string, unknown>) => dispatch({ type: 'wijzigRij', sectie: 'subdoelen', key, wijziging });
   const datumFout = (d: FormState['subdoelen'][number]) => subdoelEinddatumFout(d, state.streefEinddatum);
   return (
@@ -120,7 +119,7 @@ export function SubdoelenSectie(props: SectieProps) {
 export function InstrumentenSectie(props: SectieProps) {
   const { state, dispatch, registers } = props;
   const gekozenSubdoelen = state.subdoelen.map(d => d.doelType).filter(Boolean);
-  const doelgroep = doelgroepVoorSubject(subjectUrn(state.subjectType, state.subjectId.trim()));
+  const doelgroep = doelgroepVoorSubject(state.subjectId.trim() ? state.subjectType : null);
   const productNaam = (code: string) => registers.producttypen.find(p => p.code === code)?.naam ?? code;
   /**
    * The producttypen that can be requested under the row's subdoel, as on
@@ -131,7 +130,7 @@ export function InstrumentenSectie(props: SectieProps) {
    */
   const productOpties = (rij: InstrumentRij): ProductType[] => {
     const doelNaam = rij.doel || gekozenSubdoelen[0];
-    return producttypenVoorDoel(registers.producttypen, registers.doeltypen.find(t => t.doelType === doelNaam), doelgroep)
+    return producttypenVoorDoel(registers.producttypen, registers.subdoeltypen.find(t => t.naam === doelNaam), doelgroep)
       .filter(p => heeftStartActie(p) && startSoort(p) === 'verzoek')
       .sort((a, b) => a.naam.localeCompare(b.naam));
   };

@@ -3,9 +3,8 @@
  * of a PhaseConfig parsed into editable rows, and back into the payload.
  */
 
-import type { PhaseConfig, VoortgangStatusOptie } from '../shared/api';
-import { jsonLijst } from '../shared/caseConfig';
-import { GERESERVEERDE_STATUSNAMEN } from '../shared/labels';
+import type { Doeltype, PhaseConfig, Positietype, Subdoeltype, VoortgangStatusOptie } from '../shared/api';
+import { GERESERVEERDE_STATUSNAMEN, opNaam } from '../shared/labels';
 
 /**
  * Prefill fields of the create-plan task form; order and keys mirror
@@ -18,10 +17,8 @@ export const PREFILL_VELDEN: { veld: string; label: string }[] = [
   { veld: 'objectNaam', label: 'Objectnaam' },
   { veld: 'titel', label: 'Plantitel' },
   { veld: 'notitie', label: 'Toelichting hoofddoel' },
-  { veld: 'dienstverlening', label: 'Dienstverlening' },
   { veld: 'hoofddoel', label: 'Hoofddoel' },
   { veld: 'subdoelgroep', label: 'Subdoelgroep' },
-  { veld: 'weergaveStatus', label: 'Planstatus (weergave)' },
   { veld: 'beginPositie', label: 'Positie' },
   { veld: 'startdatum', label: 'Startdatum' },
   { veld: 'streefEinddatum', label: 'Streefeinddatum' },
@@ -33,13 +30,38 @@ export const PREFILL_VELDEN: { veld: string; label: string }[] = [
 
 export const STANDAARD_MAPPING: Record<string, string> = {
   subjectIdPersoon: '/bsn', subjectIdObject: '/objectId', naam: '/naam', objectNaam: '/objectNaam',
-  titel: '/planTitel', notitie: '/planNotitie', dienstverlening: '/dienstverlening',
-  hoofddoel: '/hoofddoel', subdoelgroep: '/subdoelgroep',
-  weergaveStatus: '/weergaveStatus', beginPositie: '/beginPositie',
+  titel: '/planTitel', notitie: '/planNotitie',
+  hoofddoel: '/hoofddoel', subdoelgroep: '/subdoelgroep', beginPositie: '/beginPositie',
   startdatum: '/startdatum', streefEinddatum: '/streefEinddatum',
   doelen: '/doelen', instrumenten: '/instrumenten', contactmomenten: '/contactmomenten',
   betrokkenen: '/betrokkenen',
 };
+
+/**
+ * The type lists of Open Plan, unfiltered: each type names the
+ * configuraties it belongs to, which is where PDCA Beheer finds the
+ * configuratie names to choose from.
+ */
+export interface RegisterTypen {
+  doeltypen: Doeltype[];
+  subdoeltypen: Subdoeltype[];
+  positietypen: Positietype[];
+}
+
+/** The names of the configuraties in Open Plan that have types, A–Z. */
+export function configuratieNamen(typen: RegisterTypen): string[] {
+  const namen = new Set<string>();
+  [...typen.doeltypen, ...typen.subdoeltypen, ...typen.positietypen]
+    .forEach(t => t.configuraties?.forEach(c => c.naam && namen.add(c.naam)));
+  return [...namen].sort((a, b) => a.localeCompare(b));
+}
+
+/** The types of one configuratie, A–Z; none without a configuratie name. */
+export function typenVan(typen: RegisterTypen, configuratieNaam: string): RegisterTypen {
+  const van = <T extends { naam: string; configuraties?: { naam?: string }[] }>(lijst: T[]) =>
+    configuratieNaam ? opNaam(lijst.filter(t => t.configuraties?.some(c => c.naam === configuratieNaam))) : [];
+  return { doeltypen: van(typen.doeltypen), subdoeltypen: van(typen.subdoeltypen), positietypen: van(typen.positietypen) };
+}
 
 /** A voortgangsstatus being edited; [sleutel] keys the row, [code] is empty until the backend assigns one. */
 export type VoortgangRij = VoortgangStatusOptie & { sleutel: string };
@@ -87,19 +109,18 @@ export interface ConfigForm {
   key: string;
   isIntake: boolean;
   planCaseDefKey: string;
-  planStatussen: string[];
+  /** The Open Plan configuratie whose types the plans of this case type use. */
+  configuratieNaam: string;
   voortgang: VoortgangRij[];
-  positieTypen: string[];
   subdoelMapping: SubdoelMappingRij[];
   mapping: MappingRij[];
 }
 
 export function nieuwForm(standaardVoortgang: VoortgangStatusOptie[]): ConfigForm {
   return {
-    key: '', isIntake: false, planCaseDefKey: '',
-    planStatussen: ['Concept', 'Vastgesteld', 'In uitvoering'],
+    key: '', isIntake: false, planCaseDefKey: '', configuratieNaam: '',
     voortgang: alsRijen(standaardVoortgang),
-    positieTypen: [], subdoelMapping: [], mapping: [],
+    subdoelMapping: [], mapping: [],
   };
 }
 
@@ -108,9 +129,8 @@ export function formVan(cfg: PhaseConfig, standaardVoortgang: VoortgangStatusOpt
     key: cfg.caseDefinitionKey,
     isIntake: !!cfg.planCaseDefinitionKey,
     planCaseDefKey: cfg.planCaseDefinitionKey || '',
-    planStatussen: jsonLijst(cfg.planStatussen),
+    configuratieNaam: cfg.configuratieNaam || '',
     voortgang: alsRijen(parseVoortgang(cfg.voortgangStatussen) ?? standaardVoortgang),
-    positieTypen: jsonLijst(cfg.positieTypen),
     subdoelMapping: parseSubdoelMapping(cfg.subdoelMapping),
     mapping: parseMapping(cfg.prefillMapping),
   };
@@ -121,6 +141,7 @@ export function formFouten(form: ConfigForm): string[] {
   const fouten: string[] = [];
   if (!form.key.trim()) fouten.push('Kies of vul een dossiertype in.');
   if (form.isIntake && !form.planCaseDefKey.trim()) fouten.push('Kies het plan-dossiertype waar deze intake een plan voor aanmaakt.');
+  if (!form.isIntake && !form.configuratieNaam.trim()) fouten.push('Kies de configuratie in Open Plan van dit plan-dossiertype.');
   if (!form.isIntake && form.voortgang.some(r => voortgangFout(r, form.voortgang) !== null)) {
     fouten.push('Geef elke voortgangsstatus een eigen, geldige naam.');
   }
@@ -133,10 +154,9 @@ export function payloadVan(form: ConfigForm): Partial<PhaseConfig> {
   const mappingRijen = form.mapping.filter(r => r.veld && r.pad.trim());
   return {
     caseDefinitionKey: form.key.trim(),
-    planStatussen: JSON.stringify(form.planStatussen),
+    configuratieNaam: form.isIntake ? null : form.configuratieNaam.trim(),
     voortgangStatussen: form.isIntake ? null
       : JSON.stringify(form.voortgang.map(({ code, naam, betekenis }) => ({ code, naam: naam.trim(), betekenis }))),
-    positieTypen: JSON.stringify(form.positieTypen),
     subdoelMapping: subdoelRijen.length > 0
       ? JSON.stringify(Object.fromEntries(subdoelRijen.map(r => [r.hoofddoel, r.subdoelen]))) : null,
     prefillMapping: form.isIntake && mappingRijen.length > 0

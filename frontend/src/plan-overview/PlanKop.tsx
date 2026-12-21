@@ -2,47 +2,49 @@ import React from 'react';
 import { MenuButton, MenuItem, MenuItemDivider, Tag } from '@carbon/react';
 import type { Betrokkene, Plan, PlanDetails } from '../shared/api';
 import { formatDate, isVerlopen } from '../shared/dates';
-import { dienstverleningLabel, planStatus } from '../shared/labels';
-import { conceptStatus, VERGRENDELD_HINT } from '../shared/planSlot';
+import { planGesloten, planStatus } from '../shared/labels';
 import { NietGeladen } from '../shared/Meldingen';
 import type { Resource } from '../shared/useResource';
-import { parseSubject } from '../shared/urn';
-import type { PlanActie } from './overzichtActies';
+import type { PlanActie, StatusStap } from './overzichtActies';
 import type { SubjectData } from './useOverzicht';
 
+/** The menu's status step for each running plan status. */
+const STATUS_STAPPEN: Record<string, { stap: StatusStap; label: string }> = {
+  concept: { stap: 'vaststellen', label: 'Plan vaststellen' },
+  vastgesteld: { stap: 'pauzeren', label: 'Plan pauzeren' },
+  pauze: { stap: 'hervatten', label: 'Plan hervatten' },
+};
+
 /**
- * The plan's title, status with the plan actions, and its key facts. While
- * the plan is locked it cannot go back to its concept status: that would
- * lift the lock outside an evaluation.
+ * The plan's title, status with the plan actions, and its key facts. A
+ * plan goes from concept to vastgesteld and from there to pauze and back;
+ * no step leads back to concept, which would lift the lock outside an
+ * evaluation.
  */
-export function PlanKop({ plan, details, casemanager, planStatusOpties, vergrendeld, onWeergaveStatus, onPlanActie }: {
+export function PlanKop({ plan, details, positie, casemanager, onStatusStap, onPlanActie }: {
   plan: Plan;
   details: PlanDetails;
+  /** The naam of the plan's positie. */
+  positie: string | undefined;
   casemanager: Betrokkene | null;
-  planStatusOpties: string[];
-  vergrendeld: boolean;
-  onWeergaveStatus: (status: string) => void;
+  onStatusStap: (stap: StatusStap) => void;
   onPlanActie: (actie: PlanActie) => void;
 }) {
-  const status = planStatus(plan.status, details.weergaveStatus);
-  const actief = plan.status === 'actief';
+  const status = planStatus(plan.status);
+  const gesloten = planGesloten(plan);
+  const stap = STATUS_STAPPEN[plan.status];
   // The beoogde einddatum cannot be set in the past, but it can pass while the plan runs.
-  const einddatumVerlopen = actief && isVerlopen(details.streefEinddatum);
-  const huidigeWeergave = details.weergaveStatus || 'Concept';
+  const einddatumVerlopen = !gesloten && isVerlopen(plan.beoogdeEinddatum);
   return (
     <div className="pdca-page-header">
-      <h1>{plan.titel}</h1>
+      <h1>{plan.naam}</h1>
       <div className="pdca-meta">
         <div className="pdca-status-control">
           <Tag type={status.tag}>{status.label}</Tag>
           <MenuButton label="Planacties" size="sm" kind="ghost" menuAlignment="bottom-start">
-            {actief ? <>
-              {planStatusOpties.map(s => (
-                <MenuItem key={s} disabled={s === huidigeWeergave || (vergrendeld && s === conceptStatus(planStatusOpties))}
-                  label={vergrendeld && s === conceptStatus(planStatusOpties) ? `Status: ${s} (${VERGRENDELD_HINT.toLowerCase()})` : `Status: ${s}`}
-                  onClick={() => onWeergaveStatus(s)} />
-              ))}
-              <MenuItemDivider />
+            {!gesloten ? <>
+              {stap && <MenuItem label={stap.label} onClick={() => onStatusStap(stap.stap)} />}
+              {stap && <MenuItemDivider />}
               <MenuItem label="Plan afronden" onClick={() => onPlanActie('afronden')} />
               <MenuItem label="Plan afbreken" kind="danger" onClick={() => onPlanActie('afbreken')} />
             </> : (
@@ -51,20 +53,19 @@ export function PlanKop({ plan, details, casemanager, planStatusOpties, vergrend
           </MenuButton>
         </div>
         {casemanager && <Tag size="sm" type="green">Casemanager: {casemanager.bekend ? casemanager.naam : 'onbekende medewerker'}</Tag>}
-        {plan.plantype && <Tag size="sm" type="cool-gray">Dienstverlening: {dienstverleningLabel(plan.plantype.type)}</Tag>}
         {details.subdoelgroep && <Tag size="sm" type="teal">Subdoelgroep: {details.subdoelgroep}</Tag>}
-        {details.beginPositie && <Tag size="sm" type="purple">Positie: {details.beginPositie}</Tag>}
+        {positie && <Tag size="sm" type="purple">Positie: {positie}</Tag>}
         {plan.startdatum && <span>Start: {formatDate(plan.startdatum)}</span>}
-        {details.streefEinddatum && (
+        {plan.beoogdeEinddatum && (
           <span className={einddatumVerlopen ? 'pdca-muted-count--verlopen' : undefined}>
-            Beoogd: {formatDate(details.streefEinddatum)}{einddatumVerlopen && ' · verlopen'}
+            Beoogd: {formatDate(plan.beoogdeEinddatum)}{einddatumVerlopen && ' · verlopen'}
           </span>
         )}
         {plan.einddatum && <span>Einde: {formatDate(plan.einddatum)}</span>}
       </div>
-      {!actief && plan.redenEinde && (
+      {gesloten && plan.toelichtingReden && (
         <p className="pdca-plan-reden">
-          {plan.status === 'geannuleerd' ? 'Reden afbreken' : 'Toelichting afronden'}: {plan.redenEinde}
+          {plan.status === 'afgebroken' ? 'Reden afbreken' : 'Toelichting afronden'}: {plan.toelichtingReden}
         </p>
       )}
     </div>
@@ -85,17 +86,15 @@ function Detail({ label, waarde }: { label: string; waarde: string }) {
   );
 }
 
-/** The plan subject (plan.domeinregister URN) with its display record; without the record its id, plus a notice when the lookup failed. */
-export function SubjectKaart({ plan, subject }: { plan: Plan; subject: Resource<SubjectData> }) {
-  const urn = parseSubject(plan.domeinregister);
-  if (!urn) return null;
+/** The plan subject with its display record; without the record its id, plus a notice when the lookup failed. */
+export function SubjectKaart({ details, subject }: { details: PlanDetails; subject: Resource<SubjectData> }) {
   const data = subject.data;
-  if (urn.kind === 'persoon') {
+  if (details.subjectType === 'PERSON') {
     const brp = data?.kind === 'persoon' ? data.brp : null;
     return (
       <div className="pdca-subject-card">
         <h4>{brp?.naam || 'Persoon'}</h4>
-        <Detail label="BSN" waarde={urn.bsn} />
+        <Detail label="BSN" waarde={details.subjectSleutel} />
         {brp?.geboortedatum && <Detail label="Geboortedatum" waarde={formatDate(brp.geboortedatum)} />}
         {brp?.adres && <Detail label="Adres" waarde={formatAddress(brp.adres)} />}
         {subject.error != null && <NietGeladen wat="De persoonsgegevens" error={subject.error} onRetry={subject.reload} />}
@@ -106,7 +105,7 @@ export function SubjectKaart({ plan, subject }: { plan: Plan; subject: Resource<
   return (
     <div className="pdca-subject-card">
       <h4>{object?.naam || 'Object'}</h4>
-      <Detail label="Object-ID" waarde={urn.id} />
+      <Detail label="Object-ID" waarde={details.subjectSleutel} />
       {object?.type && <Detail label="Type" waarde={object.type} />}
       {object?.eigenaar && <Detail label="Eigenaar" waarde={object.eigenaar} />}
       {object?.adres && <Detail label="Adres" waarde={formatAddress(object.adres)} />}

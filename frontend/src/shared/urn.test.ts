@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { formatUrn, parseDossierUrn, parseSubject, parseUrn, producttypeCode, subjectUrn, UrnKind } from './urn';
+import { facetwaardeUuid, formatUrn, parseUrn, producttypeCode, UrnKind } from './urn';
 
 const VOORBEELDEN: [UrnKind, string, string][] = [
   ['persoon', '999993653', 'urn:pdca:brp:persoon:999993653'],
   ['object', 'obj-1', 'urn:pdca:objecten:object:obj-1'],
   ['klant', '999993653', 'urn:pdca:openklant:klant:999993653'],
-  ['persoonsprofiel', '999993653', 'urn:pdca:profielen:persoonsprofiel:999993653'],
   ['medewerker', '30000000-0000-0000-0000-000000000021', 'urn:pdca:openorganisatie:medewerker:30000000-0000-0000-0000-000000000021'],
   ['producttype', 'SCHULDHULP', 'urn:pdca:openproduct:producttype:SCHULDHULP'],
-  ['dossier', 'instrument-verzoek:4b6f', 'urn:pdca:gzac:dossier:instrument-verzoek:4b6f'],
+  ['product', '4b6f-11', 'urn:pdca:openproduct:product:4b6f-11'],
+  ['facetwaarde', '77777777-0000-0000-0000-000000000001', 'urn:pdca:openproduct:facetwaarde:77777777-0000-0000-0000-000000000001'],
+  ['contactmoment', 'c-1', 'urn:pdca:openklant:klantcontact:c-1'],
+  ['dossier', 'uuid:4b6f', 'urn:pdca:gzac:dossier:uuid:4b6f'],
 ];
 
 describe('formatUrn', () => {
@@ -43,25 +45,6 @@ describe('parseUrn', () => {
   });
 });
 
-describe('subjectUrn and parseSubject', () => {
-  it('mints and reads a persoon subject', () => {
-    const urn = subjectUrn('PERSON', '999993653');
-    expect(urn).toBe('urn:pdca:brp:persoon:999993653');
-    expect(parseSubject(urn)).toEqual({ kind: 'persoon', bsn: '999993653' });
-  });
-
-  it('mints and reads an object subject', () => {
-    const urn = subjectUrn('OBJECT', 'obj-1');
-    expect(urn).toBe('urn:pdca:objecten:object:obj-1');
-    expect(parseSubject(urn)).toEqual({ kind: 'object', id: 'obj-1' });
-  });
-
-  it('has no subject for another kind or nothing', () => {
-    expect(parseSubject('urn:pdca:openklant:klant:1')).toBeNull();
-    expect(parseSubject(null)).toBeNull();
-  });
-});
-
 describe('producttypeCode', () => {
   it('reads the code of a producttype URN', () => {
     expect(producttypeCode('urn:pdca:openproduct:producttype:SCHULDHULP')).toBe('SCHULDHULP');
@@ -74,24 +57,14 @@ describe('producttypeCode', () => {
   });
 });
 
-describe('parseDossierUrn', () => {
-  it('splits the id into case definition key and document id', () => {
-    expect(parseDossierUrn('urn:pdca:gzac:dossier:instrument-verzoek:4b6f-11')).toEqual({
-      caseDefinitionKey: 'instrument-verzoek', documentId: '4b6f-11',
-    });
+describe('facetwaardeUuid', () => {
+  it('reads the facet value uuid of a facetwaarde URN', () => {
+    expect(facetwaardeUuid('urn:pdca:openproduct:facetwaarde:77777777-0000-0000-0000-000000000001'))
+      .toBe('77777777-0000-0000-0000-000000000001');
   });
 
-  it('keeps further colons in the document id', () => {
-    expect(parseDossierUrn('urn:pdca:gzac:dossier:key:a:b')).toEqual({ caseDefinitionKey: 'key', documentId: 'a:b' });
-  });
-
-  it.each([
-    ['urn:pdca:gzac:dossier:zonder-document'],
-    ['urn:pdca:gzac:dossier::4b6f'],
-    ['urn:pdca:gzac:dossier:key:'],
-    ['urn:pdca:openproduct:producttype:key:doc'],
-    [null],
-  ])('rejects %j', value => {
-    expect(parseDossierUrn(value)).toBeNull();
+  it('is null for anything else', () => {
+    expect(facetwaardeUuid('urn:pdca:openproduct:producttype:SCHULDHULP')).toBeNull();
+    expect(facetwaardeUuid(null)).toBeNull();
   });
 });

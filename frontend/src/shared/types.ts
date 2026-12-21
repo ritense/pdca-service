@@ -8,81 +8,102 @@ import type { EvaluationChange, EvaluationSession } from './evaluationSession';
 import { producttypeCode } from './urn';
 
 // ------------------------------------------------------- Open Plan types
+// Plannen API v1: Plan -> Subject -> Positie -> Doel (the hoofddoel) ->
+// Subdoelen, plus the plan's Evaluaties. Dates are plain yyyy-mm-dd; URN
+// lists are `[{ urn }]`.
 
-export type OpenPlanStatus = 'actief' | 'afgerond' | 'geannuleerd';
-export type Resultaat = '' | 'behaald' | 'gefaald';
+/** Status of a plan; the plan lock applies once it has left `concept`. */
+export type PlanStatus = 'concept' | 'vastgesteld' | 'pauze' | 'afgerond' | 'afgebroken';
 
-export interface NestedPlan {
+/** Status of a doel, subdoel and evaluatie; "niet behaald" is `afgebroken` with a toelichting. */
+export type DoelStatus = 'gepland' | 'gestart' | 'behaald' | 'afgebroken';
+
+/** One entry of a URN list in Open Plan. */
+export interface UrnRef {
+  urn: string;
+}
+
+export interface Plan {
   uuid: string;
-  status: OpenPlanStatus;
-  titel: string;
-  notitie?: string;
-  startdatum?: string;
+  /** The plan's titel, unique in Open Plan. */
+  naam: string;
+  omschrijving?: string;
+  status: PlanStatus;
+  startdatum?: string | null;
   einddatum?: string | null;
+  beoogdeStartdatum?: string | null;
+  beoogdeEinddatum?: string | null;
+  /** The plan dossier as a dossier URN. */
+  tsaverwijzing?: string;
+  contactmomenten?: UrnRef[];
+  /** The casemanager as a medewerker URN; empty without one. */
+  eigenaar?: string;
+  redenWijziging?: string;
+  /** Why the plan was closed (afgerond or afgebroken). */
+  toelichtingReden?: string;
 }
 
-export interface Plan extends NestedPlan {
-  urn?: string;
-  redenEinde?: string;
-  plantype?: PlanType;
-  overkoepelendPlan?: OverkoepelendPlan;
-  zaak?: string;
-  domeinregister?: string;
-  medewerker?: string;
-  startdatum: string;
-}
-
-export interface PlanType {
+/** An Open Plan configuratie: the type lists of one plan case type. */
+export interface Configuratie {
   uuid: string;
-  type: string;
+  naam: string;
 }
 
-export interface OverkoepelendPlan {
-  urn?: string;
+/** What the type registers (doeltype, subdoeltype, positietype, evaluatietype) have in common. */
+interface RegisterType {
   uuid: string;
-  titel: string;
-  status?: OpenPlanStatus;
+  naam: string;
+  omschrijving?: string;
+  status?: string;
+  /** The configuraties the type belongs to. */
+  configuraties?: { uuid: string; naam?: string }[];
 }
 
-export interface Doel {
+export type Doeltype = RegisterType;
+export type Positietype = RegisterType;
+
+export interface Subdoeltype extends RegisterType {
+  /** The doelcategorieën: facet value URNs of Open Product (see `producttypenVoorDoel`). */
+  facetten?: UrnRef[];
+}
+
+/** The plan's one positie under its subject; its naam is its positietype's. */
+export interface Positie {
   uuid: string;
-  plannen: NestedPlan[];
-  doeltype?: { uuid: string; doelType: string };
-  persoon?: Persoon;
-  status: OpenPlanStatus;
-  titel: string;
-  beschrijving?: string;
-  startdatum: string;
+  subject?: { uuid: string };
+  positietype?: Positietype;
+  naam: string;
+}
+
+/** What a doel (the hoofddoel) and a subdoel have in common. */
+interface DoelBasis {
+  uuid: string;
+  /** Named after its (sub)doeltype. */
+  naam: string;
+  /** The toelichting for the inwoner; of the hoofddoel: the toelichting bij het hoofddoel. */
+  omschrijving?: string;
+  status: DoelStatus;
+  notitieIntern?: string;
+  notitieExtern?: string;
+  startdatum?: string | null;
   einddatum?: string | null;
-  resultaat?: Resultaat;
-  toelichtingResultaat?: string;
-  hoofdDoel?: string | null;
+  beoogdeStartdatum?: string | null;
+  beoogdeEinddatum?: string | null;
+  /** Why it was afgebroken (or not behaald). */
+  toelichtingReden?: string;
 }
 
-export interface DoelType {
-  uuid: string;
-  doelType: string;
-  categorieen: { uuid: string; naam: string }[];
+/** The plan's hoofddoel: the one doel under its positie. */
+export interface Doel extends DoelBasis {
+  positie?: { uuid: string; naam?: string };
+  doeltype?: Doeltype;
 }
 
-export interface Instrument {
-  uuid: string;
-  titel: string;
-  startdatum: string;
-  einddatum?: string | null;
-  status: OpenPlanStatus;
-  product?: string;
-  zaak?: string;
-  resultaat?: Resultaat;
-  doelen: { uuid: string; titel?: string; status?: string }[];
-  instrumenttype?: { uuid: string; instrumentType: string };
-}
-
-export interface Persoon {
-  uuid: string;
-  persoonsprofiel?: string;
-  klant?: string;
-  bsn?: string;
+export interface Subdoel extends DoelBasis {
+  doel?: { uuid: string; naam?: string; status?: DoelStatus };
+  subdoeltype?: Subdoeltype;
+  /** The instruments under it, as product URNs. */
+  producten?: UrnRef[];
 }
 
 // ------------------------------------------------------- Open Klant types
@@ -130,9 +151,10 @@ export interface ProductType {
 }
 
 /**
- * The Open Product facettype whose values are the doeltype categories a
- * producttype is offered under: the link between the catalog and the
- * subdoelen (`producttypenVoorDoel` in `labels.ts`, ARCHITECTURE §6.2).
+ * The Open Product facettype whose values are the doelcategorieën a
+ * producttype is offered under; a subdoeltype names its doelcategorieën as
+ * facet value URNs: the link between the catalog and the subdoelen
+ * (`producttypenVoorDoel` in `labels.ts`).
  */
 export const DOELCATEGORIE_FACET = 'doelcategorie';
 
@@ -169,31 +191,65 @@ export function startSoort(producttype: ProductType): 'verzoek' | 'formulier' {
   return startType(producttype) === 'formulier' ? 'formulier' : 'verzoek';
 }
 
-/** The producttype an instrument's `product` URN names (by code). */
+/** The producttype a producttype URN names (by code), as verzoeken and ingeplande instrumenten carry it. */
 export function productTypeByUrn(producttypen: ProductType[], productUrn: string | null | undefined): ProductType | undefined {
   const code = producttypeCode(productUrn);
   return code ? producttypen.find(p => p.code === code || p.uuid === code) : undefined;
 }
 
+/**
+ * Status of a product in Open Product: gereed (the instrument is gepland),
+ * actief (gestart), verlopen (afgerond) or ingetrokken (afgebroken).
+ */
+export type ProductStatus = 'gereed' | 'actief' | 'verlopen' | 'ingetrokken';
+
+/** The instrument dossier that manages an instrument: GZAC's route to it. */
+export interface InstrumentDossier {
+  documentId: string;
+  caseDefinitionKey: string | null;
+  url: string | null;
+}
+
+/**
+ * One instrument of a plan: a product in Open Product listed under one of
+ * its subdoelen, with its instrument dossier and its overlay row.
+ */
+export interface PlanInstrument {
+  /** The product's uuid. */
+  uuid: string;
+  naam: string | null;
+  /** A [ProductStatus]; another status of Open Product shows as it is. */
+  status: string | null;
+  startDatum: string | null;
+  eindDatum: string | null;
+  producttypeUuid: string | null;
+  producttypeCode: string | null;
+  producttypeNaam: string | null;
+  subdoelUuid: string;
+  /** Hours spent, kept with the product. */
+  uren: number | null;
+  dossier: InstrumentDossier | null;
+  details: InstrumentDetails | null;
+}
+
 // ------------------------------------------------------ PDCA overlay types
+
+/** What a plan is about: an inwoner (PERSON) or an object (OBJECT). */
+export type SubjectSoort = 'PERSON' | 'OBJECT';
 
 export interface PlanDetails {
   planUuid: string;
-  persoonUuid: string;
+  /** The plan's subject in Open Plan; its positie hangs under it. */
+  subjectUuid: string;
+  subjectType: SubjectSoort;
+  /** The bsn of an inwoner, the object id of an object. */
+  subjectSleutel: string;
   caseDefinitionKey?: string;
   /** GZAC dossier (documentId) this plan is linked to; plan = dossier 1:1. */
   dossierId?: string;
-  /** Configurable plan status (Concept, Vastgesteld, ...) while the register status is actief. */
-  weergaveStatus?: string;
-  /** The positie from the positietype register (PhaseConfig.positieTypen); no free text.
-   *  Re-determined over time (an evaluation may move it); there is no target position. */
-  beginPositie?: string;
   /** W&P subdoelgroep (segmentation the inwonerpositie aggregates), advised by the intake DMN. */
   subdoelgroep?: string;
-  streefEinddatum?: string;
 }
-
-export type UitvoeringsStatus = 'GEPLAND' | 'GESTART';
 
 /** What a voortgangsstatus means: drives its tag colour and the Voortgang KPI (NEUTRAAL: assessed, neither good nor bad). */
 export type VoortgangBetekenis = 'GAAT_GOED' | 'NEUTRAAL' | 'LET_OP' | 'GAAT_NIET_GOED';
@@ -208,33 +264,49 @@ export interface VoortgangStatusOptie {
   betekenis: VoortgangBetekenis;
 }
 
+/** The overlay row of the hoofddoel or a subdoel; its notes live on the doel in Open Plan. */
 export interface DoelDetails {
   doelUuid: string;
   planUuid: string;
-  /** Refinement of register status actief: gepland or gestart. */
-  uitvoeringsStatus: UitvoeringsStatus;
-  /** How an active subdoel or hoofddoel is going: code of one of the plan's voortgangsstatussen. */
+  /** How a running subdoel or hoofddoel is going: code of one of the plan's voortgangsstatussen. */
   voortgangStatus?: string;
-  /** Interne toelichting of the voortgang: for colleagues only. */
-  interneNotitie?: string;
-  /** Externe toelichting of the voortgang: may be shared with the inwoner (and goes into the evaluatieverslag). */
-  externeNotitie?: string;
-  /** Beoogde einddatum of a subdoel (yyyy-mm-dd): not in the past when set, not after the plan's streefEinddatum. */
-  streefEinddatum?: string;
+  sortering: number;
+}
+
+/**
+ * What [pdca.doeldetails.upsert] writes: the voortgang in the overlay, the
+ * interne and externe toelichting as the doel's notitieIntern and
+ * notitieExtern in Open Plan.
+ */
+export interface DoelDetailsInvoer {
+  planUuid: string;
+  voortgangStatus: string;
+  interneNotitie: string;
+  externeNotitie: string;
   sortering: number;
 }
 
 export interface InstrumentDetails {
+  /** The product's uuid. */
   instrumentUuid: string;
   planUuid: string;
-  /** Refinement of register status actief: gepland or gestart (an active instrument without a row is gestart). */
-  uitvoeringsStatus: UitvoeringsStatus;
-  urenBesteed?: number;
-  effectiviteitScore?: number;
-  effectiviteitToelichting?: string;
-  afbreekReden?: string;
-  interneNotitie?: string;
-  externeNotitie?: string;
+  /** How an afgerond instrument ended: behaald or gefaald. */
+  resultaat?: string | null;
+  effectiviteitScore?: number | null;
+  effectiviteitToelichting?: string | null;
+  afbreekReden?: string | null;
+  interneNotitie?: string | null;
+  externeNotitie?: string | null;
+}
+
+/** What [pdca.instrumentdetails.upsert] writes; the hours go to the product in Open Product. */
+export interface InstrumentDetailsInvoer {
+  planUuid: string;
+  urenBesteed: number;
+  effectiviteitScore: number;
+  effectiviteitToelichting: string;
+  interneNotitie: string;
+  externeNotitie: string;
 }
 
 /** A contactmoment to record or plan (`afgerond` false: planned on `datum`). */
@@ -265,8 +337,9 @@ export interface CompletedEvaluation {
 
 export interface Actie {
   id: string;
+  /** The subdoel (or hoofddoel) the actie belongs to. */
   doelUuid: string;
-  /** Optional instrument this taak/opdracht supports (W&P: instrument -> 0..n taken). */
+  /** Optional instrument (product uuid) this taak/opdracht supports (W&P: instrument -> 0..n taken). */
   instrumentUuid?: string;
   title: string;
   description?: string;
@@ -302,6 +375,7 @@ export interface InstrumentVerzoek {
 export interface IngeplandInstrument {
   id: string;
   planUuid: string;
+  /** The subdoel. */
   doelUuid: string;
   producttypeUuid: string;
   productUrn: string;
@@ -326,6 +400,7 @@ export interface InstrumentAanvraag {
 export interface OpenVerzoek {
   objectUrl: string | null;
   planUuid: string | null;
+  /** The subdoel. */
   doelUuid: string;
   productUrn: string | null;
   productTitel: string | null;
@@ -371,18 +446,19 @@ export interface LevenscyclusResultaat {
   gestarteSubdoelen: { uuid: string; titel: string | null }[];
 }
 
-export interface HoofddoelWissel {
+/** A change of the plan's positie: from and to which positietype naam. */
+export interface PositieWissel {
   gewijzigd: boolean;
-  hoofddoelUuid: string;
+  positieUuid: string;
   van: string | null;
   naar: string | null;
 }
 
 /** What is still open in a plan before it is closed. */
 export interface AfsluitCheck {
+  /** Subdoelen still gepland or gestart. */
   openSubdoelen: number;
-  openInstrumenten: number;
-  /** Titles of running instruments managed by an instrument dossier; closing waits for these. */
+  /** Names of instruments still gereed or actief; closing waits for their instrument dossiers. */
   openInstrumentdossiers: string[];
   /** null: the Objecten API could not be read. */
   openVerzoeken: number | null;
@@ -431,12 +507,10 @@ export interface Betrokkene {
 export interface PhaseConfig {
   id: string;
   caseDefinitionKey: string;
-  /** JSON array: configurable plan statuses (Concept, Vastgesteld, ...). */
-  planStatussen?: string | null;
+  /** For a plan case type: the naam of its configuratie in Open Plan, which supplies its type lists. */
+  configuratieNaam?: string | null;
   /** JSON array of VoortgangStatusOptie: voortgangsstatussen of doelen; empty = the standard list. */
   voortgangStatussen?: string | null;
-  /** JSON array: the domein's positietype register (begin/target positions). */
-  positieTypen?: string | null;
   /** JSON object: hoofddoeltype name -> subdoeltype names allowed under it. */
   subdoelMapping?: string | null;
   /** JSON object: prefill field -> document path for the create-plan task form. */

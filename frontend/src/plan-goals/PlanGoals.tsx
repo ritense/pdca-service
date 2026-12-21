@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Button, InlineNotification, Select, SelectItem, Tag } from '@carbon/react';
+import { Button, InlineNotification, Select, SelectItem } from '@carbon/react';
 import { Add } from '@carbon/react/icons';
-import { Doel, InstrumentAanvraag, ProductType, startSoort } from '../shared/api';
+import { InstrumentAanvraag, ProductType, startSoort, Subdoel } from '../shared/api';
 import { openExternalHost } from '../shared/bridge';
 import { formatDate, vandaag } from '../shared/dates';
 import { EvaluatieBanner } from '../shared/EvaluatieBanner';
 import { foutmelding } from '../shared/http';
-import { doelStatus } from '../shared/labels';
+import { planGesloten } from '../shared/labels';
 import { LaadFout, NietGeladen } from '../shared/Meldingen';
 import { PlanDossierPagina, PlanPaginaProps } from '../shared/PlanDossierPagina';
 import { inConcept, isVergrendeld, PlanSlotMelding, VERGRENDELD_HINT } from '../shared/planSlot';
@@ -40,7 +40,7 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
   /** The startdatum modal: a product to request, or a gepland instrument to move. */
   const [startdatumTarget, setStartdatumTarget] = useState<StartdatumTarget>(null);
   /** The subdoel modal: closed, a new subdoel (null) or the subdoel being edited. */
-  const [doelModal, setDoelModal] = useState<{ doel: Doel | null } | null>(null);
+  const [doelModal, setDoelModal] = useState<{ doel: Subdoel | null } | null>(null);
   const [actieModal, setActieModal] = useState<ActieContext | null>(null);
   const [afbreekTarget, setAfbreekTarget] = useState<AfbreekTarget>(null);
   const [verwijderTarget, setVerwijderTarget] = useState<VerwijderTarget>(null);
@@ -58,8 +58,9 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
   }
 
   const acties = doelenActies(model);
-  const vergrendeld = isVergrendeld(plan.uuid, details, model.caseConfig.planStatussen, evaluatie.session);
-  const planInConcept = inConcept(details, model.caseConfig.planStatussen);
+  const vergrendeld = isVergrendeld(plan, evaluatie.session);
+  const planInConcept = inConcept(plan);
+  const subdoeltypen = data.typen.data?.subdoeltypen;
 
   /** Runs a state action from a button, one at a time, then reloads; a failure shows as the page error. */
   const run = (key: string, melding: string, action: () => Promise<unknown>) => async () => {
@@ -146,17 +147,15 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
     breekAf: setAfbreekTarget,
     verwijderDoel: doel => setVerwijderTarget({
       uuid: doel.uuid,
-      titel: doel.titel,
-      // Removing a doel takes only the instruments that belong to this doel alone.
-      instrumenten: model.instrumentenVan(doel.uuid).filter(i => i.doelen.every(d => d.uuid === doel.uuid)).length,
+      naam: doel.naam,
+      instrumenten: model.instrumentenVan(doel.uuid).length,
       gepland: ingeplandVan(data.ingepland.data, doel.uuid).length,
       acties: model.alleActiesVan(doel.uuid).length,
-      lopendWerk: model.lopendWerkVan(doel.uuid, data.verzoeken.data, 'verwijderen'),
+      lopendWerk: model.lopendWerkVan(doel.uuid, data.verzoeken.data),
     }),
     nieuweActie: setActieModal,
     actieStatus: (id, actie) => run(`actie-${id}`, 'Actiestatus wijzigen mislukt', () => acties.wijzigActieStatus(id, actie))(),
     startInstrument: inst => run(`instrument-${inst.uuid}`, 'Instrument starten mislukt', () => acties.startInstrument(inst))(),
-    rondInstrumentAf: inst => run(`instrument-${inst.uuid}`, 'Instrument afronden mislukt', () => acties.rondInstrumentAf(inst))(),
     kiesProduct: (producttype, doelUuid) => startSoort(producttype) === 'formulier'
       ? openFormulier(producttype, doelUuid)
       : setStartdatumTarget({ soort: 'aanvragen', producttype, doelUuid }),
@@ -185,21 +184,15 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
       {fout && <LaadFout titel="De doelen konden niet worden bijgewerkt" error={fout.error} context="dossier" onRetry={fout.reload} />}
       {evaluatie.session?.planUuid === plan.uuid && <EvaluatieBanner />}
       {evaluatie.fout != null && <NietGeladen wat="Je lopende evaluatie" error={evaluatie.fout} onRetry={evaluatie.opnieuw} />}
-      {vergrendeld && plan.status === 'actief' && <PlanSlotMelding wat="Subdoelen en instrumentaanvragen" />}
+      {vergrendeld && !planGesloten(plan) && <PlanSlotMelding wat="Subdoelen en instrumentaanvragen" />}
       {productStarted && (
         <InlineNotification className="pdca-notification" kind="success" title={productStarted.titel} subtitle={productStarted.tekst}
           lowContrast onCloseButtonClick={() => setProductStarted(null)} />
       )}
-      {model.actiefHoofddoel && <HoofddoelCard doel={model.actiefHoofddoel} model={model} handlers={handlers} />}
-      {model.eerdereHoofddoelen.map(d => {
-        const status = doelStatus(d, model.detailsVanDoel(d.uuid), true);
-        return (
-          <div key={d.uuid} className="pdca-tags pdca-eerder-hoofddoel">
-            <span className="pdca-text-wrap">Eerder hoofddoel: {d.titel}</span>
-            <Tag size="sm" type={status.tag}>{status.label}</Tag>
-          </div>
-        );
-      })}
+      {model.hoofddoel && <HoofddoelCard doel={model.hoofddoel} model={model} handlers={handlers} />}
+      {data.typen.error != null && (
+        <NietGeladen wat="De subdoelen van dit plantype" error={data.typen.error} onRetry={data.typen.reload} />
+      )}
 
       <div className="pdca-phase-bar">
         {model.subdoelen.length > 1 && (
@@ -209,20 +202,20 @@ function DoelenPagina({ documentId, plan, details }: PlanPaginaProps) {
           </Select>
         )}
         <div className="pdca-spacer" />
-        <Button size="sm" renderIcon={Add} disabled={vergrendeld} title={vergrendeld ? VERGRENDELD_HINT : undefined}
+        <Button size="sm" renderIcon={Add} disabled={vergrendeld || !model.hoofddoel || !subdoeltypen}
+          title={vergrendeld ? VERGRENDELD_HINT : !model.hoofddoel ? 'Het plan heeft geen hoofddoel' : undefined}
           onClick={() => setDoelModal({ doel: null })}>Subdoel toevoegen</Button>
       </div>
 
       {model.subdoelen.length === 0 && <div className="pdca-empty"><p>Geen subdoelen gevonden</p></div>}
-      {sorteerSubdoelen(model.subdoelen, volgorde, model.detailsVanDoel).map(doel => (
+      {sorteerSubdoelen(model.subdoelen, volgorde).map(doel => (
         <SubdoelCard key={doel.uuid} doel={doel} model={model} producttypen={data.producttypen}
           verzoeken={data.verzoeken} ingepland={data.ingepland} handlers={handlers} />
       ))}
 
-      <DoelModal open={!!doelModal} doel={doelModal?.doel ?? null} doeltypen={model.doeltypen}
-        hoofddoelNaam={model.actiefHoofddoelNaam} subdoelMapping={model.caseConfig.subdoelMapping}
-        huidigeEinddatum={doelModal?.doel ? model.detailsVanDoel(doelModal.doel.uuid)?.streefEinddatum : undefined}
-        planEinddatum={details.streefEinddatum}
+      <DoelModal open={!!doelModal} doel={doelModal?.doel ?? null} subdoeltypen={subdoeltypen}
+        hoofddoelNaam={model.hoofddoel?.naam} subdoelMapping={model.caseConfig.subdoelMapping}
+        planEinddatum={plan.beoogdeEinddatum}
         onClose={() => setDoelModal(null)}
         onSave={invoer => opslaan(() => acties.bewaarDoel(doelModal?.doel ?? null, invoer), () => setDoelModal(null))()} />
       <StartdatumModal target={startdatumTarget} planInConcept={planInConcept} onClose={() => setStartdatumTarget(null)}

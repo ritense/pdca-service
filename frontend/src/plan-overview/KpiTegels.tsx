@@ -1,8 +1,8 @@
 import React from 'react';
 import { Tile } from '@carbon/react';
-import type { Doel } from '../shared/api';
+import type { Subdoel } from '../shared/api';
 import { formatDate, isVerlopen } from '../shared/dates';
-import { contactmomentDatum } from '../shared/labels';
+import { contactmomentDatum, isLopend } from '../shared/labels';
 import type { OverzichtModel } from './useOverzicht';
 
 const KPI_COLORS = ['#24a148', '#0f62fe', '#ff832b', '#8a3ffc'];
@@ -11,14 +11,14 @@ const OPEN_ACTIESTATUSSEN = ['PLANNED', 'IN_PROGRESS', 'PENDING_REVIEW'];
 
 /** The figures of the KPI tiles. */
 function kpi(model: OverzichtModel) {
-  const { doelen, doelDetails, acties, contactmomenten, contactmomentDetails } = model.data;
+  const { structuur, doelDetails, acties, contactmomenten, contactmomentDetails } = model.data;
   const detailsVan = (uuid: string) => doelDetails.find(d => d.doelUuid === uuid);
-  // Voortgang = how the active subdoelen are going (overlay voortgangsstatus, counted by the
+  // Voortgang = how the running subdoelen are going (overlay voortgangsstatus, counted by the
   // betekenis of the status in the plan's list; NEUTRAAL counts as assessed only); the
   // hoofddoel stays out.
-  const subdoelen = doelen.filter(d => !model.isHoofddoel(d));
-  const actief = subdoelen.filter(d => d.status === 'actief');
-  const betekenisVan = (d: Doel) =>
+  const subdoelen = structuur.subdoelen;
+  const actief = subdoelen.filter(isLopend);
+  const betekenisVan = (d: Subdoel) =>
     model.voortgangOpties.find(o => o.code === detailsVan(d.uuid)?.voortgangStatus)?.betekenis;
   const opKoers = actief.filter(d => betekenisVan(d) === 'GAAT_GOED').length;
   const aandacht = actief.filter(d => {

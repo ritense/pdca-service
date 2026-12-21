@@ -27,7 +27,7 @@ export interface EvaluationSession {
   vastgesteldGewijzigd: boolean;
 }
 
-export type EvaluationSubjectType = 'PLAN' | 'HOOFDDOEL' | 'SUBDOEL' | 'INSTRUMENT' | 'ACTIE';
+export type EvaluationSubjectType = 'PLAN' | 'POSITIE' | 'HOOFDDOEL' | 'SUBDOEL' | 'INSTRUMENT' | 'ACTIE';
 
 /** A plan change as recorded in an evaluation (see labels.ts for its description). */
 export interface EvaluationChange {
@@ -190,7 +190,7 @@ export async function recordEvaluationChange(planUuid: string, change: Evaluatio
 }
 
 export const planTitle = (session: EvaluationSession): Promise<string> =>
-  openplan.plannen.get(session.planUuid).then(p => p.titel);
+  openplan.plannen.get(session.planUuid).then(p => p.naam);
 
 /** Offers the side panel of [session]; without the plan's title (it could not be read) its subtitle is just "Plan". */
 export async function offerEvaluationPanel(session: EvaluationSession): Promise<void> {

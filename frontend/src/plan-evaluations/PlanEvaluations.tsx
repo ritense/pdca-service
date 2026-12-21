@@ -1,22 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import { Button, InlineNotification, Tag } from '@carbon/react';
-import { Klantcontact, openplan } from '../shared/api';
+import { Klantcontact } from '../shared/api';
 import { datumDeel, formatDate } from '../shared/dates';
 import { verslagVan } from '../shared/documenten';
 import { offerEvaluationPanel, startEvaluationSession } from '../shared/evaluationSession';
 import { foutmelding } from '../shared/http';
-import { contactmomentDatum, isHoofddoelType } from '../shared/labels';
+import { contactmomentDatum } from '../shared/labels';
 import { LaadFout, NietGeladen } from '../shared/Meldingen';
 import { PlanDossierPagina, PlanPaginaProps } from '../shared/PlanDossierPagina';
 import { EvaluatiesSkeleton } from '../shared/Skeletons';
 import { useDocumenten } from '../shared/useDocumenten';
 import { useEvaluatieSessie } from '../shared/useEvaluatieSessie';
 import { usePlanData } from '../shared/usePlanData';
-import { eersteFout, useResource } from '../shared/useResource';
+import { eersteFout } from '../shared/useResource';
 import { ContactmomentKaart, LopendeEvaluatieKaart } from './EvaluatieKaarten';
 import { PlanEvaluatieModal, VerzetModal } from './EvaluatieModals';
 
-const BRONNEN = ['doelen', 'contactmomenten', 'contactmomentDetails', 'evaluaties'] as const;
+const BRONNEN = ['structuur', 'contactmomenten', 'contactmomentDetails', 'evaluaties'] as const;
 
 const isGepland = (cm: Klantcontact) => cm.indicatieContactGelukt == null;
 
@@ -33,10 +33,9 @@ export function PlanEvaluations() {
   return <PlanDossierPagina skeleton={<EvaluatiesSkeleton />}>{props => <EvaluatiesPagina {...props} />}</PlanDossierPagina>;
 }
 
-function EvaluatiesPagina({ documentId, plan }: PlanPaginaProps) {
-  const planData = usePlanData(plan.uuid, BRONNEN);
-  // Actiepunten become acties under a subdoel; the doeltypen tell which doel is the hoofddoel.
-  const doeltypen = useResource(() => openplan.doeltypen.list(), []);
+function EvaluatiesPagina({ documentId, plan, details }: PlanPaginaProps) {
+  // Actiepunten become acties under a subdoel of the plan.
+  const planData = usePlanData(details, BRONNEN);
   // The evaluatieverslagen: optional, so a failure only says so instead of failing the tab.
   const { documenten, maakVerslag, actief: documentenActief } = useDocumenten(plan.uuid);
   // An evaluation completed in the side panel shows up here with its verslag (recorded with the
@@ -50,15 +49,10 @@ function EvaluatiesPagina({ documentId, plan }: PlanPaginaProps) {
   const [verzetten, setVerzetten] = useState<{ uuid: string; datum: string } | null>(null);
   const [starting, setStarting] = useState(false);
 
-  const subdoelen = useMemo(() => (planData.data && doeltypen.data
-    ? planData.data.doelen.filter(d => {
-      const type = doeltypen.data!.find(t => t.uuid === d.doeltype?.uuid);
-      return !(type && isHoofddoelType(type));
-    })
-    : []), [planData.data, doeltypen.data]);
+  const subdoelen = useMemo(() => planData.data?.structuur.subdoelen ?? [], [planData.data]);
 
-  const fout = eersteFout(planData, doeltypen);
-  if (!planData.data || !doeltypen.data) {
+  const fout = eersteFout(planData);
+  if (!planData.data) {
     return fout
       ? <LaadFout pagina titel="De evaluaties konden niet geladen worden" error={fout.error} context="dossier" onRetry={fout.reload} />
       : <EvaluatiesSkeleton />;

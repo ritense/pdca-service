@@ -1,26 +1,22 @@
 import { useMemo } from 'react';
-import {
-  BrpPersoon, Doel, DoelType, ObjectRecord, openplan, pdca, Plan, PlanDetails, registers, VoortgangStatusOptie,
-} from '../shared/api';
-import { CaseConfig, useCaseConfig } from '../shared/caseConfig';
+import { BrpPersoon, ObjectRecord, pdca, Plan, PlanDetails, registers, VoortgangStatusOptie } from '../shared/api';
+import { usePlanTypen } from '../shared/caseConfig';
 import { isHttpStatus } from '../shared/http';
-import { isHoofddoelType } from '../shared/labels';
 import { PlanData, usePlanData } from '../shared/usePlanData';
 import { Bron, useResource } from '../shared/useResource';
-import { parseSubject } from '../shared/urn';
 
-const BRONNEN = ['doelen', 'doelDetails', 'acties', 'contactmomenten', 'contactmomentDetails', 'betrokkenen'] as const;
+const BRONNEN = ['structuur', 'doelDetails', 'acties', 'contactmomenten', 'contactmomentDetails', 'betrokkenen'] as const;
 
 export type OverzichtData = Pick<PlanData, typeof BRONNEN[number]>;
 
 /**
- * The plan subject from its domeinregister URN: a persoon (bsn) or an object
- * (id), with its display record; null when the register does not know the id.
+ * The plan subject as its overlay row names it: a persoon (bsn) or an
+ * object (id), with its display record; null when the register does not
+ * know the id.
  */
 export type SubjectData =
   | { kind: 'persoon'; bsn: string; brp: BrpPersoon | null }
-  | { kind: 'object'; id: string; object: ObjectRecord | null }
-  | null;
+  | { kind: 'object'; id: string; object: ObjectRecord | null };
 
 /** A register's display record; a 404 (the register does not know the id) is no record, not a failure. */
 const ofNietGevonden = <T>(record: Promise<T>): Promise<T | null> =>
@@ -29,65 +25,41 @@ const ofNietGevonden = <T>(record: Promise<T>): Promise<T | null> =>
     throw e;
   });
 
-async function laadSubject(plan: Plan): Promise<SubjectData> {
-  const subject = parseSubject(plan.domeinregister);
-  if (subject?.kind === 'persoon') return { kind: 'persoon', bsn: subject.bsn, brp: await ofNietGevonden(registers.persoon(subject.bsn)) };
-  if (subject?.kind === 'object') return { kind: 'object', id: subject.id, object: await ofNietGevonden(registers.object(subject.id)) };
-  return null;
+async function laadSubject(details: PlanDetails): Promise<SubjectData> {
+  const sleutel = details.subjectSleutel;
+  if (details.subjectType === 'PERSON') return { kind: 'persoon', bsn: sleutel, brp: await ofNietGevonden(registers.persoon(sleutel)) };
+  return { kind: 'object', id: sleutel, object: await ofNietGevonden(registers.object(sleutel)) };
 }
 
 /** What the Planoverzicht shows, once the sources it cannot do without are there. */
 export interface OverzichtModel {
   data: OverzichtData;
-  doeltypen: DoelType[];
   voortgangOpties: VoortgangStatusOptie[];
-  caseConfig: CaseConfig;
-  /** The planstatussen to choose from; Concept and Vastgesteld when the case type configures none. */
-  planStatusOpties: string[];
-  isHoofddoel: (doel: Doel) => boolean;
-  /** The plan's active hoofddoel and its doeltype. */
-  actiefHoofddoel: Doel | undefined;
-  hoofddoelType: DoelType | undefined;
 }
 
 /**
- * The data of the Planoverzicht. The plan data, the doeltypen (which doel is
- * the hoofddoel), the voortgangsstatussen (the Voortgang KPI) and the case
- * configuration (planstatussen, posities) are needed for the page; the
- * subject's display record is optional and says so when it fails.
+ * The data of the Planoverzicht. The plan data (with the plan's positie,
+ * hoofddoel and subdoelen) and the voortgangsstatussen (the Voortgang KPI)
+ * are needed for the page; the subject's display record and the
+ * positietypen (to change the positie) are optional and say so when they
+ * fail.
  */
 export function useOverzicht(plan: Plan, details: PlanDetails) {
-  const planData = usePlanData(plan.uuid, BRONNEN);
-  const doeltypen = useResource(() => openplan.doeltypen.list(), []);
+  const planData = usePlanData(details, BRONNEN);
   const voortgangOpties = useResource(() => pdca.voortgangStatussen(plan.uuid), [plan.uuid]);
-  const caseConfig = useCaseConfig(details.caseDefinitionKey);
-  const subject = useResource(() => laadSubject(plan), [plan.domeinregister]);
+  const typen = usePlanTypen(details.caseDefinitionKey);
+  const subject = useResource(() => laadSubject(details), [details.subjectType, details.subjectSleutel]);
 
   const model = useMemo((): OverzichtModel | null => {
-    const data = planData.data;
-    if (!data || !doeltypen.data || !voortgangOpties.data || !caseConfig.data) return null;
-    const types = doeltypen.data;
-    const isHoofddoel = (d: Doel) => {
-      const type = types.find(t => t.uuid === d.doeltype?.uuid);
-      return !!type && isHoofddoelType(type);
-    };
-    const actiefHoofddoel = data.doelen.find(d => isHoofddoel(d) && d.status === 'actief');
-    return {
-      data,
-      doeltypen: types,
-      voortgangOpties: voortgangOpties.data,
-      caseConfig: caseConfig.data,
-      planStatusOpties: caseConfig.data.planStatussen.length ? caseConfig.data.planStatussen : ['Concept', 'Vastgesteld'],
-      isHoofddoel,
-      actiefHoofddoel,
-      hoofddoelType: types.find(t => t.uuid === actiefHoofddoel?.doeltype?.uuid),
-    };
-  }, [planData.data, doeltypen.data, voortgangOpties.data, caseConfig.data]);
+    if (!planData.data || !voortgangOpties.data) return null;
+    return { data: planData.data, voortgangOpties: voortgangOpties.data };
+  }, [planData.data, voortgangOpties.data]);
 
   return {
     model,
     planData,
-    vereist: [planData, doeltypen, voortgangOpties, caseConfig] as Bron[],
+    vereist: [planData, voortgangOpties] as Bron[],
+    typen,
     subject,
   };
 }

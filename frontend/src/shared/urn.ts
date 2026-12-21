@@ -5,26 +5,30 @@
  * backend's `PdcaUrn`. The formats are stored in the registers and never
  * change.
  *
- * A dossier URN's id is `<caseDefinitionKey>:<documentId>`: both parts of
- * the GZAC route to the dossier.
+ * A dossier URN's id is `uuid:<documentId>`, the form Open Product requires
+ * of an aanvraag zaak; GZAC knows the dossier's case definition.
  */
 
 const PREFIX = 'urn:pdca:';
 
 const KINDS = {
-  /** `plan.domeinregister` of a plan about an inwoner: the bsn. */
+  /** An inwoner as plan subject (display and verzoek data): the bsn. */
   persoon: ['brp', 'persoon'],
-  /** `plan.domeinregister` of a plan about an object: the object id. */
+  /** `subject.ruimtelijkObject` of a plan about an object: the object id. */
   object: ['objecten', 'object'],
-  /** `persoon.klant` in Open Plan: the bsn. */
+  /** `subject.klant` of a plan about an inwoner: the bsn. */
   klant: ['openklant', 'klant'],
-  /** `persoon.persoonsprofiel` in Open Plan: the bsn. */
-  persoonsprofiel: ['profielen', 'persoonsprofiel'],
-  /** `plan.medewerker`: the casemanager, a medewerker of Open Organisatie, by uuid. */
+  /** `plan.eigenaar`: the casemanager, a medewerker of Open Organisatie, by uuid. */
   medewerker: ['openorganisatie', 'medewerker'],
-  /** `instrument.product`: the producttype code in Open Product. */
+  /** A requested or planned instrument: the producttype code in Open Product. */
   producttype: ['openproduct', 'producttype'],
-  /** `instrument.zaak`: the instrument dossier, `<caseDefinitionKey>:<documentId>`. */
+  /** `subdoel.producten`: an instrument, a product in Open Product, by uuid. */
+  product: ['openproduct', 'product'],
+  /** `subdoeltype.facetten`: a `doelcategorie` facet value in Open Product, by uuid. */
+  facetwaarde: ['openproduct', 'facetwaarde'],
+  /** `plan.contactmomenten`, `evaluatie.contactmoment`: a klantcontact in Open Klant, by uuid. */
+  contactmoment: ['openklant', 'klantcontact'],
+  /** `product.aanvraag_zaak_urn`, `plan.tsaverwijzing`: a GZAC dossier, `uuid:<documentId>`. */
   dossier: ['gzac', 'dossier'],
 } as const;
 
@@ -54,34 +58,14 @@ export function parseUrn(value: string | null | undefined): PdcaUrn | null {
   return kind && id ? { kind, id } : null;
 }
 
-/** The subject URN of a plan (`plan.domeinregister`) for a create-plan subject. */
-export const subjectUrn = (subjectType: 'PERSON' | 'OBJECT', id: string) =>
-  formatUrn(subjectType === 'PERSON' ? 'persoon' : 'object', id);
-
-/** The subject of a plan from its domeinregister: a persoon (bsn) or an object (id); null without one. */
-export function parseSubject(domeinregister: string | null | undefined):
-  { kind: 'persoon'; bsn: string } | { kind: 'object'; id: string } | null {
-  const urn = parseUrn(domeinregister);
-  if (urn?.kind === 'persoon') return { kind: 'persoon', bsn: urn.id };
-  if (urn?.kind === 'object') return { kind: 'object', id: urn.id };
-  return null;
-}
-
-/** The producttype code of an instrument's `product`; null for anything else. */
-export function producttypeCode(product: string | null | undefined): string | null {
-  const urn = parseUrn(product);
-  return urn?.kind === 'producttype' ? urn.id : null;
-}
-
-/**
- * The parts of the GZAC route `/cases/<caseDefinitionKey>/document/<documentId>`
- * from a dossier URN (an instrument's `zaak`, written by the instrument
- * dossier that created it); null for anything else.
- */
-export function parseDossierUrn(value: string | null | undefined): { caseDefinitionKey: string; documentId: string } | null {
+/** The id of a URN of [kind]; null for any other value. */
+function idVan(kind: UrnKind, value: string | null | undefined): string | null {
   const urn = parseUrn(value);
-  if (urn?.kind !== 'dossier') return null;
-  const split = urn.id.indexOf(':');
-  if (split <= 0 || split === urn.id.length - 1) return null;
-  return { caseDefinitionKey: urn.id.slice(0, split), documentId: urn.id.slice(split + 1) };
+  return urn?.kind === kind ? urn.id : null;
 }
+
+/** The producttype code of a producttype URN; null for anything else. */
+export const producttypeCode = (value: string | null | undefined) => idVan('producttype', value);
+
+/** The facet value uuid of a facetwaarde URN (a subdoeltype's doelcategorie); null for anything else. */
+export const facetwaardeUuid = (value: string | null | undefined) => idVan('facetwaarde', value);

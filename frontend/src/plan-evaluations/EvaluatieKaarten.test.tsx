@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { CompletedEvaluation, Klantcontact } from '../shared/api';
+import { type CompletedEvaluation, type Klantcontact, pdca, type Subdoel } from '../shared/api';
 import { currentEvaluationSession, EvaluationSession, listEvaluationChanges } from '../shared/evaluationSession';
 import { ContactmomentKaart, LopendeEvaluatieKaart } from './EvaluatieKaarten';
 
@@ -57,6 +57,27 @@ describe('ContactmomentKaart', () => {
 
     expect(screen.getByText('Notitie')).toBeTruthy();
     expect(screen.getByText('Telefonisch bijgepraat.')).toBeTruthy();
+  });
+});
+
+describe('actiepunten', () => {
+  const subdoel = (uuid: string, naam: string, status: Subdoel['status']): Subdoel => ({ uuid, naam, status });
+
+  it('turn into an actie under a subdoel that was not afgebroken, chosen by its name', async () => {
+    vi.mocked(pdca.acties.create).mockResolvedValue({} as never);
+    render(<ContactmomentKaart cm={afgerond('Gesprek')} datum="2026-11-20T10:00:00+01:00" evaluatie={undefined}
+      details={{ contactmomentUuid: 'cm-1', planUuid: 'plan-1', actiepunten: JSON.stringify(['Cv opsturen']) }}
+      verslag={null} verslagMaken={false} onMaakVerslag={vi.fn()} startenUit={false} onStart={vi.fn()} onVerzet={vi.fn()}
+      subdoelen={[subdoel('s1', 'Cv maken', 'gestart'), subdoel('s2', 'Taalcursus', 'afgebroken'), subdoel('s3', 'Budget', 'behaald')]} />);
+    fireEvent.click(screen.getByText('Afgerond'));
+
+    const keuze = screen.getByRole('combobox') as HTMLSelectElement;
+    expect([...keuze.options].map(o => o.text)).toEqual(['Maak actie onder doel...', 'Cv maken', 'Budget']);
+    fireEvent.change(keuze, { target: { value: 's1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Maak actie' }));
+
+    expect(await screen.findByText('Actie aangemaakt onder "Cv maken"')).toBeTruthy();
+    expect(pdca.acties.create).toHaveBeenCalledWith({ doelUuid: 's1', title: 'Cv opsturen', contactmomentUuid: 'cm-1' });
   });
 });
 

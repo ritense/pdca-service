@@ -5,10 +5,9 @@
  * Includes applying the intake's prefill and building the request.
  */
 
-import type { DoelType, Medewerker, PlanType, ProductType } from '../shared/api';
-import type { CaseConfig } from '../shared/caseConfig';
+import type { Doeltype, Medewerker, Positietype, ProductType, Subdoeltype } from '../shared/api';
 import { datumDeel, formatDate, plusWeken, vandaag } from '../shared/dates';
-import { aantal, hoofddoelTypen } from '../shared/labels';
+import { aantal } from '../shared/labels';
 import type { DoelStatus, EvaluatieStatus, PlanIntakeRequest, PlanPrefill, SubjectType } from './createPlanApi';
 
 /** The first evaluation is planned this many weeks after the start of the plan. */
@@ -27,7 +26,7 @@ type Rij<T> = T & { key: number; extra: Record<string, unknown> };
 export type SubdoelRij = Rij<{ doelType: string; beschrijving: string; status: DoelStatus; startdatum: string; streefEinddatum: string }>;
 /**
  * An instrument the plan gets as gepland: producttype code + subdoel
- * (doeltype name; empty = the first) + `startdatum` (yyyy-mm-dd, empty for
+ * (subdoeltype name; empty = the first) + `startdatum` (yyyy-mm-dd, empty for
  * the subdoel's), the day from which it is requested once the plan is
  * vastgesteld.
  */
@@ -43,16 +42,21 @@ export type BetrokkeneRij = Rij<{ naam: string; email: string; medewerker: Medew
 
 export type Sectie = 'subdoelen' | 'instrumenten' | 'evaluaties' | 'betrokkenen';
 
-/** The register lists the form chooses from (values are register names; the backend looks them up). */
+/**
+ * The register lists the form chooses from: the doeltypen (hoofddoelen),
+ * subdoeltypen and positietypen of the plan case type's configuratie in
+ * Open Plan, and the Open Product catalog. Values are register names; the
+ * backend looks them up.
+ */
 export interface Registers {
-  plantypen: PlanType[];
-  doeltypen: DoelType[];
+  doeltypen: Doeltype[];
+  subdoeltypen: Subdoeltype[];
+  positietypen: Positietype[];
   producttypen: ProductType[];
 }
 
 export interface PlanVelden {
   titel: string;
-  dienstverlening: string;
   hoofddoel: string;
   toelichting: string;
   subdoelgroep: string;
@@ -94,7 +98,7 @@ const tekst = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '
 export function beginState(): FormState {
   return {
     subjectType: 'PERSON', subjectId: '',
-    titel: '', dienstverlening: '', hoofddoel: '', toelichting: '', subdoelgroep: '', beginPositie: '',
+    titel: '', hoofddoel: '', toelichting: '', subdoelgroep: '', beginPositie: '',
     startdatum: vandaag(), streefEinddatum: '',
     subdoelen: [], instrumenten: [], evaluaties: [], betrokkenen: [],
     open: { subdoelen: true, instrumenten: true, evaluaties: true, betrokkenen: true },
@@ -182,9 +186,9 @@ export function subdoelEinddatumFout(d: SubdoelRij, planEinddatum: string): stri
   return null;
 }
 
-/** Why a subdoel's startdatum is not allowed (same rule as the backend), or null: not after its beoogde einddatum. */
+/** Why a subdoel's startdatum is not allowed (same rule as the backend), or null: before its beoogde einddatum. */
 export function subdoelStartdatumFout(d: SubdoelRij): string | null {
-  return d.startdatum && d.streefEinddatum && d.startdatum > d.streefEinddatum ? 'Na de beoogde einddatum' : null;
+  return d.startdatum && d.streefEinddatum && d.startdatum >= d.streefEinddatum ? 'Niet vóór de beoogde einddatum' : null;
 }
 
 /** Whether either date of a subdoel is not allowed. */
@@ -198,6 +202,8 @@ export function ontbreekt(state: FormState): string[] {
   if (!state.subjectId.trim()) lijst.push(state.subjectType === 'PERSON' ? 'BSN' : 'object-ID');
   if (!state.titel.trim()) lijst.push('titel');
   if (!state.hoofddoel) lijst.push('hoofddoel');
+  // Open Plan hangs the hoofddoel under the subject's positie.
+  if (!state.beginPositie) lijst.push('positie');
   const zonderDoel = state.subdoelen.filter(d => !d.doelType).length;
   if (zonderDoel) lijst.push(`doel bij ${aantal(zonderDoel, 'subdoel', 'subdoelen')}`);
   const ongeldigeDatum = state.subdoelen.filter(d => subdoelEinddatumFout(d, state.streefEinddatum)).length;
@@ -232,7 +238,7 @@ function doelStatusUit(status: unknown): DoelStatus {
  * taken over (the backend would reject them at submit time) but named in the
  * notice; an intake without titel or startdatum gets sensible defaults.
  */
-export function vulVoor(p: PlanPrefill, registers: Registers, cfg: CaseConfig):
+export function vulVoor(p: PlanPrefill, registers: Registers):
   { state: FormState; melding: { soort: 'info' | 'warning'; tekst: string } | null } {
   const state = beginState();
   let velden = 0;
@@ -241,31 +247,24 @@ export function vulVoor(p: PlanPrefill, registers: Registers, cfg: CaseConfig):
   if (p.subjectType === 'PERSON' || p.subjectType === 'OBJECT') state.subjectType = p.subjectType;
   state.subjectId = tekst(p.subjectId).trim();
   if (state.subjectId) velden++;
-  if (p.titel) velden++;
-  state.titel = p.titel || (p.naam ? `Plan – ${p.naam}` : '');
   if (p.notitie) { state.toelichting = p.notitie; velden++; }
   if (p.startdatum) { state.startdatum = datumDeel(p.startdatum); velden++; }
+  if (p.titel) velden++;
+  // Plan titles are unique: the startdatum keeps a default title apart from an earlier plan of the same inwoner.
+  state.titel = p.titel || (p.naam ? `Plan – ${p.naam} – ${formatDate(state.startdatum)}` : '');
   if (p.streefEinddatum) { state.streefEinddatum = datumDeel(p.streefEinddatum); velden++; }
   if (p.subdoelgroep) { state.subdoelgroep = p.subdoelgroep; velden++; }
 
   if (p.beginPositie) {
-    if (cfg.positieTypen.includes(p.beginPositie)) { state.beginPositie = p.beginPositie; velden++; }
+    if (registers.positietypen.some(t => t.naam === p.beginPositie)) { state.beginPositie = p.beginPositie; velden++; }
     else nietGezet.push(`positie "${p.beginPositie}"`);
   }
-  const plantypen = registers.plantypen.map(pt => pt.type);
-  if (p.dienstverlening && plantypen.includes(p.dienstverlening)) {
-    state.dienstverlening = p.dienstverlening;
-    velden++;
-  } else {
-    if (p.dienstverlening) nietGezet.push(`dienstverlening "${p.dienstverlening}"`);
-    state.dienstverlening = plantypen[0] ?? '';
-  }
   if (p.hoofddoel) {
-    if (hoofddoelTypen(registers.doeltypen).some(t => t.doelType === p.hoofddoel)) { state.hoofddoel = p.hoofddoel; velden++; }
+    if (registers.doeltypen.some(t => t.naam === p.hoofddoel)) { state.hoofddoel = p.hoofddoel; velden++; }
     else nietGezet.push(`hoofddoel "${p.hoofddoel}"`);
   }
 
-  const bekend = registers.doeltypen.map(t => t.doelType);
+  const bekend = registers.subdoeltypen.map(t => t.naam);
   state.subdoelen = prefillRijen(p.doelen).map(d => ({
     key: sleutel(),
     extra: overige(d, ['doelType', 'beschrijving', 'status', 'voortgang', 'startdatum', 'streefEinddatum']),
@@ -326,7 +325,7 @@ export function vulVoor(p: PlanPrefill, registers: Registers, cfg: CaseConfig):
 }
 
 /** The plan-intake request for the intake dossier [documentId]. */
-export function maakRequest(state: FormState, documentId: string, subjectNaam: string | null, weergaveStatus: string | null): PlanIntakeRequest {
+export function maakRequest(state: FormState, documentId: string, subjectNaam: string | null): PlanIntakeRequest {
   return {
     // The backend creates the plan dossier of the plan case type this
     // intake's configuration names: plan and dossier come into existence together.
@@ -336,10 +335,8 @@ export function maakRequest(state: FormState, documentId: string, subjectNaam: s
     subjectNaam,
     titel: state.titel.trim(),
     notitie: state.toelichting.trim(),
-    dienstverlening: state.dienstverlening || null,
     hoofddoel: state.hoofddoel,
     subdoelgroep: state.subdoelgroep.trim() || null,
-    weergaveStatus,
     beginPositie: state.beginPositie || null,
     startdatum: state.startdatum || null,
     streefEinddatum: state.streefEinddatum || null,

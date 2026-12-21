@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { InlineNotification, Modal, Select, SelectItem, TextArea, TextInput } from '@carbon/react';
-import type { Doel, DoelType, IngeplandInstrument, InstrumentFormulier, ProductType } from '../shared/api';
+import type { IngeplandInstrument, InstrumentFormulier, ProductType, Subdoel, Subdoeltype } from '../shared/api';
 import type { OpenExternalRefusal } from '../shared/bridge';
-import { datumDeel, formatDate, vandaag } from '../shared/dates';
-import { aantal, doelTypeNaam, subdoelTypen, subdoelTypenVoorHoofddoel } from '../shared/labels';
+import { formatDate, vandaag } from '../shared/dates';
+import { aantal, subdoelTypenVoorHoofddoel } from '../shared/labels';
 import { useSubmit } from '../shared/useSubmit';
 import type { ActieContext, ActieInvoer, DoelInvoer } from './doelenActies';
 
@@ -11,14 +11,14 @@ import type { ActieContext, ActieInvoer, DoelInvoer } from './doelenActies';
 const ACTIE_TITEL_MAX = 255;
 
 /**
- * Doel or instrument awaiting its abort reason; `lopendWerk` names what
- * still runs under a doel and blocks it, `vervalt` its geplande instrumenten,
- * which are dropped along with it.
+ * Subdoel awaiting its abort reason; `lopendWerk` names what still runs
+ * under it and blocks it, `vervalt` its geplande instrumenten, which are
+ * dropped along with it.
  */
-export type AfbreekTarget = { kind: 'doel' | 'instrument'; uuid: string; titel: string; lopendWerk?: string[]; vervalt?: string[] } | null;
+export type AfbreekTarget = { uuid: string; naam: string; lopendWerk?: string[]; vervalt?: string[] } | null;
 /** Subdoel awaiting confirmation of its removal, with what goes with it and what still runs under it and blocks it. */
 export type VerwijderTarget = {
-  uuid: string; titel: string; instrumenten: number; gepland: number; acties: number; lopendWerk: string[];
+  uuid: string; naam: string; instrumenten: number; gepland: number; acties: number; lopendWerk: string[];
 } | null;
 /** A product to request under a subdoel from a startdatum, or a gepland instrument whose startdatum changes. */
 export type StartdatumTarget =
@@ -67,7 +67,7 @@ export function FormulierModal({ link, onClose }: { link: FormulierLink | null; 
 function LopendWerk({ items }: { items: string[] }) {
   return (
     <InlineNotification kind="warning" title="Sluit eerst af wat nog loopt"
-      subtitle={`Onder dit subdoel loopt nog: ${items.join(', ')}. Rond een instrument af of breek het af (een instrumentdossier in het dossier zelf) en rond een taak af in de takenlijst: uitgevoerd, of vervallen als ze niet meer nodig is.`}
+      subtitle={`Onder dit subdoel loopt nog: ${items.join(', ')}. Rond een instrument af of breek het af in zijn instrumentdossier en rond een taak af in de takenlijst: uitgevoerd, of vervallen als ze niet meer nodig is.`}
       lowContrast hideCloseButton />
   );
 }
@@ -81,14 +81,14 @@ export function AfbreekModal({ target, onClose, onSubmit }: {
   useEffect(() => { if (target) { setReden(''); reset(); } }, [target, reset]);
   const geblokkeerd = (target?.lopendWerk?.length ?? 0) > 0;
   return (
-    <Modal open={!!target} danger modalHeading={`${target?.kind === 'doel' ? 'Subdoel' : 'Instrument'} afbreken`}
+    <Modal open={!!target} danger modalHeading="Subdoel afbreken"
       primaryButtonText={saving ? 'Afbreken…' : 'Afbreken'} secondaryButtonText="Annuleren"
       primaryButtonDisabled={saving || !reden.trim() || geblokkeerd}
       onRequestClose={onClose} onRequestSubmit={() => reden.trim() && !geblokkeerd && submit(() => onSubmit(reden.trim()))}>
       <div className="pdca-modal-form">
         {fout && <InlineNotification kind="error" title="Afbreken mislukt" subtitle={fout} lowContrast hideCloseButton />}
         {geblokkeerd && <LopendWerk items={target!.lopendWerk!} />}
-        <p>Je staat op het punt <strong>{target?.titel}</strong> af te breken.</p>
+        <p>Je staat op het punt <strong>{target?.naam}</strong> af te breken.</p>
         {(target?.vervalt?.length ?? 0) > 0 && (
           <p>De geplande instrumenten vervallen, ze zijn nog niet aangevraagd: {target!.vervalt!.join(', ')}.</p>
         )}
@@ -122,7 +122,7 @@ export function VerwijderModal({ target, onClose, onSubmit }: {
         {fout && <InlineNotification kind="error" title="Verwijderen mislukt" subtitle={fout} lowContrast hideCloseButton />}
         {geblokkeerd && <LopendWerk items={target!.lopendWerk} />}
         <p>
-          <strong>{target?.titel}</strong> wordt verwijderd{mee ? `, inclusief ${mee}` : ''}. Dit kan niet ongedaan worden gemaakt.
+          <strong>{target?.naam}</strong> wordt verwijderd{mee ? `, inclusief ${mee}` : ''}. Dit kan niet ongedaan worden gemaakt.
         </p>
         <p>Is het subdoel niet meer van toepassing? Kies dan liever Afbreken; dan blijft het met de reden zichtbaar in het plan.</p>
       </div>
@@ -132,11 +132,14 @@ export function VerwijderModal({ target, onClose, onSubmit }: {
 
 /**
  * Why a beoogde einddatum is not allowed (same rules as the backend), or
- * null. Only a new or changed date is checked, so a date that has since
- * passed can stay.
+ * null. Only a new or changed date is checked against today and the plan,
+ * so a date that has since passed can stay; it always lies after the
+ * beoogde startdatum.
  */
-function einddatumFout(datum: string, huidig: string, planEinddatum?: string): string | null {
-  if (!datum || datum === huidig) return null;
+function einddatumFout(datum: string, huidig: string, startdatum: string, planEinddatum?: string | null): string | null {
+  if (!datum) return null;
+  if (startdatum && datum <= startdatum) return 'De beoogde einddatum moet na de beoogde startdatum liggen';
+  if (datum === huidig) return null;
   if (datum < vandaag()) return 'De beoogde einddatum kan niet in het verleden liggen';
   if (planEinddatum && datum > planEinddatum.slice(0, 10)) {
     return `De beoogde einddatum mag niet na die van het plan (${formatDate(planEinddatum)}) liggen`;
@@ -145,72 +148,73 @@ function einddatumFout(datum: string, huidig: string, planEinddatum?: string): s
 }
 
 /**
- * Register-driven doel entry: the doel is chosen from
- * the doeltype register and the title is the register name — no free text.
- * Free text is allowed only as explanation for the inwoner. When editing, the
- * doeltype is shown read-only: only the explanation and the beoogde
- * einddatum can change.
+ * Register-driven subdoel entry: the subdoel is chosen from the subdoeltypen
+ * of the plan's configuratie and is named after it — no free text. Free
+ * text is allowed only as omschrijving for the inwoner. When editing, the
+ * subdoel is shown read-only: only the omschrijving and the beoogde dates
+ * can change.
  */
-export function DoelModal({ open, doel, doeltypen, hoofddoelNaam, subdoelMapping, huidigeEinddatum, planEinddatum, onClose, onSave }: {
-  open: boolean; doel: Doel | null; doeltypen: DoelType[];
+export function DoelModal({ open, doel, subdoeltypen, hoofddoelNaam, subdoelMapping, planEinddatum, onClose, onSave }: {
+  open: boolean; doel: Subdoel | null;
+  /** The subdoeltypen of the plan's configuratie; undefined while they are not loaded. */
+  subdoeltypen: Subdoeltype[] | undefined;
   hoofddoelNaam?: string | null; subdoelMapping?: string | null;
-  /** The subdoel's current beoogde einddatum (when editing). */
-  huidigeEinddatum?: string;
   /** The plan's beoogde einddatum: the latest date a subdoel can get. */
-  planEinddatum?: string;
+  planEinddatum?: string | null;
   onClose: () => void; onSave: (data: DoelInvoer) => Promise<void>;
 }) {
-  const [toelichting, setToelichting] = useState('');
-  const [doeltypeUuid, setDoeltypeUuid] = useState('');
+  const [omschrijving, setOmschrijving] = useState('');
+  const [subdoeltypeUuid, setSubdoeltypeUuid] = useState('');
   const [startdatum, setStartdatum] = useState('');
-  const [streefEinddatum, setStreefEinddatum] = useState('');
+  const [einddatum, setEinddatum] = useState('');
   const { saving, fout, submit, reset } = useSubmit();
+  const huidigeEinddatum = doel?.beoogdeEinddatum ?? '';
   useEffect(() => {
     if (open) {
-      setToelichting(doel?.beschrijving || '');
-      setDoeltypeUuid(doel?.doeltype?.uuid || '');
-      setStartdatum(doel?.startdatum ? datumDeel(doel.startdatum) : vandaag());
-      setStreefEinddatum(huidigeEinddatum?.slice(0, 10) || '');
+      setOmschrijving(doel?.omschrijving || '');
+      setSubdoeltypeUuid(doel?.subdoeltype?.uuid || '');
+      setStartdatum(doel ? doel.beoogdeStartdatum ?? '' : vandaag());
+      setEinddatum(doel?.beoogdeEinddatum ?? '');
       reset();
     }
-  }, [open, doel, huidigeEinddatum, reset]);
-  const datumFout = einddatumFout(streefEinddatum, huidigeEinddatum?.slice(0, 10) || '', planEinddatum);
-  const startFout = !startdatum ? 'Vul een startdatum in'
-    : streefEinddatum && startdatum > streefEinddatum ? 'Na de beoogde einddatum' : null;
+  }, [open, doel, reset]);
+  const datumFout = einddatumFout(einddatum, huidigeEinddatum, startdatum, planEinddatum);
+  const startFout = !startdatum && !doel?.beoogdeStartdatum ? 'Vul een beoogde startdatum in' : null;
 
-  const opties = subdoelTypenVoorHoofddoel(doeltypen, hoofddoelNaam, subdoelMapping);
-  const gescoped = opties.length < subdoelTypen(doeltypen).length;
-  const gekozen = opties.find(t => t.uuid === doeltypeUuid);
-  const titel = doel ? doel.titel : gekozen ? doelTypeNaam(gekozen) : '';
-  const kanOpslaan = !!titel && (!!doel || !!doeltypeUuid) && !datumFout && !startFout;
+  const alle = subdoeltypen ?? [];
+  const opties = subdoelTypenVoorHoofddoel(alle, hoofddoelNaam, subdoelMapping);
+  const gescoped = opties.length < alle.length;
+  const kanOpslaan = (!!doel || !!subdoeltypeUuid) && !datumFout && !startFout;
 
   return (
     <Modal open={open} modalHeading={doel ? 'Subdoel bewerken' : 'Subdoel toevoegen'}
       primaryButtonText={saving ? 'Opslaan…' : 'Opslaan'} secondaryButtonText="Annuleren"
       primaryButtonDisabled={saving || !kanOpslaan}
       onRequestClose={onClose}
-      onRequestSubmit={() => kanOpslaan && submit(() => onSave({ titel, toelichting, doeltypeUuid, startdatum, streefEinddatum }))}>
+      onRequestSubmit={() => kanOpslaan && submit(() => onSave({
+        subdoeltypeUuid, omschrijving, beoogdeStartdatum: startdatum, beoogdeEinddatum: einddatum,
+      }))}>
       <div className="pdca-modal-form">
         {fout && <InlineNotification kind="error" title="Opslaan mislukt" subtitle={fout} lowContrast hideCloseButton />}
         {doel ? (
-          <TextInput id="doel-type" labelText="Subdoel" value={doel.titel} readOnly
+          <TextInput id="doel-type" labelText="Subdoel" value={doel.naam} readOnly
             helperText="Het subdoel zelf kan niet worden gewijzigd" />
         ) : (
-          <Select id="doel-type" labelText="Subdoel" value={doeltypeUuid} onChange={e => setDoeltypeUuid(e.target.value)}
+          <Select id="doel-type" labelText="Subdoel" value={subdoeltypeUuid} onChange={e => setSubdoeltypeUuid(e.target.value)}
             helperText={gescoped
               ? `Subdoelen die horen bij hoofddoel "${hoofddoelNaam}"`
-              : 'Vast gedefinieerde doelen uit het doeltype-register'}>
+              : 'Vast gedefinieerde subdoelen van dit plantype'}>
             <SelectItem value="" text="-- Kies subdoel --" />
             {opties.map(t => (
-              <SelectItem key={t.uuid} value={t.uuid} text={t.doelType} />
+              <SelectItem key={t.uuid} value={t.uuid} text={t.naam} />
             ))}
           </Select>
         )}
-        <TextArea id="doel-toelichting" labelText="Toelichting" helperText="Uitleg voor de inwoner" value={toelichting}
-          onChange={e => setToelichting(e.target.value)} />
-        <TextInput id="doel-startdatum" type="date" labelText="Startdatum"
+        <TextArea id="doel-toelichting" labelText="Toelichting" helperText="Uitleg voor de inwoner" value={omschrijving}
+          onChange={e => setOmschrijving(e.target.value)} />
+        <TextInput id="doel-startdatum" type="date" labelText="Beoogde startdatum"
           helperText="Wanneer het werken aan dit subdoel begint"
-          max={streefEinddatum || planEinddatum?.slice(0, 10) || undefined}
+          max={planEinddatum?.slice(0, 10) || undefined}
           value={startdatum} onChange={e => setStartdatum(e.target.value)}
           invalid={!!startFout} invalidText={startFout || undefined} />
         <TextInput id="doel-einddatum" type="date" labelText="Beoogde einddatum (optioneel)"
@@ -218,7 +222,7 @@ export function DoelModal({ open, doel, doeltypen, hoofddoelNaam, subdoelMapping
             ? `Uiterlijk de beoogde einddatum van het plan (${formatDate(planEinddatum)})`
             : 'Laat zien in welke volgorde de subdoelen aan bod komen'}
           min={vandaag()} max={planEinddatum?.slice(0, 10) || undefined}
-          value={streefEinddatum} onChange={e => setStreefEinddatum(e.target.value)}
+          value={einddatum} onChange={e => setEinddatum(e.target.value)}
           invalid={!!datumFout} invalidText={datumFout || undefined} />
       </div>
     </Modal>

@@ -6,10 +6,10 @@
  */
 
 import {
-  Actie, Doel, IngeplandInstrument, Instrument, InstrumentDetails, LevenscyclusResultaat, openplan, pdca, ProductType,
+  Actie, Doel, IngeplandInstrument, LevenscyclusResultaat, pdca, PlanInstrument, ProductType, Subdoel,
 } from '../shared/api';
 import { EvaluationChangeInput, recordEvaluationChange } from '../shared/evaluationSession';
-import { datumDeel, formatDate } from '../shared/dates';
+import { formatDate } from '../shared/dates';
 import { actieStatus, voortgangStatus } from '../shared/labels';
 import type { DoelenModel } from './useDoelenModel';
 
@@ -21,44 +21,55 @@ export type Notities = { interneNotitie: string; externeNotitie: string };
  */
 export type VoortgangInvoer = Notities & { status: string };
 export type RegistratieInvoer = { uren: number | null; score: number | null; toelichting: string };
-/** What the subdoel modal saves; streefEinddatum is yyyy-mm-dd, empty for none. */
-/** `startdatum`: when work on the subdoel is planned to start (yyyy-mm-dd), on or before the beoogde einddatum. */
-export type DoelInvoer = { titel: string; toelichting: string; doeltypeUuid: string; startdatum: string; streefEinddatum: string };
+/**
+ * What the subdoel modal saves: the subdoeltype (for a new subdoel), the
+ * omschrijving for the inwoner and the beoogde start- and einddatum
+ * (yyyy-mm-dd; the einddatum empty for none, else after the startdatum).
+ */
+export type DoelInvoer = { subdoeltypeUuid: string; omschrijving: string; beoogdeStartdatum: string; beoogdeEinddatum: string };
 export type ActieInvoer = Partial<Actie> & { title: string };
 /** The doel (and optionally the instrument) a new actie belongs to. */
 export type ActieContext = { doelUuid: string; instrumentUuid?: string };
 
+/** An instrument's hours (kept with its product) and effectiviteit (overlay). */
+export type Registratie = { uren?: number | null; effectiviteitScore?: number | null };
+
+/** The registration of [inst] as it stands. */
+export const registratieVan = (inst: PlanInstrument): Registratie =>
+  ({ uren: inst.uren, effectiviteitScore: inst.details?.effectiviteitScore });
+
 /** "12 uur · effectiviteit 4/5": an instrument's registration as recorded in an evaluation. */
-export function registratieSamenvatting(d: InstrumentDetails | undefined): string | null {
-  if (!d) return null;
+export function registratieSamenvatting(r: Registratie | undefined): string | null {
+  if (!r) return null;
   const delen = [
-    d.urenBesteed != null ? `${d.urenBesteed} uur` : null,
-    d.effectiviteitScore != null ? `effectiviteit ${d.effectiviteitScore}/5` : null,
+    r.uren != null ? `${r.uren} uur` : null,
+    r.effectiviteitScore != null ? `effectiviteit ${r.effectiviteitScore}/5` : null,
   ].filter(Boolean);
   return delen.length > 0 ? delen.join(' · ') : null;
 }
 
-/** A planned date (yyyy-mm-dd) as Open Plan stores a doel's startdatum, the way plan creation writes it. */
-function registerDatum(datum: string): string {
-  return `${datum}T00:00:00Z`;
-}
+/** An instrument's name as it shows and is recorded. */
+export const instrumentNaam = (inst: PlanInstrument): string => inst.naam ?? inst.producttypeNaam ?? 'Instrument';
 
 export function doelenActies(model: DoelenModel) {
   const { plan } = model;
   const rec = (change: EvaluationChangeInput) => recordEvaluationChange(plan.uuid, change);
-  const subdoel = (doel: { uuid: string; titel: string }, soort: string, extra: Partial<EvaluationChangeInput> = {}) =>
-    rec({ subjectType: 'SUBDOEL', subjectUuid: doel.uuid, subjectTitel: doel.titel, soort, ...extra });
-  const instrument = (inst: { uuid: string; titel: string }, soort: string, extra: Partial<EvaluationChangeInput> = {}) =>
-    rec({ subjectType: 'INSTRUMENT', subjectUuid: inst.uuid, subjectTitel: inst.titel, soort, ...extra });
+  const subdoel = (doel: { uuid: string; naam: string }, soort: string, extra: Partial<EvaluationChangeInput> = {}) =>
+    rec({ subjectType: 'SUBDOEL', subjectUuid: doel.uuid, subjectTitel: doel.naam, soort, ...extra });
+  const instrument = (inst: { uuid: string; naam: string }, soort: string, extra: Partial<EvaluationChangeInput> = {}) =>
+    rec({ subjectType: 'INSTRUMENT', subjectUuid: inst.uuid, subjectTitel: inst.naam, soort, ...extra });
   /** The subdoelen the backend started along with an instrument (a subdoel starts with its first started instrument). */
   const gestarteSubdoelen = (resultaat: LevenscyclusResultaat) => resultaat.gestarteSubdoelen.forEach(s =>
-    subdoel({ uuid: s.uuid, titel: s.titel ?? model.doelTitel(s.uuid) ?? '' }, 'SUBDOEL_GESTART'));
+    subdoel({ uuid: s.uuid, naam: s.titel ?? model.doelTitel(s.uuid) ?? '' }, 'SUBDOEL_GESTART'));
 
   /** The internal and external notes of an instrument. */
-  const notities = async (inst: Instrument, voor: Partial<Notities> | undefined, na: Notities) => {
+  const notities = async (inst: PlanInstrument, na: Notities) => {
+    const voor = inst.details;
     await pdca.instrumentdetails.upsert(inst.uuid, { planUuid: plan.uuid, ...na });
-    const wijziging = (soort: string, van: string | undefined, naar: string) => {
-      if ((van || '') !== naar) instrument(inst, soort, { samenvoegen: true, vanWaarde: van, naarWaarde: naar });
+    const wijziging = (soort: string, van: string | null | undefined, naar: string) => {
+      if ((van || '') !== naar) {
+        instrument({ uuid: inst.uuid, naam: instrumentNaam(inst) }, soort, { samenvoegen: true, vanWaarde: van, naarWaarde: naar });
+      }
     };
     wijziging('INTERNE_NOTITIE', voor?.interneNotitie, na.interneNotitie);
     wijziging('EXTERNE_NOTITIE', voor?.externeNotitie, na.externeNotitie);
@@ -76,7 +87,7 @@ export function doelenActies(model: DoelenModel) {
      */
     async vraagProductAan(producttype: ProductType, doelUuid: string, startdatum?: string) {
       const aanvraag = await pdca.instrumenten.start(doelUuid, producttype.uuid, startdatum);
-      const doel = { uuid: doelUuid, titel: model.doelTitel(doelUuid) ?? '' };
+      const doel = { uuid: doelUuid, naam: model.doelTitel(doelUuid) ?? '' };
       if (aanvraag.verzoek) subdoel(doel, 'PRODUCT_AANGEVRAAGD', { naarWaarde: aanvraag.verzoek.productTitel });
       else if (aanvraag.formulier) subdoel(doel, 'PRODUCT_FORMULIER_GEOPEND', { naarWaarde: aanvraag.formulier.productTitel });
       else if (aanvraag.ingepland) {
@@ -89,7 +100,7 @@ export function doelenActies(model: DoelenModel) {
     async wijzigIngepland(rij: IngeplandInstrument, naam: string, startdatum: string) {
       await pdca.instrumenten.wijzigIngepland(rij.id, startdatum);
       if (startdatum !== rij.startdatum) {
-        instrument({ uuid: rij.id, titel: naam }, 'INSTRUMENT_STARTDATUM', {
+        instrument({ uuid: rij.id, naam }, 'INSTRUMENT_STARTDATUM', {
           samenvoegen: true, vanWaarde: formatDate(rij.startdatum), naarWaarde: formatDate(startdatum),
         });
       }
@@ -98,7 +109,7 @@ export function doelenActies(model: DoelenModel) {
     /** Requests an ingepland instrument now, before its date. */
     async vraagIngeplandAan(rij: IngeplandInstrument, naam: string) {
       const aanvraag = await pdca.instrumenten.vraagIngeplandAan(rij.id);
-      subdoel({ uuid: rij.doelUuid, titel: model.doelTitel(rij.doelUuid) ?? '' }, 'PRODUCT_AANGEVRAAGD', {
+      subdoel({ uuid: rij.doelUuid, naam: model.doelTitel(rij.doelUuid) ?? '' }, 'PRODUCT_AANGEVRAAGD', {
         naarWaarde: aanvraag.verzoek?.productTitel ?? naam,
       });
       return aanvraag;
@@ -106,78 +117,71 @@ export function doelenActies(model: DoelenModel) {
 
     async verwijderIngepland(rij: IngeplandInstrument, naam: string) {
       await pdca.instrumenten.verwijderIngepland(rij.id);
-      subdoel({ uuid: rij.doelUuid, titel: model.doelTitel(rij.doelUuid) ?? '' }, 'INGEPLAND_VERWIJDERD', { naarWaarde: naam });
+      subdoel({ uuid: rij.doelUuid, naam: model.doelTitel(rij.doelUuid) ?? '' }, 'INGEPLAND_VERWIJDERD', { naarWaarde: naam });
     },
 
     /**
-     * Doelen come from the doeltype register: the title is the register name
-     * of the chosen doeltype; free text only as explanation for the inwoner.
+     * Subdoelen come from the subdoeltypen of the plan's configuratie: the
+     * name is the subdoeltype's; free text only as omschrijving for the
+     * inwoner. An existing subdoel changes in one call with only what
+     * changed; the backend checks the dates against today and the plan's.
      */
-    async bewaarDoel(bestaand: Doel | null, data: DoelInvoer) {
+    async bewaarDoel(bestaand: Subdoel | null, data: DoelInvoer) {
       if (bestaand) {
-        // The beoogde einddatum goes first: the backend checks it against
-        // today and the plan's date before anything else is written.
-        const oudeEinddatum = model.detailsVanDoel(bestaand.uuid)?.streefEinddatum || '';
-        if (oudeEinddatum !== data.streefEinddatum) {
-          await pdca.doeldetails.upsert(bestaand.uuid, { planUuid: plan.uuid, streefEinddatum: data.streefEinddatum || null });
+        const oudeStart = bestaand.beoogdeStartdatum ?? '';
+        const oudeEinde = bestaand.beoogdeEinddatum ?? '';
+        const oudeOmschrijving = bestaand.omschrijving ?? '';
+        const wijziging = {
+          ...(data.beoogdeStartdatum && data.beoogdeStartdatum !== oudeStart ? { beoogdeStartdatum: data.beoogdeStartdatum } : {}),
+          ...(data.beoogdeEinddatum && data.beoogdeEinddatum !== oudeEinde ? { beoogdeEinddatum: data.beoogdeEinddatum } : {}),
+          ...(data.omschrijving !== oudeOmschrijving ? { omschrijving: data.omschrijving } : {}),
+        };
+        if (Object.keys(wijziging).length === 0) return;
+        await pdca.doelen.wijzigen(bestaand.uuid, wijziging);
+        if (wijziging.beoogdeEinddatum) {
           subdoel(bestaand, 'BEOOGDE_EINDDATUM', {
-            samenvoegen: true, vanWaarde: formatDate(oudeEinddatum) || null, naarWaarde: formatDate(data.streefEinddatum) || null,
+            samenvoegen: true, vanWaarde: formatDate(oudeEinde) || null, naarWaarde: formatDate(wijziging.beoogdeEinddatum),
           });
         }
-        const oudeStartdatum = bestaand.startdatum ? datumDeel(bestaand.startdatum) : '';
-        if (data.startdatum && oudeStartdatum !== data.startdatum) {
-          await openplan.doelen.update(bestaand.uuid, { startdatum: registerDatum(data.startdatum) });
+        if (wijziging.beoogdeStartdatum) {
           subdoel(bestaand, 'STARTDATUM', {
-            samenvoegen: true, vanWaarde: formatDate(oudeStartdatum) || null, naarWaarde: formatDate(data.startdatum),
+            samenvoegen: true, vanWaarde: formatDate(oudeStart) || null, naarWaarde: formatDate(wijziging.beoogdeStartdatum),
           });
         }
-        // The doeltype (and with it the title) is fixed once the subdoel exists.
-        if ((bestaand.beschrijving || '') !== data.toelichting) {
-          await openplan.doelen.update(bestaand.uuid, { beschrijving: data.toelichting });
+        if (wijziging.omschrijving !== undefined) {
           subdoel(bestaand, 'SUBDOEL_BEWERKT', { vanWaarde: null, naarWaarde: 'toelichting aangepast' });
         }
         return;
       }
-      const doel = await openplan.doelen.create({
-        plannenUuids: [plan.uuid],
-        persoonUuid: model.details.persoonUuid,
-        doeltypeUuid: data.doeltypeUuid,
-        titel: data.titel,
-        beschrijving: data.toelichting,
-        startdatum: registerDatum(data.startdatum),
-        // New subdoelen hang under the plan's active hoofddoel (W&P hierarchy).
-        ...(model.actiefHoofddoel ? { hoofdDoel: model.actiefHoofddoel.uuid } : {}),
-      });
-      await pdca.doeldetails.upsert(doel.uuid, {
-        planUuid: plan.uuid, uitvoeringsStatus: 'GEPLAND', ...(data.streefEinddatum ? { streefEinddatum: data.streefEinddatum } : {}),
+      const doel = await pdca.doelen.toevoegen({
+        planUuid: plan.uuid,
+        subdoeltypeUuid: data.subdoeltypeUuid,
+        omschrijving: data.omschrijving,
+        beoogdeStartdatum: data.beoogdeStartdatum || null,
+        beoogdeEinddatum: data.beoogdeEinddatum || null,
       });
       subdoel(doel, 'SUBDOEL_TOEGEVOEGD');
     },
 
-    async verwijderDoel(doel: { uuid: string; titel: string }) {
+    async verwijderDoel(doel: { uuid: string; naam: string }) {
       await pdca.doelen.verwijderen(doel.uuid);
       subdoel(doel, 'SUBDOEL_VERWIJDERD');
     },
 
-    async startDoel(doel: Doel) {
-      await pdca.doeldetails.upsert(doel.uuid, { planUuid: plan.uuid, uitvoeringsStatus: 'GESTART' });
+    async startDoel(doel: Subdoel) {
+      await pdca.doelen.starten(doel.uuid);
       subdoel(doel, 'SUBDOEL_GESTART');
     },
 
-    async rondDoelAf(doel: Doel) {
-      await openplan.doelen.update(doel.uuid, { status: 'afgerond', resultaat: 'behaald', einddatum: new Date().toISOString() });
+    async rondDoelAf(doel: Subdoel) {
+      await pdca.doelen.afronden(doel.uuid, true);
       subdoel(doel, 'SUBDOEL_AFGEROND');
     },
 
-    /** Aborting requires a reason; a doel is refused while an instrument, aanvraag or actie task under it still runs. */
-    async breekAf(target: { kind: 'doel' | 'instrument'; uuid: string; titel: string }, reden: string) {
-      if (target.kind === 'doel') {
-        await pdca.doelen.afbreken(target.uuid, reden);
-        subdoel(target, 'SUBDOEL_AFGEBROKEN', { naarWaarde: reden });
-      } else {
-        await pdca.instrumenten.afbreken(target.uuid, reden);
-        instrument(target, 'INSTRUMENT_AFGEBROKEN', { naarWaarde: reden });
-      }
+    /** Aborting requires a reason; a subdoel is refused while an instrument, aanvraag or actie task under it still runs. */
+    async breekAf(doel: { uuid: string; naam: string }, reden: string) {
+      await pdca.doelen.afbreken(doel.uuid, reden);
+      subdoel(doel, 'SUBDOEL_AFGEBROKEN', { naarWaarde: reden });
     },
 
     async voegActieToe(ctx: ActieContext, data: ActieInvoer) {
@@ -197,16 +201,10 @@ export function doelenActies(model: DoelenModel) {
       });
     },
 
-    async startInstrument(inst: Instrument) {
+    /** Starts a gereed instrument; its subdoel starts along with it when it was gepland. */
+    async startInstrument(inst: PlanInstrument) {
       const resultaat = await pdca.instrumenten.starten(inst.uuid);
-      instrument(inst, 'INSTRUMENT_GESTART');
-      gestarteSubdoelen(resultaat);
-    },
-
-    /** Only for an instrument without instrument dossier; one with a dossier is completed there. */
-    async rondInstrumentAf(inst: Instrument) {
-      const resultaat = await pdca.instrumenten.afronden(inst.uuid, 'behaald');
-      instrument(inst, 'INSTRUMENT_AFGEROND');
+      instrument({ uuid: inst.uuid, naam: instrumentNaam(inst) }, 'INSTRUMENT_GESTART');
       gestarteSubdoelen(resultaat);
     },
 
@@ -219,11 +217,11 @@ export function doelenActies(model: DoelenModel) {
      * recorded on its own. The interne toelichting is recorded as an
      * internal change, which no document shows.
      */
-    async bewaarDoelBijwerken(kind: 'SUBDOEL' | 'HOOFDDOEL', doel: Doel, invoer: VoortgangInvoer) {
-      const voor = model.detailsVanDoel(doel.uuid);
-      const statusGewijzigd = !!invoer.status && invoer.status !== (voor?.voortgangStatus ?? '');
-      const internGewijzigd = invoer.interneNotitie !== (voor?.interneNotitie ?? '');
-      const externGewijzigd = invoer.externeNotitie !== (voor?.externeNotitie ?? '');
+    async bewaarDoelBijwerken(kind: 'SUBDOEL' | 'HOOFDDOEL', doel: Doel | Subdoel, invoer: VoortgangInvoer) {
+      const voor = model.voortgangVan(doel);
+      const statusGewijzigd = !!invoer.status && invoer.status !== (voor.voortgangStatus ?? '');
+      const internGewijzigd = invoer.interneNotitie !== voor.interneNotitie;
+      const externGewijzigd = invoer.externeNotitie !== voor.externeNotitie;
       if (!statusGewijzigd && !internGewijzigd && !externGewijzigd) return;
       await pdca.doeldetails.upsert(doel.uuid, {
         planUuid: plan.uuid,
@@ -232,38 +230,42 @@ export function doelenActies(model: DoelenModel) {
         ...(externGewijzigd ? { externeNotitie: invoer.externeNotitie } : {}),
       });
       const doelWijziging = (soort: string, extra: Partial<EvaluationChangeInput>) =>
-        rec({ subjectType: kind, subjectUuid: doel.uuid, subjectTitel: doel.titel, soort, samenvoegen: true, ...extra });
+        rec({ subjectType: kind, subjectUuid: doel.uuid, subjectTitel: doel.naam, soort, samenvoegen: true, ...extra });
       if (statusGewijzigd || (externGewijzigd && invoer.status)) {
         doelWijziging('VOORTGANG', {
-          vanWaarde: voor?.voortgangStatus ? voortgangStatus(voor.voortgangStatus, model.voortgangOpties).label : null,
+          vanWaarde: voor.voortgangStatus ? voortgangStatus(voor.voortgangStatus, model.voortgangOpties).label : null,
           naarWaarde: voortgangStatus(invoer.status, model.voortgangOpties).label,
           toelichting: externGewijzigd ? invoer.externeNotitie : undefined,
         });
       } else if (externGewijzigd) {
-        doelWijziging('EXTERNE_TOELICHTING', { vanWaarde: voor?.externeNotitie, naarWaarde: invoer.externeNotitie });
+        doelWijziging('EXTERNE_TOELICHTING', { vanWaarde: voor.externeNotitie, naarWaarde: invoer.externeNotitie });
       }
       if (internGewijzigd) {
-        doelWijziging('INTERNE_TOELICHTING', { vanWaarde: voor?.interneNotitie, naarWaarde: invoer.interneNotitie });
+        doelWijziging('INTERNE_TOELICHTING', { vanWaarde: voor.interneNotitie, naarWaarde: invoer.interneNotitie });
       }
     },
 
-    /** Hours, effectiveness and notes of an instrument; emptied fields are sent as null, which clears them. */
-    async bewaarInstrumentBijwerken(inst: Instrument, registratie: RegistratieInvoer | null, na: Notities | null) {
-      const voor = model.detailsVanInstrument(inst.uuid);
+    /**
+     * Hours (kept with the product), effectiveness and notes of an
+     * instrument; emptied fields are sent as null, which clears them.
+     */
+    async bewaarInstrumentBijwerken(inst: PlanInstrument, registratie: RegistratieInvoer | null, na: Notities | null) {
+      const voor = inst.details;
       if (registratie) {
-        const bijgewerkt = await pdca.instrumentdetails.upsert(inst.uuid, {
+        await pdca.instrumentdetails.upsert(inst.uuid, {
           planUuid: plan.uuid,
           urenBesteed: registratie.uren,
           effectiviteitScore: registratie.score,
           effectiviteitToelichting: registratie.toelichting,
         });
-        instrument(inst, 'INSTRUMENT_REGISTRATIE', {
+        instrument({ uuid: inst.uuid, naam: instrumentNaam(inst) }, 'INSTRUMENT_REGISTRATIE', {
           samenvoegen: true,
-          vanWaarde: registratieSamenvatting(voor), naarWaarde: registratieSamenvatting(bijgewerkt),
+          vanWaarde: registratieSamenvatting(registratieVan(inst)),
+          naarWaarde: registratieSamenvatting({ uren: registratie.uren, effectiviteitScore: registratie.score }),
           toelichting: registratie.toelichting !== (voor?.effectiviteitToelichting ?? '') ? registratie.toelichting : undefined,
         });
       }
-      if (na) await notities(inst, voor, na);
+      if (na) await notities(inst, na);
     },
   };
 }

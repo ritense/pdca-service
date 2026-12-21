@@ -3,42 +3,49 @@
  * Maykin registers plus the small PDCA overlay. Every call travels through
  * GZAC to the app's `/data` route; the paths are the app's own API paths.
  *
- * - Open Plan  (plannen/doelen/instrumenten/typen) is read 1:1 through the
- *   backend's register proxy at /openplan/...: camelCase fields, statuses
- *   actief/afgerond/geannuleerd, resultaten behaald/gefaald, ISO datetimes,
- *   paginated {count, results}. The proxy takes only the reads and the few
- *   single-object writes below.
+ * - Open Plan (Plannen API v1: plan, positie, doel, subdoel and the type
+ *   lists) is read 1:1 through the backend's register proxy at
+ *   /openplan/...: camelCase fields, plain yyyy-mm-dd dates, URN lists as
+ *   [{urn}], paginated {count, results}. A plan reads top-down: its overlay
+ *   row names its subject, the subject has one positie, the positie one doel
+ *   (the hoofddoel) and that doel the subdoelen. The proxy takes only these
+ *   reads and one write: the hoofddoel's omschrijving.
  * - Open Product (producttypen) likewise via /openproduct/... (snake_case).
+ *   The instruments of a plan are products; the backend lists them
+ *   (`pdca.instrumenten.list`), the bundles never read producten directly.
  * - Open Klant (klantcontacten = the plan's contactmomenten) is read via
  *   /openklant/...; creating (also planning) and rescheduling a
  *   contactmoment goes through the overlay API, which writes the
  *   klantcontact with its betrokkene and onderwerpobject.
  * - The PDCA overlay (/api/v1/pdca) stores only what the registers don't
- *   model: fase/voortgang/notities per doel and instrument,
+ *   model: voortgang and order per doel, effectiviteit, result and notes
+ *   per instrument, the plan's subject index,
  *   deelnemers/actiepunten per contactmoment, completed evaluations with
  *   their plan changes, acties, betrokkenen (references to medewerkers of
  *   Open Organisatie, which the backend reads for the bundles), phase-configs and the
  *   documents generated for the plan (the evaluatieverslag). Its PUT
  *   endpoints are partial updates: an absent field keeps its value, null
  *   clears it.
- * - Lifecycle steps that span several objects or carry a business rule
- *   (closing/reopening a plan, the hoofddoel switch, aborting or removing a
- *   doel, starting/completing/aborting an instrument) are backend use cases
- *   under /api/v1/pdca; the browser never orchestrates them.
+ * - Every status change and every write with a business rule (the plan's
+ *   status and positie, adding, editing, starting, completing, aborting and
+ *   removing a subdoel, starting an instrument) is a backend use case under
+ *   /api/v1/pdca; the browser never orchestrates them.
  */
 
 import { get, HttpError, listAll, send } from './http';
 import {
-  type Actie, type AfsluitCheck, type Betrokkene, type BrpPersoon, type CompletedEvaluation, type ContactmomentDetails, type Doel, type DoelDetails,
-  type DocumentAanvraag, type DocumentInhoud, type DocumentInstellingen, type DocumentSoort, type DoelType, DOELCATEGORIE_FACET, type FacetType,
-  type HoofddoelWissel, type IngeplandInstrument, type Instrument, type InstrumentAanvraag, type InstrumentDetails, type Klantcontact,
-  type LevenscyclusResultaat, type Medewerker, type NewContactmoment, type ObjectRecord, type OpenVerzoek, type PhaseConfig, type Plan,
-  type PlanDetails, type PlanType, type ProductType, type Resultaat, type VoortgangStatusOptie,
+  type Actie, type AfsluitCheck, type Betrokkene, type BrpPersoon, type CompletedEvaluation, type Configuratie, type ContactmomentDetails,
+  type Doel, type DoelDetails, type DoelDetailsInvoer, type Doeltype, type DocumentAanvraag, type DocumentInhoud, type DocumentInstellingen,
+  type DocumentSoort, DOELCATEGORIE_FACET, type FacetType, type IngeplandInstrument,
+  type InstrumentAanvraag, type InstrumentDetails, type InstrumentDetailsInvoer, type Klantcontact, type LevenscyclusResultaat,
+  type Medewerker, type NewContactmoment, type ObjectRecord, type OpenVerzoek, type PhaseConfig, type Plan, type PlanDetails,
+  type PlanInstrument, type Positie, type Positietype, type PositieWissel, type ProductType, type Subdoel, type Subdoeltype,
+  type VoortgangStatusOptie,
 } from './types';
 
 export * from './types';
 
-const OPENPLAN = '/openplan/plannen/api/v0';
+const OPENPLAN = '/openplan/plannen/api/v1';
 const OPENPRODUCT = '/openproduct/producttypen/api/v1';
 const OPENKLANT = '/openklant/klantinteracties/api/v1';
 /** Base path of the PDCA overlay and use-case API. */
@@ -50,23 +57,41 @@ const ADMIN = '/api/v1/admin';
 export const openplan = {
   plannen: {
     get: (uuid: string) => get<Plan>(`${OPENPLAN}/plan/${uuid}`),
-    /** Only the plan's notitie is edited directly; status changes are backend use cases. */
-    update: (uuid: string, data: { notitie: string }) => send<Plan>('PATCH', `${OPENPLAN}/plan/${uuid}`, data),
+  },
+  posities: {
+    /** The positie of the plan's subject (one per subject). */
+    listBySubject: (subjectUuid: string) => listAll<Positie>(`${OPENPLAN}/positie`, { subject__uuid: subjectUuid }),
   },
   doelen: {
-    listByPlan: (planUuid: string) => listAll<Doel>(`${OPENPLAN}/doel`, { plannen__uuid: planUuid }),
-    create: (data: object) => send<Doel>('POST', `${OPENPLAN}/doel`, data),
-    /** Its texts and doeltype, or completing it (status afgerond); other status changes are backend use cases. */
-    update: (uuid: string, data: object) => send<Doel>('PATCH', `${OPENPLAN}/doel/${uuid}`, data),
+    /** The doel under the plan's positie: its hoofddoel. */
+    listByPositie: (positieUuid: string) => listAll<Doel>(`${OPENPLAN}/doel`, { positie__uuid: positieUuid }),
+    /** Only the hoofddoel's omschrijving (the toelichting bij het hoofddoel) is edited directly. */
+    wijzigOmschrijving: (uuid: string, omschrijving: string) =>
+      send<Doel>('PATCH', `${OPENPLAN}/doel/${uuid}`, { omschrijving, redenWijziging: 'wijzigen' }),
   },
-  instrumenten: {
-    listByDoelen: (doelUuids: string[]) =>
-      doelUuids.length === 0
-        ? Promise.resolve([] as Instrument[])
-        : listAll<Instrument>(`${OPENPLAN}/instrument`, { doelen__uuid__in: doelUuids.join(',') }),
+  subdoelen: {
+    listByDoel: (doelUuid: string) => listAll<Subdoel>(`${OPENPLAN}/subdoel`, { doel__uuid: doelUuid }),
   },
-  doeltypen: { list: () => listAll<DoelType>(`${OPENPLAN}/doeltype`) },
-  plantypen: { list: () => listAll<PlanType>(`${OPENPLAN}/plantype`) },
+  /**
+   * The type lists of a configuratie. Without one (PDCA Beheer, where the
+   * configuratie is still being chosen) every type, each naming its
+   * configuraties. Positietypen cannot be filtered on a configuratie in Open
+   * Plan, so they are filtered here.
+   */
+  doeltypen: {
+    list: (configuratieUuid?: string) =>
+      listAll<Doeltype>(`${OPENPLAN}/doeltype`, configuratieUuid ? { configuraties__uuid: configuratieUuid } : {}),
+  },
+  subdoeltypen: {
+    list: (configuratieUuid?: string) =>
+      listAll<Subdoeltype>(`${OPENPLAN}/subdoeltype`, configuratieUuid ? { configuraties__uuid: configuratieUuid } : {}),
+  },
+  positietypen: {
+    list: async (configuratieUuid?: string) => {
+      const alle = await listAll<Positietype>(`${OPENPLAN}/positietype`);
+      return configuratieUuid ? alle.filter(t => t.configuraties?.some(c => c.uuid === configuratieUuid)) : alle;
+    },
+  },
 };
 
 // --------------------------------------------------------- Open Product API
@@ -117,16 +142,19 @@ export const openklant = {
 
 export const pdca = {
   plandetails: {
-    /** Edits the plan's overlay row (weergaveStatus, beginPositie, subdoelgroep, streefEinddatum). */
-    update: (planUuid: string, data: Patch<Pick<PlanDetails, 'weergaveStatus' | 'beginPositie' | 'subdoelgroep' | 'streefEinddatum'>>) =>
+    /** Edits the plan's overlay row (its subdoelgroep). */
+    update: (planUuid: string, data: Patch<Pick<PlanDetails, 'subdoelgroep'>>) =>
       send<PlanDetails>('PUT', `${PDCA}/plandetails/${planUuid}`, data),
   },
+  /** The configuratie in Open Plan of a plan case type; 400 when the case type names none or Open Plan does not know it. */
+  configuratie: (caseDefinitionKey: string) => get<Configuratie>(`${PDCA}/configuratie/${caseDefinitionKey}`),
   /** The voortgangsstatussen of a plan (its case type's list); without plan the standard list. */
   voortgangStatussen: (planUuid?: string) =>
     get<VoortgangStatusOptie[]>(`${PDCA}/voortgangstatussen`, planUuid ? { planUuid } : undefined),
   doeldetails: {
     listByPlan: (planUuid: string) => get<DoelDetails[]>(`${PDCA}/doeldetails`, { planUuid }),
-    upsert: (doelUuid: string, data: Patch<DoelDetails>) =>
+    /** Voortgang and sortering in the overlay; the interne and externe toelichting go to the doel in Open Plan. */
+    upsert: (doelUuid: string, data: Patch<DoelDetailsInvoer>) =>
       send<DoelDetails>('PUT', `${PDCA}/doeldetails/${doelUuid}`, data),
   },
   contactmomentdetails: {
@@ -145,9 +173,8 @@ export const pdca = {
       send<ContactmomentDetails>('PATCH', `${PDCA}/contactmomenten/${contactmomentUuid}`, { datum }),
   },
   instrumentdetails: {
-    listByPlan: (planUuid: string) => get<InstrumentDetails[]>(`${PDCA}/instrumentdetails`, { planUuid }),
-    /** Hours, effectiveness and notes; starting and ending go through `instrumenten`. */
-    upsert: (instrumentUuid: string, data: Patch<Omit<InstrumentDetails, 'uitvoeringsStatus' | 'afbreekReden'>>) =>
+    /** Hours (kept with the product), effectiveness and notes; starting goes through `instrumenten`. */
+    upsert: (instrumentUuid: string, data: Patch<InstrumentDetailsInvoer>) =>
       send<InstrumentDetails>('PUT', `${PDCA}/instrumentdetails/${instrumentUuid}`, data),
   },
   /** Completed evaluations with their plan changes; running ones are never listed here. */
@@ -216,6 +243,8 @@ export const pdca = {
       send<void>('DELETE', `${ADMIN}/phase-configs/${key}`),
   },
   instrumenten: {
+    /** The plan's instruments: the products under its subdoelen, with their instrument dossier and overlay row. */
+    list: (planUuid: string) => get<PlanInstrument[]>(`${PDCA}/instrumenten`, { planUuid }),
     /**
      * Product requests from a startdatum (yyyy-mm-dd, default today): for
      * today on a plan past concept the app files a verzoek for the
@@ -223,7 +252,7 @@ export const pdca = {
      * instrument dossier picks up to create the instrument, or for a
      * `formulier` product returns the prefilled form that files it;
      * otherwise the product is ingepland and requested on its date (not a
-     * `formulier` product: 422). 409 while a verzoek for the same doel and
+     * `formulier` product: 422). 409 while a verzoek for the same subdoel and
      * product is open or it is ingepland already.
      */
     start: (doelUuid: string, producttypeUuid: string, startdatum?: string) =>
@@ -238,25 +267,41 @@ export const pdca = {
     verwijderIngepland: (id: string) => send<void>('DELETE', `${PDCA}/instrumenten/ingepland/${id}`),
     /** The plan's verzoeken whose instrument has not appeared yet. */
     verzoeken: (planUuid: string) => get<OpenVerzoek[]>(`${PDCA}/instrumenten/verzoeken`, { planUuid }),
-    /** A gepland instrument starts; its gepland subdoelen start along with it. */
+    /**
+     * A gereed instrument starts (actief); a gepland subdoel of it starts
+     * along with it. Ending an instrument is its instrument dossier's.
+     */
     starten: (uuid: string) => send<LevenscyclusResultaat>('POST', `${PDCA}/instrumenten/${uuid}/starten`),
-    /** Only for an instrument without instrument dossier (409 otherwise). */
-    afronden: (uuid: string, resultaat?: Resultaat) =>
-      send<LevenscyclusResultaat>('POST', `${PDCA}/instrumenten/${uuid}/afronden`, { resultaat }),
-    /** Only for an instrument without instrument dossier (409 otherwise). */
-    afbreken: (uuid: string, reden: string) =>
-      send<LevenscyclusResultaat>('POST', `${PDCA}/instrumenten/${uuid}/afbreken`, { reden }),
   },
+  /** The subdoelen of a plan; the hoofddoel is created with the plan and stays. */
   doelen: {
-    /** Removes a doel with its own instruments and its acties; 409 while one of its instrument dossiers, aanvragen or actie tasks is open. */
-    verwijderen: (uuid: string) => send<{ instrumenten: number }>('DELETE', `${PDCA}/doelen/${uuid}`),
-    /** Aborts a doel; 409 while an instrument, aanvraag or actie task under it still runs. */
+    /** A gepland subdoel under the plan's hoofddoel, named after its subdoeltype; dates yyyy-mm-dd. */
+    toevoegen: (data: {
+      planUuid: string; subdoeltypeUuid: string; omschrijving: string; beoogdeStartdatum: string | null; beoogdeEinddatum: string | null;
+    }) => send<Subdoel>('POST', `${PDCA}/doelen`, data),
+    /** The omschrijving and beoogde dates; a field left out stays as it is. */
+    wijzigen: (uuid: string, data: { omschrijving?: string; beoogdeStartdatum?: string; beoogdeEinddatum?: string }) =>
+      send<Subdoel>('PATCH', `${PDCA}/doelen/${uuid}`, data),
+    /** A gepland subdoel starts from today. */
+    starten: (uuid: string) => send<Subdoel>('POST', `${PDCA}/doelen/${uuid}/starten`),
+    /** Behaald, or not behaald (afgebroken with the required toelichting). */
+    afronden: (uuid: string, behaald: boolean, toelichting?: string) =>
+      send<Subdoel>('POST', `${PDCA}/doelen/${uuid}/afronden`, { behaald, toelichting }),
+    /** Removes a subdoel with its acties; 409 while one of its instruments, aanvragen or actie tasks is open. */
+    verwijderen: (uuid: string) => send<void>('DELETE', `${PDCA}/doelen/${uuid}`),
+    /** Aborts a subdoel; 409 while an instrument, aanvraag or actie task under it still runs. */
     afbreken: (uuid: string, reden: string) => send<void>('POST', `${PDCA}/doelen/${uuid}/afbreken`, { reden }),
   },
   plannen: {
-    /** Makes a doel of this hoofddoeltype the plan's one active hoofddoel. */
-    wisselHoofddoel: (planUuid: string, doeltypeUuid: string) =>
-      send<HoofddoelWissel>('PUT', `${PDCA}/plannen/${planUuid}/hoofddoel`, { doeltypeUuid }),
+    /** concept -> vastgesteld: from then on the plan lock applies. */
+    vaststellen: (planUuid: string) => send<Plan>('POST', `${PDCA}/plannen/${planUuid}/vaststellen`),
+    /** vastgesteld -> pauze. */
+    pauzeren: (planUuid: string) => send<Plan>('POST', `${PDCA}/plannen/${planUuid}/pauzeren`),
+    /** pauze -> vastgesteld. */
+    hervatten: (planUuid: string) => send<Plan>('POST', `${PDCA}/plannen/${planUuid}/hervatten`),
+    /** Moves the plan's positie to another positietype of its configuratie. */
+    wijzigPositie: (planUuid: string, positietypeUuid: string) =>
+      send<PositieWissel>('PUT', `${PDCA}/plannen/${planUuid}/positie`, { positietypeUuid }),
     /** What is still open, to warn before closing. */
     afsluitcheck: (planUuid: string) => get<AfsluitCheck>(`${PDCA}/plannen/${planUuid}/afsluitcheck`),
     afronden: (planUuid: string, reden: string) =>
