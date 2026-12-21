@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
 import java.util.UUID
 
-/** Open Plan (Plannen API v0) for the backend's services; see [RegisterGateway]. */
+/** Open Plan (Plannen API v1) for the backend's services; see [RegisterGateway]. */
 @Component
 class OpenPlanGateway(
     openPlanRestClient: RestClient,
@@ -38,23 +38,36 @@ class OpenPlanGateway(
 
     fun findPlan(uuid: UUID): Plan? = find(uri("plan", uuid), Plan::class.java, "plan $uuid")
 
+    /** The plan with exactly this naam (plan names are unique in Open Plan). */
+    fun findPlanByNaam(naam: String): Plan? =
+        list(uri("plan", query = mapOf("naam" to naam)), Plan::class.java, "plan '$naam'").firstOrNull { it.naam == naam }
+
     fun createPlan(plan: NewPlan): Plan = post(uri("plan"), plan, Plan::class.java, "nieuw plan")
 
-    fun updatePlanMedewerker(uuid: UUID, medewerker: String) =
-        patch(uri("plan", uuid), PlanMedewerkerUpdate(medewerker), "plan $uuid")
+    fun patchPlan(uuid: UUID, patch: PlanPatch) = patch(uri("plan", uuid), patch, "plan $uuid")
 
-    /** Closes ([PlanStatusUpdate.einde]) or reopens ([PlanStatusUpdate.heropend]) a plan. */
-    fun updatePlanStatus(uuid: UUID, update: PlanStatusUpdate) = patch(uri("plan", uuid), update, "plan $uuid")
+    fun reopenPlan(uuid: UUID) = patch(uri("plan", uuid), PlanHeropening(), "plan $uuid")
 
-    /** The plans about one subject (server-side filter on `domeinregister`, the subject URN). */
-    fun listPlannenOver(domeinregister: String): List<Plan> =
-        list(uri("plan", query = mapOf("domeinregister" to domeinregister)), Plan::class.java, "plannen van $domeinregister")
+    // ------------------------------------------------------------- subject
 
-    fun listPlantypen(): List<PlanType> = list(uri("plantype"), PlanType::class.java, "plantypen")
+    fun getSubject(uuid: UUID): Subject = get(uri("subject", uuid), Subject::class.java, "subject $uuid")
 
-    /** Any overkoepelend plan: every plan the app creates hangs under one, which one does not matter. */
-    fun firstOverkoepelendPlan(): OverkoepelendPlan? =
-        firstPage(uri("overkoepelendplan"), OverkoepelendPlan::class.java, "overkoepelende plannen").firstOrNull()
+    fun createSubject(subject: NewSubject): Subject = post(uri("subject"), subject, Subject::class.java, "nieuw subject")
+
+    // ------------------------------------------------------------- positie
+
+    fun getPositie(uuid: UUID): Positie = get(uri("positie", uuid), Positie::class.java, "positie $uuid")
+
+    fun findPositie(uuid: UUID): Positie? = find(uri("positie", uuid), Positie::class.java, "positie $uuid")
+
+    /** The positie of a subject (a plan's subject has one). */
+    fun findPositieOfSubject(subjectUuid: UUID): Positie? = list(
+        uri("positie", query = mapOf("subject__uuid" to subjectUuid)), Positie::class.java, "positie van subject $subjectUuid"
+    ).firstOrNull()
+
+    fun createPositie(positie: NewPositie): Positie = post(uri("positie"), positie, Positie::class.java, "nieuwe positie")
+
+    fun patchPositie(uuid: UUID, patch: PositiePatch) = patch(uri("positie", uuid), patch, "positie $uuid")
 
     // ---------------------------------------------------------------- doel
 
@@ -62,63 +75,81 @@ class OpenPlanGateway(
 
     fun findDoel(uuid: UUID): Doel? = find(uri("doel", uuid), Doel::class.java, "doel $uuid")
 
-    fun createDoel(doel: NewDoel): Doel = post(uri("doel"), doel, Doel::class.java, "nieuw doel")
-
-    /** The doelen of a plan (server-side filter on the plan). */
-    fun listDoelen(planUuid: UUID): List<Doel> =
-        list(uri("doel", query = mapOf("plannen__uuid" to planUuid)), Doel::class.java, "doelen van plan $planUuid")
-
-    fun updateDoelStatus(uuid: UUID, update: DoelStatusUpdate) = patch(uri("doel", uuid), update, "doel $uuid")
-
-    fun updateDoelHoofddoel(uuid: UUID, hoofdDoel: UUID) =
-        patch(uri("doel", uuid), DoelHoofddoelUpdate(hoofdDoel), "doel $uuid")
-
-    /** False when the doel was already gone. */
-    fun deleteDoel(uuid: UUID): Boolean = delete(uri("doel", uuid), "doel $uuid")
-
-    fun listDoeltypen(): List<DoelType> = list(uri("doeltype"), DoelType::class.java, "doeltypen")
-
-    // ---------------------------------------------------------- instrument
-
-    fun createInstrument(instrument: NewInstrument): Instrument =
-        post(uri("instrument"), instrument, Instrument::class.java, "nieuw instrument")
-
-    fun findInstrument(uuid: UUID): Instrument? = find(uri("instrument", uuid), Instrument::class.java, "instrument $uuid")
-
-    /**
-     * The instruments of a doel (server-side filter on the doel), optionally
-     * narrowed to those whose `zaak` is [zaak] (server-side filter as well).
-     */
-    fun listInstrumenten(doelUuid: UUID, zaak: String? = null): List<Instrument> = list(
-        uri("instrument", query = mapOf("doelen__uuid" to doelUuid, "zaak" to zaak)),
-        Instrument::class.java, "instrumenten van doel $doelUuid"
+    /** The doelen under a positie (a plan's positie holds one: the hoofddoel). */
+    fun listDoelenOfPositie(positieUuid: UUID): List<Doel> = list(
+        uri("doel", query = mapOf("positie__uuid" to positieUuid)), Doel::class.java, "doelen van positie $positieUuid"
     )
 
-    /** The instruments under any of these doelen (server-side `doelen__uuid__in`). */
-    fun listInstrumentenVanDoelen(doelUuids: Collection<UUID>): List<Instrument> =
-        if (doelUuids.isEmpty()) emptyList()
-        else list(
-            uri("instrument", query = mapOf("doelen__uuid__in" to doelUuids.joinToString(","))),
-            Instrument::class.java, "instrumenten van ${doelUuids.size} doelen"
-        )
+    fun createDoel(doel: NewDoel): Doel = post(uri("doel"), doel, Doel::class.java, "nieuw doel")
 
-    fun closeInstrument(uuid: UUID, einde: InstrumentEinde) = patch(uri("instrument", uuid), einde, "instrument $uuid")
+    fun patchDoel(uuid: UUID, patch: DoelPatch) = patch(uri("doel", uuid), patch, "doel $uuid")
 
-    /** False when the instrument was already gone. */
-    fun deleteInstrument(uuid: UUID): Boolean = delete(uri("instrument", uuid), "instrument $uuid")
+    // ------------------------------------------------------------- subdoel
 
-    fun listInstrumenttypen(): List<InstrumentType> =
-        list(uri("instrumenttype"), InstrumentType::class.java, "instrumenttypen")
+    fun getSubdoel(uuid: UUID): Subdoel = get(uri("subdoel", uuid), Subdoel::class.java, "subdoel $uuid")
 
-    // ------------------------------------------------------------- persoon
+    fun findSubdoel(uuid: UUID): Subdoel? = find(uri("subdoel", uuid), Subdoel::class.java, "subdoel $uuid")
 
-    /**
-     * The persoon with this bsn. Open Plan has no bsn filter on its persoon
-     * listing, so the pages are read until it turns up; past the page cap
-     * this fails rather than creating a duplicate persoon.
-     */
-    fun findPersoonByBsn(bsn: String): Persoon? =
-        findInList(uri("persoon"), Persoon::class.java, "personen") { it.bsn == bsn }
+    /** The subdoelen of a doel (server-side filter on the doel). */
+    fun listSubdoelen(doelUuid: UUID): List<Subdoel> = list(
+        uri("subdoel", query = mapOf("doel__uuid" to doelUuid)), Subdoel::class.java, "subdoelen van doel $doelUuid"
+    )
 
-    fun createPersoon(persoon: NewPersoon): Persoon = post(uri("persoon"), persoon, Persoon::class.java, "nieuwe persoon")
+    /** The subdoelen of a doel in one status (server-side filters on doel and status). */
+    fun listSubdoelen(doelUuid: UUID, status: String): List<Subdoel> = list(
+        uri("subdoel", query = mapOf("doel__uuid" to doelUuid, "status" to status)), Subdoel::class.java,
+        "$status subdoelen van doel $doelUuid"
+    )
+
+    /** The subdoel that holds this product URN (server-side filter on `producten`). */
+    fun findSubdoelByProduct(productUrn: String): Subdoel? = list(
+        uri("subdoel", query = mapOf("producten" to productUrn)), Subdoel::class.java, "subdoel van $productUrn"
+    ).firstOrNull()
+
+    fun createSubdoel(subdoel: NewSubdoel): Subdoel = post(uri("subdoel"), subdoel, Subdoel::class.java, "nieuw subdoel")
+
+    fun patchSubdoel(uuid: UUID, patch: DoelPatch) = patch(uri("subdoel", uuid), patch, "subdoel $uuid")
+
+    /** False when the subdoel was already gone. */
+    fun deleteSubdoel(uuid: UUID): Boolean = delete(uri("subdoel", uuid), "subdoel $uuid")
+
+    // ----------------------------------------------------------- evaluatie
+
+    fun listEvaluaties(planUuid: UUID): List<Evaluatie> = list(
+        uri("evaluatie", query = mapOf("plan__uuid" to planUuid)), Evaluatie::class.java, "evaluaties van plan $planUuid"
+    )
+
+    /** The evaluatie of a contactmoment (server-side filter on the contactmoment URN). */
+    fun findEvaluatieByContactmoment(contactmomentUrn: String): Evaluatie? = list(
+        uri("evaluatie", query = mapOf("contactmoment" to contactmomentUrn)), Evaluatie::class.java,
+        "evaluatie van $contactmomentUrn"
+    ).firstOrNull { it.contactmoment == contactmomentUrn }
+
+    fun createEvaluatie(evaluatie: NewEvaluatie): Evaluatie =
+        post(uri("evaluatie"), evaluatie, Evaluatie::class.java, "nieuwe evaluatie")
+
+    fun patchEvaluatie(uuid: UUID, patch: EvaluatiePatch) = patch(uri("evaluatie", uuid), patch, "evaluatie $uuid")
+
+    // --------------------------------------------------------------- types
+
+    fun listDoeltypen(configuratieUuid: UUID): List<Doeltype> = list(
+        uri("doeltype", query = mapOf("configuraties__uuid" to configuratieUuid)), Doeltype::class.java, "doeltypen"
+    )
+
+    fun listSubdoeltypen(configuratieUuid: UUID): List<Subdoeltype> = list(
+        uri("subdoeltype", query = mapOf("configuraties__uuid" to configuratieUuid)), Subdoeltype::class.java, "subdoeltypen"
+    )
+
+    /** The positietypen of a configuratie (Open Plan has no configuratie filter on positietypen: filtered here). */
+    fun listPositietypen(configuratieUuid: UUID): List<Positietype> =
+        list(uri("positietype"), Positietype::class.java, "positietypen")
+            .filter { type -> type.configuraties.any { it.uuid == configuratieUuid } }
+
+    fun listEvaluatietypen(configuratieUuid: UUID): List<Evaluatietype> = list(
+        uri("evaluatietype", query = mapOf("configuraties__uuid" to configuratieUuid)), Evaluatietype::class.java,
+        "evaluatietypen"
+    )
+
+    fun findConfiguratieByNaam(naam: String): Configuratie? =
+        findInList(uri("configuratie"), Configuratie::class.java, "configuraties") { it.naam == naam }
 }

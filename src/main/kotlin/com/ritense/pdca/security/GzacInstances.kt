@@ -48,6 +48,10 @@ class GzacInstances(properties: PdcaProperties) {
 
     fun origins(): Set<String> = configuredOrigins + announced.values.flatten()
 
+    /** The frontend origin of GZAC instance [gzacBaseUrl]: the first it announced, else the first configured one. */
+    fun frontendOrigin(gzacBaseUrl: String): String? =
+        announced[normalizeBaseUrl(gzacBaseUrl)]?.firstOrNull() ?: configuredOrigins.firstOrNull()
+
     /** Records the frontend origins GZAC announced for [gzacBaseUrl]; malformed entries are skipped. */
     fun announce(gzacBaseUrl: String, frontendOrigins: List<String>) {
         val origins = frontendOrigins.take(MAX_ORIGINS_PER_INSTANCE).mapNotNull { normalizeOrigin(it) }.toSet()

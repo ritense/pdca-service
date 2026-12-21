@@ -22,6 +22,7 @@ import com.ritense.pdca.registers.Register
 import com.ritense.pdca.registers.RegisterErrors
 import com.ritense.pdca.registers.RegisterException
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
+import com.ritense.pdca.registers.openplan.PlanPatch
 import com.ritense.pdca.repository.InvolvedPartyRepository
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.doThrow
@@ -74,15 +75,15 @@ class BetrokkeneServiceTest {
     }
 
     @Test
-    fun `the casemanager is written to Open Plan first and is at most one per plan`() {
+    fun `the casemanager is written to Open Plan as the plan's eigenaar first and is at most one per plan`() {
         service.create(planUuid, sanne.uuid, isPrimary = true)
         val mark = service.create(planUuid, mark.uuid, isPrimary = false)
 
         val na = service.makeCasemanager(mark.id)
 
         val order = inOrder(openPlan)
-        order.verify(openPlan).updatePlanMedewerker(planUuid, PdcaUrn.medewerker(sanne.uuid))
-        order.verify(openPlan).updatePlanMedewerker(planUuid, PdcaUrn.medewerker(this.mark.uuid))
+        order.verify(openPlan).patchPlan(planUuid, PlanPatch(eigenaar = PdcaUrn.medewerker(sanne.uuid)))
+        order.verify(openPlan).patchPlan(planUuid, PlanPatch(eigenaar = PdcaUrn.medewerker(this.mark.uuid)))
         assertEquals(listOf("Mark de Boer" to true, "Sanne Jansen" to false), na.map { it.naam to it.isPrimary }, "casemanager first")
     }
 
@@ -92,13 +93,13 @@ class BetrokkeneServiceTest {
 
         service.delete(sanne.id)
 
-        inOrder(openPlan).verify(openPlan).updatePlanMedewerker(planUuid, "")
+        inOrder(openPlan).verify(openPlan).patchPlan(planUuid, PlanPatch(eigenaar = ""))
         assertTrue(rows.rows.isEmpty())
     }
 
     @Test
     fun `a refusal of Open Plan changes nothing`() {
-        doThrow(RegisterErrors.unavailable(Register.OPENPLAN)).`when`(openPlan).updatePlanMedewerker(planUuid, PdcaUrn.medewerker(sanne.uuid))
+        doThrow(RegisterErrors.unavailable(Register.OPENPLAN)).`when`(openPlan).patchPlan(planUuid, PlanPatch(eigenaar = PdcaUrn.medewerker(sanne.uuid)))
 
         assertFailsWith<RegisterException> { service.create(planUuid, sanne.uuid, isPrimary = true) }
 

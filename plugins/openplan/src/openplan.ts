@@ -34,7 +34,7 @@ export const OPENPLAN: RegisterSpec = {
     positie: {operations: ["list", "get", "create", "update"]},
     doel: {operations: ["list", "get", "create", "update"]},
     subdoel: {operations: ["list", "get", "create", "update", "delete"]},
-    evaluatie: {operations: ["list", "get", "create", "update"]},
+    evaluatie: {operations: ["list", "create", "update"]},
     doeltype: {operations: ["list"]},
     subdoeltype: {operations: ["list"]},
     positietype: {operations: ["list"]},

@@ -19,6 +19,7 @@ package com.ritense.pdca.service
 import com.ritense.pdca.domain.InvolvedParty
 import com.ritense.pdca.domain.PdcaUrn
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
+import com.ritense.pdca.registers.openplan.PlanPatch
 import com.ritense.pdca.repository.InvolvedPartyRepository
 import com.ritense.pdca.web.rest.dto.BetrokkeneDto
 import org.slf4j.LoggerFactory
@@ -34,7 +35,7 @@ import java.util.UUID
  * is shown about it is read from that register. The casemanager is the
  * betrokkene with `isPrimary`; a plan has at most one (also enforced by a
  * partial unique index). Open Plan knows the casemanager as
- * `plan.medewerker` ([PdcaUrn.medewerker]). A change of casemanager is
+ * `plan.eigenaar` ([PdcaUrn.medewerker]). A change of casemanager is
  * written to Open Plan first, so a refusal there changes nothing; the
  * overlay follows in its own transaction, and when that fails Open Plan is
  * set back to the previous casemanager. No transaction spans the register
@@ -107,18 +108,18 @@ class BetrokkeneService(
             .map { BetrokkeneDto.of(it, medewerkerService.lookup(it.medewerkerUuid)) }
 
     /**
-     * Sets Open Plan's medewerker to [medewerkerUuid], then runs [overlay] in
+     * Sets the plan's eigenaar in Open Plan to [medewerkerUuid], then runs [overlay] in
      * a transaction; if the overlay fails, Open Plan gets the previous
      * casemanager back (best effort) and the failure is rethrown.
      */
     private fun <T> withMedewerker(planUuid: UUID, medewerkerUuid: UUID?, overlay: () -> T): T {
         val vorige = involvedPartyRepository.findByPlanUuid(planUuid).firstOrNull { it.isPrimary }?.medewerkerUuid
-        openPlanGateway.updatePlanMedewerker(planUuid, PdcaUrn.medewerker(medewerkerUuid))
+        openPlanGateway.patchPlan(planUuid, PlanPatch(eigenaar = PdcaUrn.medewerker(medewerkerUuid)))
         return try {
             transactionTemplate.execute { overlay() }!!
         } catch (e: Exception) {
             try {
-                openPlanGateway.updatePlanMedewerker(planUuid, PdcaUrn.medewerker(vorige))
+                openPlanGateway.patchPlan(planUuid, PlanPatch(eigenaar = PdcaUrn.medewerker(vorige)))
             } catch (revert: Exception) {
                 log.error("Could not set the casemanager of plan {} in Open Plan back after a failed change", planUuid, revert)
             }

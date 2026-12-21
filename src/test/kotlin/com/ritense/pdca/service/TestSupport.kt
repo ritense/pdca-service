@@ -65,18 +65,25 @@ class InMemoryRepository<T : Any>(private val type: KClass<T>, private val idPro
         val (prefix, rest) = when {
             name.startsWith("findBy") -> "find" to name.removePrefix("findBy")
             name.startsWith("deleteBy") -> "delete" to name.removePrefix("deleteBy")
+            name.startsWith("existsBy") -> "exists" to name.removePrefix("existsBy")
             else -> throw UnsupportedOperationException("InMemoryRepository does not support $name")
         }
         val conditions = rest.substringBefore("OrderBy").split("And").mapIndexed { i, part ->
             val isIn = part.endsWith("In") && type.memberProperties.none { it.name == decap(part) }
-            val prop = decap(if (isIn) part.removeSuffix("In") else part)
+            val isNot = !isIn && part.endsWith("Not") && type.memberProperties.none { it.name == decap(part) }
+            val prop = decap(part.removeSuffix(if (isIn) "In" else if (isNot) "Not" else ""))
             val matches: (T) -> Boolean = { row ->
                 val value = property(row, prop)
-                if (isIn) (args[i] as Collection<*>).contains(value) else value == args[i]
+                when {
+                    isIn -> (args[i] as Collection<*>).contains(value)
+                    isNot -> value != args[i]
+                    else -> value == args[i]
+                }
             }
             matches
         }
         val matches = rows.values.filter { row -> conditions.all { it(row) } }
+        if (prefix == "exists") return matches.isNotEmpty()
         if (prefix == "delete") {
             matches.forEach { rows.remove(idOf(it)) }
             return null

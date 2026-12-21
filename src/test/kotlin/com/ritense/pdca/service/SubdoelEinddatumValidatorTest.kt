@@ -16,22 +16,19 @@
 
 package com.ritense.pdca.service
 
-import com.ritense.pdca.domain.DoelDetails
-import com.ritense.pdca.domain.PlanDetails
-import com.ritense.pdca.registers.openplan.Doel
+import com.ritense.pdca.registers.openplan.DoelStatus
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
-import com.ritense.pdca.repository.DoelDetailsRepository
-import com.ritense.pdca.repository.PlanDetailsRepository
+import com.ritense.pdca.registers.openplan.Plan
+import com.ritense.pdca.registers.openplan.PlanStatus
+import com.ritense.pdca.registers.openplan.Subdoel
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import org.mockito.Mockito.mock
-import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
 import java.time.LocalDate
-import java.util.Optional
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -43,10 +40,9 @@ class SubdoelEinddatumValidatorTest {
     private val vandaag = LocalDate.of(2026, 11, 11)
     private val planUuid = UUID.fromString("11111111-1111-1111-1111-111111111111")
 
-    private val planDetailsRepository = mock(PlanDetailsRepository::class.java)
-    private val doelDetailsRepository = mock(DoelDetailsRepository::class.java)
     private val openPlan = mock(OpenPlanGateway::class.java)
-    private val validator = SubdoelEinddatumValidator(planDetailsRepository, doelDetailsRepository, openPlan)
+    private val planStructuur = mock(PlanStructuur::class.java)
+    private val validator = SubdoelEinddatumValidator(openPlan, planStructuur)
 
     // ------------------------------------------------------------ violation
 
@@ -79,39 +75,43 @@ class SubdoelEinddatumValidatorTest {
     // --------------------------------------------------------- validatePlan
 
     @Test
-    fun `the plan's date cannot move before the date of an actief subdoel`() {
-        val doel = subdoel(LocalDate.of(2027, 6, 1))
-        `when`(doelDetailsRepository.findByPlanUuid(planUuid)).thenReturn(listOf(doel, subdoel(null)))
-        `when`(openPlan.getDoel(doel.doelUuid)).thenReturn(Doel(uuid = doel.doelUuid, status = "actief"))
+    fun `the plan's date cannot move before the latest date of a running subdoel`() {
+        `when`(planStructuur.subdoelen(planUuid)).thenReturn(
+            listOf(
+                subdoel(LocalDate.of(2027, 6, 1), DoelStatus.GESTART),
+                subdoel(LocalDate.of(2027, 8, 1), DoelStatus.GEPLAND),
+                subdoel(null, DoelStatus.GEPLAND)
+            )
+        )
 
         val fout = assertThrows<ResponseStatusException> {
             validator.validatePlan(planUuid, LocalDate.of(2027, 5, 1))
         }
         assertEquals(HttpStatus.CONFLICT, fout.statusCode)
-        assertTrue(fout.reason!!.contains("01-06-2027"))
+        assertTrue(fout.reason!!.contains("01-08-2027"))
     }
 
     @Test
-    fun `closed subdoelen do not hold back the plan's date`() {
-        val doel = subdoel(LocalDate.of(2027, 6, 1))
-        `when`(doelDetailsRepository.findByPlanUuid(planUuid)).thenReturn(listOf(doel))
-        `when`(openPlan.getDoel(doel.doelUuid)).thenReturn(Doel(uuid = doel.doelUuid, status = "afgerond"))
+    fun `ended subdoelen do not hold back the plan's date`() {
+        `when`(planStructuur.subdoelen(planUuid)).thenReturn(
+            listOf(subdoel(LocalDate.of(2027, 6, 1), DoelStatus.BEHAALD), subdoel(LocalDate.of(2027, 6, 1), DoelStatus.AFGEBROKEN))
+        )
 
         assertDoesNotThrow { validator.validatePlan(planUuid, LocalDate.of(2027, 5, 1)) }
     }
 
     @Test
-    fun `subdoelen up to the new plan date are not looked up`() {
-        `when`(doelDetailsRepository.findByPlanUuid(planUuid)).thenReturn(listOf(subdoel(LocalDate.of(2027, 5, 1))))
+    fun `subdoelen up to the new plan date do not hold it back`() {
+        `when`(planStructuur.subdoelen(planUuid)).thenReturn(listOf(subdoel(LocalDate.of(2027, 5, 1), DoelStatus.GESTART)))
+
         assertDoesNotThrow { validator.validatePlan(planUuid, LocalDate.of(2027, 5, 1)) }
-        verifyNoInteractions(openPlan)
     }
 
     // ------------------------------------------------------ validateSubdoel
 
     @Test
-    fun `a subdoel date is checked against the plan's stored date`() {
-        `when`(planDetailsRepository.findById(planUuid)).thenReturn(Optional.of(plan(LocalDate.now().plusDays(10))))
+    fun `a subdoel date is checked against the plan's beoogde einddatum in Open Plan`() {
+        `when`(openPlan.getPlan(planUuid)).thenReturn(plan(LocalDate.now().plusDays(10)))
 
         val fout = assertThrows<ResponseStatusException> {
             validator.validateSubdoel(planUuid, LocalDate.now().plusDays(11))
@@ -120,9 +120,20 @@ class SubdoelEinddatumValidatorTest {
         assertDoesNotThrow { validator.validateSubdoel(planUuid, LocalDate.now().plusDays(10)) }
     }
 
-    private fun subdoel(streefEinddatum: LocalDate?) =
-        DoelDetails(doelUuid = UUID.randomUUID(), planUuid = planUuid, streefEinddatum = streefEinddatum)
+    @Test
+    fun `a subdoel of a plan without beoogde einddatum only may not lie in the past`() {
+        `when`(openPlan.getPlan(planUuid)).thenReturn(plan(null))
 
-    private fun plan(streefEinddatum: LocalDate?) =
-        PlanDetails(planUuid = planUuid, persoonUuid = UUID.randomUUID(), streefEinddatum = streefEinddatum)
+        assertDoesNotThrow { validator.validateSubdoel(planUuid, LocalDate.now().plusYears(5)) }
+        assertEquals(
+            HttpStatus.BAD_REQUEST,
+            assertThrows<ResponseStatusException> { validator.validateSubdoel(planUuid, LocalDate.now().minusDays(1)) }.statusCode
+        )
+    }
+
+    private fun subdoel(beoogdeEinddatum: LocalDate?, status: String) =
+        Subdoel(uuid = UUID.randomUUID(), status = status, beoogdeEinddatum = beoogdeEinddatum)
+
+    private fun plan(beoogdeEinddatum: LocalDate?) =
+        Plan(uuid = planUuid, status = PlanStatus.VASTGESTELD, beoogdeEinddatum = beoogdeEinddatum)
 }

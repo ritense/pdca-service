@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Open Plan with Plannen API v1: a plan holds a subject, the subject a
+  positie, the positie the hoofddoel and the hoofddoel its subdoelen. The
+  register now carries the plan status, the positie, the beoogde dates and
+  the notes of a (sub)doel, so the overlay drops its copies. A plan's subject
+  is indexed in plan_details (Open Plan cannot filter plans by subject).
+  Instruments are products in Open Product, keyed by product uuid. Existing
+  overlay rows refer to plans of the old register model and are removed;
+  the registers start from fresh databases.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.24.xsd">
+
+    <changeSet id="028-01-clear-plan-overlay" author="pdca">
+        <delete tableName="evaluation_change"/>
+        <delete tableName="document_aanvraag"/>
+        <delete tableName="evaluation_session"/>
+        <delete tableName="contactmoment_details"/>
+        <delete tableName="action"/>
+        <delete tableName="ingepland_instrument"/>
+        <delete tableName="instrument_details"/>
+        <delete tableName="doel_details"/>
+        <delete tableName="involved_party"/>
+        <delete tableName="plan_intake"/>
+        <delete tableName="plan_details"/>
+    </changeSet>
+
+    <changeSet id="028-02-plan-details-subject" author="pdca">
+        <dropColumn tableName="plan_details">
+            <column name="persoon_uuid"/>
+            <column name="weergave_status"/>
+            <column name="begin_positie"/>
+            <column name="streef_einddatum"/>
+        </dropColumn>
+        <addColumn tableName="plan_details">
+            <column name="subject_uuid" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="subject_type" type="VARCHAR(20)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="subject_sleutel" type="VARCHAR(64)">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createIndex tableName="plan_details" indexName="idx_plan_details_subject_sleutel">
+            <column name="subject_sleutel"/>
+            <column name="case_definition_key"/>
+        </createIndex>
+        <createIndex tableName="plan_details" indexName="idx_plan_details_subject_uuid">
+            <column name="subject_uuid"/>
+        </createIndex>
+    </changeSet>
+
+    <changeSet id="028-03-doel-details-register-fields" author="pdca">
+        <dropColumn tableName="doel_details">
+            <column name="uitvoerings_status"/>
+            <column name="interne_notitie"/>
+            <column name="externe_notitie"/>
+            <column name="streef_einddatum"/>
+        </dropColumn>
+    </changeSet>
+
+    <changeSet id="028-04-instrument-details-product" author="pdca">
+        <renameColumn tableName="instrument_details" oldColumnName="instrument_uuid" newColumnName="product_uuid"/>
+        <dropColumn tableName="instrument_details">
+            <column name="uitvoerings_status"/>
+            <column name="uren_besteed"/>
+        </dropColumn>
+        <addColumn tableName="instrument_details">
+            <column name="resultaat" type="VARCHAR(20)"/>
+        </addColumn>
+        <renameColumn tableName="action" oldColumnName="instrument_uuid" newColumnName="product_uuid"/>
+    </changeSet>
+
+    <changeSet id="028-05-phase-config-configuratie" author="pdca">
+        <dropColumn tableName="phase_config">
+            <column name="plan_statussen"/>
+            <column name="positie_typen"/>
+        </dropColumn>
+        <addColumn tableName="phase_config">
+            <column name="configuratie_naam" type="VARCHAR(255)"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="028-06-seed-configuratie" author="pdca" context="seed">
+        <!-- The Open Plan configuratie of each plan case type, by name
+             (docker/openplan/reference_data.py). -->
+        <update tableName="phase_config">
+            <column name="configuratie_naam" value="Werk en participatie"/>
+            <where>case_definition_key = 'inwonerplan'</where>
+        </update>
+        <update tableName="phase_config">
+            <column name="configuratie_naam" value="Renovatie object"/>
+            <where>case_definition_key = 'binnenhof-renovatie'</where>
+        </update>
+    </changeSet>
+
+    <changeSet id="028-07-prefill-without-plan-display-fields" author="pdca">
+        <update tableName="phase_config">
+            <column name="prefill_mapping"
+                    valueComputed="replace(replace(prefill_mapping, '&quot;dienstverlening&quot;:&quot;/dienstverlening&quot;,', ''), '&quot;weergaveStatus&quot;:&quot;/weergaveStatus&quot;,', '')"/>
+            <where>prefill_mapping LIKE '%dienstverlening%' OR prefill_mapping LIKE '%weergaveStatus%'</where>
+        </update>
+    </changeSet>
+
+</databaseChangeLog>

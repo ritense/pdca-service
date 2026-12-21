@@ -19,6 +19,7 @@ package com.ritense.pdca.service
 import com.ritense.pdca.domain.ContactmomentDetails
 import com.ritense.pdca.domain.EvaluationSession
 import com.ritense.pdca.domain.PlanDetails
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
 import com.ritense.pdca.repository.EvaluationChangeRepository
 import com.ritense.pdca.repository.EvaluationSessionRepository
@@ -44,14 +45,17 @@ class EvaluationSessionStartTest {
     private val service = EvaluationSessionService(
         sessions.proxy(EvaluationSessionRepository::class), mock(EvaluationChangeRepository::class.java), planDetails,
         contactmomenten.proxy(ContactmomentDetailsRepository::class), klantcontacten, mock(DocumentAanvraagService::class.java),
-        namen, noOpTransactions()
+        namen, mock(EvaluatieService::class.java), noOpTransactions()
     )
 
     private val planUuid = UUID.randomUUID()
 
     init {
         `when`(planDetails.findByDossierId("dossier"))
-            .thenReturn(PlanDetails(planUuid = planUuid, persoonUuid = UUID.randomUUID(), dossierId = "dossier"))
+            .thenReturn(PlanDetails(
+                planUuid = planUuid, subjectUuid = UUID.randomUUID(), subjectType = SubjectSoort.PERSON,
+                subjectSleutel = "999993653", dossierId = "dossier"
+            ))
     }
 
     /** A planned contactmoment of the plan, with or without deelnemers recorded on it. */

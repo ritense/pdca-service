@@ -1,7 +1,7 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "InstrumentPrefill",
-    "description": "Vooringevulde aanvraag van een instrument (product uit Open Product) voor een doel van een PDCA-plan, voor een Open Formulieren-formulier. De PDCA-app maakt dit object aan; het formulier toont de gegevens vooringevuld en maakt er bij inzenden een InstrumentVerzoek van.",
+    "description": "Vooringevulde aanvraag van een instrument (product uit Open Product) voor een subdoel van een PDCA-plan, voor een Open Formulieren-formulier. De PDCA-app maakt dit object aan; het formulier toont de gegevens vooringevuld en maakt er bij inzenden een InstrumentVerzoek van.",
     "type": "object",
     "required": ["type", "data"],
     "properties": {
@@ -23,14 +23,13 @@
             "required": ["planUuid", "doelUuid", "productTypeUuid", "productTypeCode", "productTitel"],
             "properties": {
                 "planUuid": { "type": "string" },
-                "doelUuid": { "type": "string" },
+                "doelUuid": { "type": "string", "description": "UUID van het subdoel in Open Plan" },
                 "subjectId": { "type": "string" },
                 "productTypeUuid": { "type": "string" },
                 "productTypeCode": { "type": "string" },
                 "productTitel": { "type": "string" },
                 "productUrn": { "type": "string" },
                 "startStatus": { "type": "string" },
-                "instrumenttype": { "type": "string" },
                 "startdatum": { "type": "string", "description": "Startdatum van het instrument (ISO-datum): de dag waarop het formulier is geopend" },
                 "aangevraagdOp": { "type": "string" }
             },

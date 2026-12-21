@@ -25,56 +25,71 @@ import java.util.UUID
  * `frontend/src/shared/urn.ts`). The formats are stored in the registers and
  * never change.
  *
- * A dossier URN's id is `<caseDefinitionKey>:<documentId>`: both parts of
- * the GZAC route to the dossier.
+ * A dossier URN's id is `uuid:<documentId>`, the form Open Product requires
+ * of an `aanvraag_zaak_urn`; the case definition of the dossier is GZAC's to
+ * tell.
  */
 data class PdcaUrn(val kind: Kind, val id: String) {
 
     enum class Kind(val component: String, val resource: String) {
-        /** `plan.domeinregister` of a plan about an inwoner: the bsn. */
+        /** An inwoner as plan subject (display and verzoek data): the bsn. */
         PERSOON("brp", "persoon"),
 
-        /** `plan.domeinregister` of a plan about an object: the object id. */
+        /** `subject.ruimtelijkObject` of a plan about an object: the object id. */
         OBJECT("objecten", "object"),
 
-        /** `persoon.klant` in Open Plan: the bsn. */
+        /** `subject.klant` of a plan about an inwoner: the bsn. */
         KLANT("openklant", "klant"),
 
-        /** `persoon.persoonsprofiel` in Open Plan: the bsn. */
-        PERSOONSPROFIEL("profielen", "persoonsprofiel"),
-
-        /** `plan.medewerker`: the casemanager, a medewerker of Open Organisatie, by uuid ([medewerker]). */
+        /** `plan.eigenaar`: the casemanager, a medewerker of Open Organisatie, by uuid ([medewerker]). */
         MEDEWERKER("openorganisatie", "medewerker"),
 
-        /** `instrument.product`: the producttype code in Open Product. */
+        /** A requested or planned instrument: the producttype code in Open Product. */
         PRODUCTTYPE("openproduct", "producttype"),
 
-        /** `instrument.zaak`: the instrument dossier, `<caseDefinitionKey>:<documentId>`. */
+        /** `subdoel.producten`: an instrument, a product in Open Product, by uuid. */
+        PRODUCT("openproduct", "product"),
+
+        /** `subdoeltype.facetten`: a `doelcategorie` facet value in Open Product, by uuid. */
+        FACETWAARDE("openproduct", "facetwaarde"),
+
+        /** `plan.contactmomenten`, `evaluatie.contactmoment`: a klantcontact in Open Klant, by uuid. */
+        CONTACTMOMENT("openklant", "klantcontact"),
+
+        /** `product.aanvraag_zaak_urn`, `plan.tsaverwijzing`: a GZAC dossier, `uuid:<documentId>`. */
         DOSSIER("gzac", "dossier")
     }
 
     override fun toString(): String = "$PREFIX${kind.component}:${kind.resource}:$id"
 
-    /** The (caseDefinitionKey, documentId) of a dossier URN; null for any other kind. */
-    fun dossier(): Pair<String, String>? {
-        if (kind != Kind.DOSSIER) return null
-        val key = id.substringBefore(':', "")
-        val documentId = id.substringAfter(':', "")
-        return if (key.isEmpty() || documentId.isEmpty()) null else key to documentId
+    /** The documentId of a dossier URN; null for any other kind. */
+    fun dossier(): String? {
+        if (kind != Kind.DOSSIER || !id.startsWith(DOSSIER_ID_PREFIX)) return null
+        return id.removePrefix(DOSSIER_ID_PREFIX).takeIf { it.isNotEmpty() }
+    }
+
+    /** The uuid of a product, facetwaarde or contactmoment URN; null when the id is no uuid. */
+    fun uuid(): UUID? = try {
+        UUID.fromString(id)
+    } catch (e: IllegalArgumentException) {
+        null
     }
 
     companion object {
         const val PREFIX = "urn:pdca:"
+        private const val DOSSIER_ID_PREFIX = "uuid:"
 
         fun persoon(bsn: String) = PdcaUrn(Kind.PERSOON, bsn)
         fun registerObject(objectId: String) = PdcaUrn(Kind.OBJECT, objectId)
         fun klant(bsn: String) = PdcaUrn(Kind.KLANT, bsn)
-        fun persoonsprofiel(bsn: String) = PdcaUrn(Kind.PERSOONSPROFIEL, bsn)
         fun producttype(code: String) = PdcaUrn(Kind.PRODUCTTYPE, code)
-        fun dossier(caseDefinitionKey: String, documentId: String) = PdcaUrn(Kind.DOSSIER, "$caseDefinitionKey:$documentId")
+        fun product(uuid: UUID) = PdcaUrn(Kind.PRODUCT, uuid.toString())
+        fun facetwaarde(uuid: UUID) = PdcaUrn(Kind.FACETWAARDE, uuid.toString())
+        fun contactmoment(uuid: UUID) = PdcaUrn(Kind.CONTACTMOMENT, uuid.toString())
+        fun dossier(documentId: String) = PdcaUrn(Kind.DOSSIER, "$DOSSIER_ID_PREFIX$documentId")
 
         /**
-         * The Open Plan medewerker reference for a casemanager: the uuid of
+         * The Open Plan eigenaar reference for a casemanager: the uuid of
          * the medewerker in Open Organisatie
          * (`urn:pdca:openorganisatie:medewerker:<uuid>`); empty when the plan
          * has none.

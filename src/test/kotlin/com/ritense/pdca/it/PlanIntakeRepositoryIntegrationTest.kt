@@ -19,6 +19,7 @@ package com.ritense.pdca.it
 import com.ritense.pdca.domain.PlanDetails
 import com.ritense.pdca.domain.PlanIntake
 import com.ritense.pdca.domain.PlanIntakeStatus
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.repository.PlanDetailsRepository
 import com.ritense.pdca.repository.PlanIntakeRepository
 import org.junit.jupiter.api.Test
@@ -195,11 +196,41 @@ class PlanIntakeRepositoryIntegrationTest : PostgresIntegrationTest() {
             )
         }
 
-        planDetailsRepository.saveAndFlush(PlanDetails(planUuid = UUID.randomUUID(), persoonUuid = UUID.randomUUID(), intakeDossierId = id))
+        planDetailsRepository.saveAndFlush(planDetails(intakeDossierId = id))
         assertThrows<DataIntegrityViolationException> {
-            planDetailsRepository.saveAndFlush(PlanDetails(planUuid = UUID.randomUUID(), persoonUuid = UUID.randomUUID(), intakeDossierId = id))
+            planDetailsRepository.saveAndFlush(planDetails(intakeDossierId = id))
         }
     }
+
+    @Test
+    fun `the overlay indexes the plans of a subject per plan case type`() {
+        val bsn = UUID.randomUUID().toString().take(9)
+        val inwonerplan = planDetailsRepository.saveAndFlush(planDetails(sleutel = bsn, caseDefinitionKey = "inwonerplan"))
+        planDetailsRepository.saveAndFlush(planDetails(sleutel = bsn, caseDefinitionKey = "ander-plan"))
+        val pand = planDetailsRepository.saveAndFlush(planDetails(sleutel = "object-$bsn", soort = SubjectSoort.OBJECT))
+
+        assertEquals(
+            listOf(inwonerplan.planUuid),
+            planDetailsRepository.findBySubjectSleutelAndCaseDefinitionKey(bsn, "inwonerplan").map { it.planUuid }
+        )
+        assertEquals(pand.planUuid, planDetailsRepository.findBySubjectUuid(pand.subjectUuid)?.planUuid)
+        assertEquals(SubjectSoort.OBJECT, planDetailsRepository.findById(pand.planUuid).orElseThrow().subjectType)
+    }
+
+    /** An overlay row about a fresh subject. */
+    private fun planDetails(
+        intakeDossierId: String? = null,
+        sleutel: String = UUID.randomUUID().toString().take(9),
+        soort: SubjectSoort = SubjectSoort.PERSON,
+        caseDefinitionKey: String = "inwonerplan"
+    ) = PlanDetails(
+        planUuid = UUID.randomUUID(),
+        subjectUuid = UUID.randomUUID(),
+        subjectType = soort,
+        subjectSleutel = sleutel,
+        caseDefinitionKey = caseDefinitionKey,
+        intakeDossierId = intakeDossierId
+    )
 
     /** Runs [action] on two threads released at the same moment; their results. */
     private fun <T> concurrently(action: () -> T): List<T> {

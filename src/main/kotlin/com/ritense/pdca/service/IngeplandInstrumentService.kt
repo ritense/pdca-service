@@ -211,15 +211,16 @@ class IngeplandInstrumentService(
 
     /**
      * Files the verzoek of every ingepland instrument whose startdatum has
-     * come, for the plans past concept. A row the registers refuse keeps the
-     * reason; a temporary failure is tried again on the next run.
+     * come, for the vastgestelde plans (a paused plan's rows wait until it
+     * resumes). A row the registers refuse keeps the reason; a temporary
+     * failure is tried again on the next run.
      */
     @Scheduled(fixedDelayString = "PT1M", initialDelayString = "PT1M")
     fun vraagAanWatKlaarStaat() {
         val rijen = repository.findAanTeVragen(LocalDate.now(), LocalDateTime.now())
         if (rijen.isEmpty()) return
         rijen.groupBy { it.planUuid }
-            .filterKeys { !planConcept.inConcept(it) }
+            .filterKeys { planConcept.vastgesteld(it) }
             .values.flatten()
             .forEach { rij -> if (claim(rij)) verwerk(rij) }
     }

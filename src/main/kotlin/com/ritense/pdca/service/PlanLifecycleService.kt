@@ -16,44 +16,40 @@
 
 package com.ritense.pdca.service
 
-import com.ritense.pdca.domain.DoelDetails
-import com.ritense.pdca.domain.PdcaUrn
-import com.ritense.pdca.domain.UitvoeringsStatus
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.domain.heeftOpenTaak
 import com.ritense.pdca.registers.RegisterException
-import com.ritense.pdca.registers.openplan.Doel
-import com.ritense.pdca.registers.openplan.DoelStatusUpdate
-import com.ritense.pdca.registers.openplan.NewDoel
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.registers.openplan.Plan
-import com.ritense.pdca.registers.openplan.PlanStatusUpdate
-import com.ritense.pdca.registers.openplan.STATUS_ACTIEF
-import com.ritense.pdca.registers.openplan.STATUS_AFGEROND
-import com.ritense.pdca.registers.openplan.STATUS_GEANNULEERD
+import com.ritense.pdca.registers.openplan.PlanPatch
+import com.ritense.pdca.registers.openplan.PlanStatus
+import com.ritense.pdca.registers.openplan.PositiePatch
+import com.ritense.pdca.registers.openplan.REDEN_WIJZIGEN
 import com.ritense.pdca.repository.ActionRepository
-import com.ritense.pdca.repository.DoelDetailsRepository
 import com.ritense.pdca.repository.PlanDetailsRepository
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
-import java.time.temporal.ChronoUnit
+import java.time.LocalDate
 import java.util.UUID
 
 /**
- * The plan-level use cases of the plan tabs (ARCHITECTURE §6.3):
- * switching the hoofddoel, closing a plan (with the check that tells the
- * user what is still open) and reopening it under the one-active-plan rule.
- * The register is the one store for each of them; there is no overlay copy
- * of the hoofddoel or the plan status.
+ * The plan-level use cases of the plan tabs (ARCHITECTURE §6.3): the plan
+ * status in Open Plan (`concept` → `vastgesteld` ⇄ `pauze` → `afgerond` or
+ * `afgebroken`, and reopening), closing with the check that tells the user
+ * what is still open, the plan's beoogde einddatum and its positie. The
+ * register is the one store for each of them; there is no overlay copy of
+ * the plan status or the positie.
  */
 @Service
 class PlanLifecycleService(
     private val openPlanGateway: OpenPlanGateway,
     private val planDetailsRepository: PlanDetailsRepository,
-    private val doelDetailsRepository: DoelDetailsRepository,
+    private val planStructuur: PlanStructuur,
+    private val configuratieService: ConfiguratieService,
+    private val subdoelEinddatumValidator: SubdoelEinddatumValidator,
+    private val instrumentLifecycleService: InstrumentLifecycleService,
     private val instrumentAanvraagService: InstrumentAanvraagService,
     private val ingeplandInstrumentService: IngeplandInstrumentService,
     private val actionRepository: ActionRepository
@@ -61,16 +57,11 @@ class PlanLifecycleService(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
-    /** Outcome of a hoofddoel switch, for the evaluation record of the caller. */
-    data class HoofddoelWissel(val gewijzigd: Boolean, val hoofddoelUuid: UUID, val van: String?, val naar: String?)
-
     /** What is still open in a plan, so the user can be warned before closing it. */
     data class AfsluitCheck(
-        /** Subdoelen still actief in Open Plan. */
+        /** Subdoelen still gepland or gestart in Open Plan. */
         val openSubdoelen: Int,
-        /** Actief instruments the plan page manages. */
-        val openInstrumenten: Int,
-        /** Titles of actief instruments managed by an instrument dossier; closing waits for these. */
+        /** Names of instruments still gereed or actief; closing waits for their instrument dossiers. */
         val openInstrumentdossiers: List<String>,
         /** Verzoeken whose instrument has not appeared yet; null when the Objecten API could not be read. */
         val openVerzoeken: Int?,
@@ -80,94 +71,90 @@ class PlanLifecycleService(
         val ingeplandeInstrumenten: Int = 0
     )
 
-    /**
-     * Makes a doel of hoofddoeltype [doeltypeUuid] the plan's one actief
-     * hoofddoel: the actief hoofddoel of that type when there is one (also
-     * the one an interrupted earlier switch created), otherwise a new one
-     * (with its overlay row, gestart); every other actief hoofddoel becomes
-     * afgerond and stays as history; every subdoel is re-pointed to it.
-     * Each step skips what is done, so a retry after a failure completes the
-     * switch.
-     */
-    fun wisselHoofddoel(planUuid: UUID, doeltypeUuid: UUID): HoofddoelWissel {
+    /** A positie change, for the evaluation record of the caller. */
+    data class PositieWissel(val gewijzigd: Boolean, val positieUuid: UUID, val van: String?, val naar: String?)
+
+    /** Establishes a concept plan: `concept` → `vastgesteld`. From then on the plan lock applies (§6.7). */
+    fun vaststellen(planUuid: UUID): Plan = wissel(planUuid, PlanStatus.CONCEPT, PlanStatus.VASTGESTELD, "vastgesteld")
+
+    /** Pauses a vastgesteld plan. */
+    fun pauzeren(planUuid: UUID): Plan = wissel(planUuid, PlanStatus.VASTGESTELD, PlanStatus.PAUZE, "gepauzeerd")
+
+    /** Resumes a paused plan. */
+    fun hervatten(planUuid: UUID): Plan = wissel(planUuid, PlanStatus.PAUZE, PlanStatus.VASTGESTELD, "hervat")
+
+    /** [van] → [naar]; a plan that is [naar] already is left as it is (a retry). */
+    private fun wissel(planUuid: UUID, van: String, naar: String, wat: String): Plan {
         val plan = openPlanGateway.getPlan(planUuid)
-        if (plan.status != STATUS_ACTIEF) {
-            throw ResponseStatusException(HttpStatus.CONFLICT, "Het hoofddoel van een gesloten plan kan niet meer wisselen")
+        if (plan.status == naar) return plan
+        if (plan.status != van) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "Alleen een plan met status $van kan worden $wat (status: ${plan.status})")
         }
-        val details = planDetailsRepository.findById(planUuid).orElseThrow {
-            ResponseStatusException(HttpStatus.NOT_FOUND, "Geen plandetails voor plan $planUuid")
-        }
-        val doeltypen = openPlanGateway.listDoeltypen()
-        val type = doeltypen.firstOrNull { it.uuid == doeltypeUuid }
-            ?.takeIf { it.isHoofddoelType }
-            ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Kies een hoofddoel uit het doeltype-register")
-        val hoofddoelTypen = doeltypen.filter { it.isHoofddoelType }.map { it.uuid }.toSet()
-        val doelen = openPlanGateway.listDoelen(planUuid)
-        val isHoofddoel = { d: Doel -> d.doeltype?.uuid in hoofddoelTypen }
-        val actief = doelen.filter { isHoofddoel(it) && it.status == STATUS_ACTIEF }
+        openPlanGateway.patchPlan(planUuid, PlanPatch(status = naar))
+        log.info("Plan {}: {} -> {}", planUuid, van, naar)
+        return openPlanGateway.getPlan(planUuid)
+    }
 
-        val bestaand = actief.firstOrNull { it.doeltype?.uuid == doeltypeUuid }
-        val oud = actief.filter { it.uuid != bestaand?.uuid }
-        val subdoelen = doelen.filterNot(isHoofddoel)
-        if (bestaand != null && oud.isEmpty() && subdoelen.all { it.hoofdDoel == bestaand.uuid }) {
-            return HoofddoelWissel(false, bestaand.uuid, bestaand.titel, bestaand.titel)
-        }
+    /**
+     * Sets the plan's beoogde einddatum. It may not come before the beoogde
+     * einddatum of a subdoel that still runs.
+     */
+    fun wijzigBeoogdeEinddatum(planUuid: UUID, beoogdeEinddatum: LocalDate): Plan {
+        val plan = openPlanGateway.getPlan(planUuid)
+        if (plan.isBeeindigd) throw ResponseStatusException(HttpStatus.CONFLICT, "Een gesloten plan verandert niet meer")
+        if (plan.beoogdeEinddatum == beoogdeEinddatum) return plan
+        subdoelEinddatumValidator.validatePlan(planUuid, beoogdeEinddatum)
+        openPlanGateway.patchPlan(planUuid, PlanPatch(beoogdeEinddatum = beoogdeEinddatum))
+        return openPlanGateway.getPlan(planUuid)
+    }
 
-        val nieuw = bestaand ?: openPlanGateway.createDoel(
-            NewDoel(
-                plannenUuids = listOf(planUuid),
-                persoonUuid = details.persoonUuid,
-                doeltypeUuid = type.uuid,
-                titel = type.doelType.orEmpty(),
-                beschrijving = plan.notitie.orEmpty(),
-                startdatum = nu()
-            )
-        )
-        if (!doelDetailsRepository.existsById(nieuw.uuid)) {
-            doelDetailsRepository.save(
-                DoelDetails(
-                    doelUuid = nieuw.uuid,
-                    planUuid = planUuid,
-                    uitvoeringsStatus = UitvoeringsStatus.GESTART,
-                    sortering = PlanIntakeService.HOOFDDOEL_SORTERING
-                )
-            )
-        }
-        oud.forEach { openPlanGateway.updateDoelStatus(it.uuid, DoelStatusUpdate(status = STATUS_AFGEROND, einddatum = nu())) }
-        subdoelen.filter { it.hoofdDoel != nieuw.uuid }.forEach { openPlanGateway.updateDoelHoofddoel(it.uuid, nieuw.uuid) }
-        log.info("Plan {}: hoofddoel switched to {} ({})", planUuid, nieuw.uuid, type.doelType)
-        return HoofddoelWissel(true, nieuw.uuid, oud.firstOrNull()?.titel, nieuw.titel ?: type.doelType)
+    /**
+     * Moves the plan's positie to positietype [positietypeUuid] of its
+     * configuratie (the positie keeps its uuid; its naam follows the type).
+     */
+    fun wijzigPositie(planUuid: UUID, positietypeUuid: UUID): PositieWissel {
+        val details = planStructuur.details(planUuid)
+        val type = details.caseDefinitionKey?.let { configuratieService.positietypen(it) }.orEmpty()
+            .firstOrNull { it.uuid == positietypeUuid }
+            ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Kies een positie uit de positietypen van dit plantype")
+        val positie = openPlanGateway.findPositieOfSubject(details.subjectUuid)
+            ?: throw ResponseStatusException(HttpStatus.CONFLICT, "Plan $planUuid heeft geen positie in Open Plan")
+        if (positie.positietype?.uuid == positietypeUuid) return PositieWissel(false, positie.uuid, positie.naam, positie.naam)
+        openPlanGateway.patchPositie(positie.uuid, PositiePatch(type.uuid, type.naam.orEmpty()))
+        log.info("Plan {}: positie {} -> {}", planUuid, positie.naam, type.naam)
+        return PositieWissel(true, positie.uuid, positie.naam, type.naam)
     }
 
     /** What is still open in the plan (read only). */
     fun afsluitCheck(planUuid: UUID): AfsluitCheck {
-        val doelen = openPlanGateway.listDoelen(planUuid)
-        val hoofddoelTypen = openPlanGateway.listDoeltypen().filter { it.isHoofddoelType }.map { it.uuid }.toSet()
-        val instrumenten = openPlanGateway.listInstrumentenVanDoelen(doelen.map { it.uuid }).filter { it.isActief }
+        val hoofddoel = planStructuur.hoofddoel(planUuid)
+        val subdoelen = hoofddoel?.let { openPlanGateway.listSubdoelen(it.uuid) }.orEmpty()
+        val instrumenten = instrumentLifecycleService.instrumentenVan(planUuid, subdoelen).filter { it.product.isLopend }
         val verzoeken = try {
             instrumentAanvraagService.openVerzoeken(planUuid).size
         } catch (e: RegisterException) {
             log.warn("Open verzoeken of plan {} could not be read: {}", planUuid, e.reason)
             null
         }
+        val doelUuids = subdoelen.map { it.uuid } + listOfNotNull(hoofddoel?.uuid)
         return AfsluitCheck(
-            openSubdoelen = doelen.count { it.doeltype?.uuid !in hoofddoelTypen && it.status == STATUS_ACTIEF },
-            openInstrumenten = instrumenten.count { !it.isDossierManaged },
-            openInstrumentdossiers = instrumenten.filter { it.isDossierManaged }.map { it.titel ?: it.uuid.toString() },
+            openSubdoelen = subdoelen.count { it.isLopend },
+            openInstrumentdossiers = instrumenten.map { it.product.naam ?: it.product.uuid.toString() },
             openVerzoeken = verzoeken,
-            openTaken = actionRepository.findByDoelUuidIn(doelen.map { it.uuid }).count { it.heeftOpenTaak },
+            openTaken = actionRepository.findByDoelUuidIn(doelUuids).count { it.heeftOpenTaak },
             ingeplandeInstrumenten = ingeplandInstrumentService.vanPlan(planUuid).size
         )
     }
 
     /**
-     * Closes the plan as afgerond (optional explanation) or geannuleerd
-     * (reason required), with today as einddatum. Open subdoelen,
-     * instruments and verzoeken do not stop it — the plan page warns about
-     * them ([afsluitCheck]) — but an actief instrument managed by its
-     * instrument dossier does: that dossier has to be closed first (409).
-     * Its ingeplande instrumenten are dropped. A plan that has the requested
-     * status already is left as it is.
+     * Closes the plan as afgerond (optional explanation) or afgebroken
+     * (reason required), with today as einddatum (left out when the plan
+     * started today: Open Plan wants an end after the start). Open subdoelen
+     * and verzoeken do not stop it — the plan page warns about them
+     * ([afsluitCheck]) — but an instrument that still runs does: its
+     * instrument dossier has to be closed first (409). Its ingeplande
+     * instrumenten are dropped. A plan that has the requested status
+     * already is left as it is.
      */
     fun afsluiten(planUuid: UUID, status: String, reden: String?): Plan {
         val plan = openPlanGateway.getPlan(planUuid)
@@ -175,11 +162,11 @@ class PlanLifecycleService(
             ingeplandInstrumentService.verwijderVanPlan(planUuid)
             return plan
         }
-        if (plan.status != STATUS_ACTIEF) {
-            throw ResponseStatusException(HttpStatus.CONFLICT, "Alleen een actief plan kan worden afgesloten (status: ${plan.status})")
+        if (plan.isBeeindigd) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "Dit plan is al gesloten (status: ${plan.status})")
         }
         val tekst = reden?.trim().orEmpty()
-        if (status == STATUS_GEANNULEERD && tekst.isEmpty()) {
+        if (status == PlanStatus.AFGEBROKEN && tekst.isEmpty()) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Geef een reden op voor het afbreken")
         }
         if (tekst.length > PlanIntakeService.TEKST_MAX) {
@@ -192,39 +179,46 @@ class PlanLifecycleService(
                 "Sluit eerst de instrumentdossiers af: ${check.openInstrumentdossiers.joinToString()}"
             )
         }
-        openPlanGateway.updatePlanStatus(planUuid, PlanStatusUpdate.einde(status, nu(), tekst))
+        val vandaag = LocalDate.now()
+        openPlanGateway.patchPlan(
+            planUuid,
+            PlanPatch(
+                status = status,
+                einddatum = vandaag.takeIf { plan.startdatum == null || it.isAfter(plan.startdatum) },
+                redenWijziging = REDEN_WIJZIGEN,
+                toelichtingReden = tekst
+            )
+        )
         val vervallen = ingeplandInstrumentService.verwijderVanPlan(planUuid)
         log.info("Plan {} closed as {}{}", planUuid, status, if (vervallen > 0) ", $vervallen ingepland instrument(en) dropped" else "")
         return openPlanGateway.getPlan(planUuid)
     }
 
     /**
-     * Reopens a closed plan, clearing its einddatum and redenEinde. For a
-     * plan about an inwoner the W&P rule holds: at most one active plan per
-     * plan case type, so another active plan of that inwoner and type
-     * refuses it (409).
+     * Reopens a closed plan as vastgesteld, clearing its einddatum and
+     * reason. For a plan about an inwoner the W&P rule holds: at most one
+     * active plan per plan case type, so another active plan of that inwoner
+     * and type refuses it (409).
      */
     fun heractiveren(planUuid: UUID): Plan {
         val plan = openPlanGateway.getPlan(planUuid)
-        if (plan.status == STATUS_ACTIEF) return plan
+        if (!plan.isBeeindigd) return plan
         val details = planDetailsRepository.findById(planUuid).orElse(null)
         val caseDefinitionKey = details?.caseDefinitionKey
-        if (details != null && caseDefinitionKey != null && PdcaUrn.parse(plan.domeinregister)?.kind == PdcaUrn.Kind.PERSOON) {
-            val anderActief = planDetailsRepository.findByPersoonUuidAndCaseDefinitionKey(details.persoonUuid, caseDefinitionKey)
+        if (details != null && caseDefinitionKey != null && details.subjectType == SubjectSoort.PERSON) {
+            val anderActief = planDetailsRepository.findBySubjectSleutelAndCaseDefinitionKey(details.subjectSleutel, caseDefinitionKey)
                 .filter { it.planUuid != planUuid }
-                .firstNotNullOfOrNull { ander -> openPlanGateway.findPlan(ander.planUuid)?.takeIf { it.status == STATUS_ACTIEF } }
+                .firstNotNullOfOrNull { ander -> openPlanGateway.findPlan(ander.planUuid)?.takeIf { !it.isBeeindigd } }
             if (anderActief != null) {
                 throw ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Deze inwoner heeft al een actief plan van dit type ('${anderActief.titel ?: anderActief.uuid}'); " +
+                    "Deze inwoner heeft al een actief plan van dit type ('${anderActief.naam ?: anderActief.uuid}'); " +
                         "rond dat plan eerst af of breek het af"
                 )
             }
         }
-        openPlanGateway.updatePlanStatus(planUuid, PlanStatusUpdate.heropend())
+        openPlanGateway.reopenPlan(planUuid)
         log.info("Plan {} reopened", planUuid)
         return openPlanGateway.getPlan(planUuid)
     }
-
-    private fun nu() = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS).toString()
 }

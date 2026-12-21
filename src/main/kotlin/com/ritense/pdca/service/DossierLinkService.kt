@@ -18,9 +18,11 @@ package com.ritense.pdca.service
 
 import com.ritense.pdca.domain.PdcaUrn
 import com.ritense.pdca.domain.PlanDetails
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.registers.StubRegisterService
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.registers.openplan.Plan
+import com.ritense.pdca.registers.openplan.PlanPatch
 import com.ritense.pdca.repository.PlanDetailsRepository
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -33,7 +35,8 @@ import java.util.UUID
  * The direct plan = dossier link (1:1): plan_details.dossier_id, unique.
  * [ensurePlanDossier] yields the plan's plan dossier: the linked one while it
  * still exists in GZAC, otherwise one GZAC already holds for the plan,
- * otherwise a new one created in GZAC and linked.
+ * otherwise a new one created in GZAC and linked. The plan in Open Plan
+ * points back at its dossier through `tsaverwijzing` (the dossier URN).
  */
 @Service
 class DossierLinkService(
@@ -62,6 +65,7 @@ class DossierLinkService(
         }
         details.dossierId?.let { bestaand ->
             if (gzacClient.documentExists(bestaand)) {
+                verwijsPlan(planUuid, bestaand)
                 return bestaand to false
             }
         }
@@ -76,7 +80,7 @@ class DossierLinkService(
 
         val plan = openPlanGateway.getPlan(planUuid)
 
-        val dossier = gzacClient.createDossier(caseDefinitionKey, dossierContent(plan, onderwerp?.takeIf { it.isNotBlank() }))
+        val dossier = gzacClient.createDossier(caseDefinitionKey, dossierContent(plan, details, onderwerp?.takeIf { it.isNotBlank() }))
         link(planUuid, dossier.documentId)
         log.info("Plan {} linked to its new plan dossier {} ({})", planUuid, dossier.documentId, caseDefinitionKey)
         return dossier.documentId to true
@@ -84,40 +88,36 @@ class DossierLinkService(
 
     /**
      * Dossier content following the case's document schema: subject fields
-     * from plan.domeinregister (a persoon or object URN, [PdcaUrn]) plus the
-     * plan reference fields. `onderwerp` is the dossier's subject line:
+     * from the plan's subject (the overlay's subject index) plus the plan
+     * reference fields. `onderwerp` is the dossier's subject line:
      * [onderwerp] when given, otherwise the name from the (stub) register,
-     * otherwise the plan titel; a person unknown to the register gets that
+     * otherwise the plan naam; a person unknown to the register gets that
      * name as `naam` too.
      */
-    private fun dossierContent(plan: Plan, onderwerp: String?): Map<String, Any?> {
+    private fun dossierContent(plan: Plan, details: PlanDetails, onderwerp: String?): Map<String, Any?> {
         val content = mutableMapOf<String, Any?>(
             PLAN_ID_FIELD to plan.uuid.toString(),
-            "planTitel" to plan.titel
+            "planTitel" to plan.naam
         )
-        val subject = PdcaUrn.parse(plan.domeinregister)
-        var registerName: String? = null
-        when (subject?.kind) {
-            PdcaUrn.Kind.PERSOON -> {
-                registerName = stubRegisterService.persoon(subject.id)?.naam
-                content["bsn"] = subject.id
-                content["naam"] = registerName ?: onderwerp
+        val sleutel = details.subjectSleutel
+        val registerName = when (details.subjectType) {
+            SubjectSoort.PERSON -> stubRegisterService.persoon(sleutel)?.naam.also {
+                content["bsn"] = sleutel
+                content["naam"] = it ?: onderwerp
             }
-            PdcaUrn.Kind.OBJECT -> {
-                registerName = stubRegisterService.registerObject(subject.id)?.naam
-                content["objectId"] = subject.id
-                content["objectNaam"] = registerName
+            SubjectSoort.OBJECT -> stubRegisterService.registerObject(sleutel)?.naam.also {
+                content["objectId"] = sleutel
+                content["objectNaam"] = it
             }
-            else -> {}
         }
-        content["onderwerp"] = onderwerp ?: registerName ?: plan.titel
+        content["onderwerp"] = onderwerp ?: registerName ?: plan.naam
         return content
     }
 
     fun findByDossier(documentId: String): PlanDetails? =
         planDetailsRepository.findByDossierId(documentId)
 
-    /** Points the plan at its plan dossier. */
+    /** Points the plan at its plan dossier, in the overlay and in Open Plan. */
     private fun link(planUuid: UUID, documentId: String) {
         val details = planDetailsRepository.findById(planUuid).orElseThrow {
             ResponseStatusException(HttpStatus.NOT_FOUND, "Geen plandetails voor plan $planUuid")
@@ -125,6 +125,15 @@ class DossierLinkService(
         details.dossierId = documentId
         details.updatedAt = LocalDateTime.now()
         planDetailsRepository.save(details)
+        verwijsPlan(planUuid, documentId)
+    }
+
+    /** Records the dossier URN as the plan's `tsaverwijzing` unless it is there already. */
+    private fun verwijsPlan(planUuid: UUID, documentId: String) {
+        val urn = PdcaUrn.dossier(documentId).toString()
+        if (openPlanGateway.getPlan(planUuid).tsaverwijzing != urn) {
+            openPlanGateway.patchPlan(planUuid, PlanPatch(tsaverwijzing = urn))
+        }
     }
 
     private companion object {

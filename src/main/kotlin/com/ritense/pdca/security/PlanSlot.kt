@@ -24,23 +24,17 @@ import org.springframework.stereotype.Component
 import org.springframework.web.server.ResponseStatusException
 import java.util.UUID
 
-/**
- * A change a `/data` call makes to a locked part of a plan (see
- * [PlanSlot]). With [weergaveStatus] the call only sets the plan's display
- * status to that value, which is locked only when it moves the plan back to
- * its concept status.
- */
-data class SlotWijziging(val planUuid: UUID, val weergaveStatus: String? = null)
+/** A change a `/data` call makes to a locked part of a plan (see [PlanSlot]). */
+data class SlotWijziging(val planUuid: UUID)
 
 /**
- * The plan lock (ARCHITECTURE §6.7): once a plan has left its concept status,
- * its subdoelen (adding, removing, aborting, completing, their toelichting,
- * startdatum and beoogde einddatum), the plan's toelichting bij het hoofddoel and
- * beoogde einddatum, its hoofddoel and its instrument requests (ingeplande
+ * The plan lock (ARCHITECTURE §6.7): once a plan has left the status
+ * `concept`, its subdoelen (adding, removing, aborting, completing, their
+ * omschrijving and beoogde dates), the toelichting bij het hoofddoel, the
+ * plan's beoogde einddatum and its instrument requests (ingeplande
  * instrumenten included) change only in an evaluation the user runs on that
  * plan, so the inwoner is informed and the change is recorded with its
- * reason. Moving the display status
- * back to concept is locked as well, else the lock would be one click away.
+ * reason. No route moves a plan back to concept.
  *
  * Whether a plan is in concept is [PlanConcept]'s rule. [DataAccessPolicy]
  * marks the routes that make such changes; `/data` checks them after
@@ -74,9 +68,8 @@ class PlanSlot(
         val evaluatie by lazy { evaluationSessionRepository.findByUserLoginAndStatus(login, EvaluationSessionStatus.RUNNING) }
         var ontgrendeldDoor: UUID? = null
         wijzigingen.forEach { wijziging ->
-            val concept = planConcept.van(wijziging.planUuid) ?: return@forEach
-            if (wijziging.weergaveStatus != null && !wijziging.weergaveStatus.equals(concept.status, ignoreCase = true)) return@forEach
-            if (concept.inConcept) return@forEach
+            val inConcept = planConcept.van(wijziging.planUuid) ?: return@forEach
+            if (inConcept) return@forEach
             val sessie = evaluatie?.takeIf { it.planUuid == wijziging.planUuid }
                 ?: throw ResponseStatusException(HttpStatus.CONFLICT, VERGRENDELD)
             ontgrendeldDoor = sessie.id

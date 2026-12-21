@@ -20,6 +20,7 @@ import com.ritense.pdca.domain.Action
 import com.ritense.pdca.domain.ActionStatus
 import com.ritense.pdca.domain.DoelDetails
 import com.ritense.pdca.domain.PlanDetails
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.plugin.GzacAccess
 import com.ritense.pdca.plugin.PluginConfiguration
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
@@ -69,14 +70,14 @@ class ActieTaakServiceTest {
             }
         )
     )
-    private val service = ActieTaakService(
-        actieRepository, doelDetails.proxy(DoelDetailsRepository::class), planDetails.proxy(PlanDetailsRepository::class),
-        mock(OpenPlanGateway::class.java), gzac, gzacAccess
+    private val planStructuur = PlanStructuur(
+        mock(OpenPlanGateway::class.java), planDetails.proxy(PlanDetailsRepository::class), doelDetails.proxy(DoelDetailsRepository::class)
     )
+    private val service = ActieTaakService(actieRepository, planDetails.proxy(PlanDetailsRepository::class), planStructuur, gzac, gzacAccess)
 
     init {
         doelDetails.rows[doelUuid] = DoelDetails(doelUuid = doelUuid, planUuid = planUuid)
-        planDetails.rows[planUuid] = PlanDetails(planUuid, UUID.randomUUID(), caseDefinitionKey = "inwonerplan", dossierId = "plan-dossier")
+        planDetails.rows[planUuid] = PlanDetails(planUuid, UUID.randomUUID(), SubjectSoort.PERSON, "999993653", caseDefinitionKey = "inwonerplan", dossierId = "plan-dossier")
         `when`(gzacAccess.active()).thenReturn(
             GzacAccess.Access("http://gzac", "token", PluginConfiguration(configId, "PDCA", emptyMap(), "token", "http://gzac"))
         )
@@ -252,10 +253,7 @@ class ActieTaakServiceTest {
                 "recordTaak" to { _ -> 0 }
             )
         )
-        val service = ActieTaakService(
-            repository, doelDetails.proxy(DoelDetailsRepository::class), planDetails.proxy(PlanDetailsRepository::class),
-            mock(OpenPlanGateway::class.java), gzac, gzacAccess
-        )
+        val service = ActieTaakService(repository, planDetails.proxy(PlanDetailsRepository::class), planStructuur, gzac, gzacAccess)
 
         val fout = assertFailsWith<PluginActionException> { service.taakGestart(mapOf("actieId" to actie.id.toString()), "proces-1") }
 
@@ -264,7 +262,7 @@ class ActieTaakServiceTest {
 
     @Test
     fun `a plan without plan dossier cannot hold a task`() {
-        planDetails.rows[planUuid] = PlanDetails(planUuid, UUID.randomUUID(), caseDefinitionKey = "inwonerplan")
+        planDetails.rows[planUuid] = PlanDetails(planUuid, UUID.randomUUID(), SubjectSoort.PERSON, "999993653", caseDefinitionKey = "inwonerplan")
 
         val fout = assertFailsWith<ResponseStatusException> { service.start(opgeslagen()) }
 

@@ -17,6 +17,7 @@
 package com.ritense.pdca.service
 
 import com.ritense.pdca.plugin.GzacAccess
+import com.ritense.pdca.security.GzacInstances
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
@@ -44,7 +45,8 @@ import java.time.Instant
 @Service
 class GzacClient(
     private val gzacAccess: GzacAccess,
-    restClientBuilder: RestClient.Builder
+    restClientBuilder: RestClient.Builder,
+    private val gzacInstances: GzacInstances? = null
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val gzac = restClientBuilder.clone().build()
@@ -462,6 +464,18 @@ class GzacClient(
                     "permissies van de PDCA-plugin opnieuw (endpoint GET /api/management/v1/case/*), " +
                     "of zet valtimo.includeDocumentContentInResponse aan."
             )
+    }
+
+    /**
+     * The address of a dossier in the GZAC frontend,
+     * `<origin>/cases/<caseDefinitionKey>/document/<documentId>`: the origin
+     * is the one GZAC announced for its instance, else the first configured
+     * frontend origin, else GZAC's own base URL.
+     */
+    fun dossierUrl(caseDefinitionKey: String, documentId: String): String {
+        val baseUrl = gzacAccess.active().baseUrl
+        val origin = gzacInstances?.frontendOrigin(baseUrl) ?: baseUrl
+        return "${origin.trimEnd('/')}/cases/$caseDefinitionKey/document/$documentId"
     }
 
     /**

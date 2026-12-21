@@ -20,9 +20,7 @@ import com.ritense.pdca.domain.Action
 import com.ritense.pdca.domain.ActionStatus
 import com.ritense.pdca.plugin.GzacAccess
 import com.ritense.pdca.plugin.PluginHostController
-import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.repository.ActionRepository
-import com.ritense.pdca.repository.DoelDetailsRepository
 import com.ritense.pdca.repository.PlanDetailsRepository
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -57,9 +55,8 @@ import java.util.UUID
 @Service
 class ActieTaakService(
     private val actionRepository: ActionRepository,
-    private val doelDetailsRepository: DoelDetailsRepository,
     private val planDetailsRepository: PlanDetailsRepository,
-    private val openPlanGateway: OpenPlanGateway,
+    private val planStructuur: PlanStructuur,
     private val gzacClient: GzacClient,
     private val gzacAccess: GzacAccess
 ) {
@@ -176,8 +173,7 @@ class ActieTaakService(
 
     /** The plan dossier the task of an actie under [doelUuid] lands on; 409 when the plan has none. */
     private fun plandossier(doelUuid: UUID): Plandossier {
-        val planUuid = doelDetailsRepository.findById(doelUuid).orElse(null)?.planUuid
-            ?: openPlanGateway.findDoel(doelUuid)?.plannen?.firstOrNull()?.uuid
+        val planUuid = planStructuur.planVanDoel(doelUuid)
             ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Het doel van de actie hoort bij geen plan")
         val details = planDetailsRepository.findById(planUuid).orElse(null)
         val dossierId = details?.dossierId

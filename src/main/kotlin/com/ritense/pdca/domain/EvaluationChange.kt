@@ -48,7 +48,10 @@ data class EvaluationChange(
     @Column(name = "subject_type", nullable = false)
     val subjectType: EvaluationSubjectType,
 
-    /** Register uuid of the plan, doel or instrument; the overlay id of an actie. */
+    /**
+     * Register uuid of the plan, positie, (sub)doel or instrument (product
+     * uuid); the overlay id of an actie.
+     */
     @Column(name = "subject_uuid", nullable = false)
     val subjectUuid: UUID,
 
@@ -74,4 +77,4 @@ data class EvaluationChange(
     var updatedAt: LocalDateTime = LocalDateTime.now()
 )
 
-enum class EvaluationSubjectType { PLAN, HOOFDDOEL, SUBDOEL, INSTRUMENT, ACTIE }
+enum class EvaluationSubjectType { PLAN, POSITIE, HOOFDDOEL, SUBDOEL, INSTRUMENT, ACTIE }

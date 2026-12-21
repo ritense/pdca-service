@@ -18,16 +18,20 @@ package com.ritense.pdca.domain
 
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 
 /**
  * PDCA process overlay for a plan in Open Plan (pk = Open Plan plan uuid).
- * Everything else about a plan (titel, notitie, status, startdatum, zaak- en
- * domeinregister-URN's) lives in Open Plan itself and is accessed directly.
+ * Everything else about a plan (naam, omschrijving, status, dates, positie,
+ * doelen) lives in Open Plan itself and is accessed directly. The overlay
+ * indexes the plan's subject ([subjectUuid], [subjectType],
+ * [subjectSleutel]): Open Plan cannot filter plans by subject, and the one
+ * active plan per subject and case type is checked here.
  */
 @Entity
 @Table(name = "plan_details")
@@ -36,9 +40,17 @@ data class PlanDetails(
     @Column(name = "plan_uuid")
     val planUuid: UUID,
 
-    /** Open Plan persoon for this plan's doelen (doelen require a persoon). */
-    @Column(name = "persoon_uuid", nullable = false)
-    val persoonUuid: UUID,
+    /** The plan's subject in Open Plan. */
+    @Column(name = "subject_uuid", nullable = false)
+    val subjectUuid: UUID,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subject_type", nullable = false)
+    val subjectType: SubjectSoort,
+
+    /** The subject's key: the bsn of an inwoner, the object id of an object. */
+    @Column(name = "subject_sleutel", nullable = false)
+    val subjectSleutel: String,
 
     /** GZAC case definition driving the PDCA configuration. */
     @Column(name = "case_definition_key")
@@ -62,22 +74,6 @@ data class PlanDetails(
     var intakeDossierId: String? = null,
 
     /**
-     * Configurable plan display status (e.g. Concept, Vastgesteld) shown while
-     * the register status is `actief`; valid values come from the case config.
-     */
-    @Column(name = "weergave_status")
-    var weergaveStatus: String? = null,
-
-    /**
-     * The positie from the domein's positietype register
-     * (PhaseConfig.positieTypen); no free text. The beginpositie enters PDCA
-     * as input (usually from the intake); the casemanager can adjust
-     * both within a running plan.
-     */
-    @Column(name = "begin_positie", columnDefinition = "TEXT")
-    var beginPositie: String? = null,
-
-    /**
      * The inwoner's subdoelgroep (W&P segmentation): the finer segment the
      * inwonerpositie aggregates. Advised by the DVKM decision tables in the
      * intake (the subdoelgroep catalog lives in the DMN, not in a config);
@@ -86,12 +82,12 @@ data class PlanDetails(
     @Column(name = "subdoelgroep")
     var subdoelgroep: String? = null,
 
-    @Column(name = "streef_einddatum")
-    var streefEinddatum: LocalDate? = null,
-
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: LocalDateTime = LocalDateTime.now(),
 
     @Column(name = "updated_at", nullable = false)
     var updatedAt: LocalDateTime = LocalDateTime.now()
 )
+
+/** The kind of subject of a plan: an inwoner (Open Plan `persoon`) or an object (`fysiek_object`). */
+enum class SubjectSoort { PERSON, OBJECT }

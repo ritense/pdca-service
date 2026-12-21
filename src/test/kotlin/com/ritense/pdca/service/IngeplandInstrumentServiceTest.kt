@@ -19,9 +19,10 @@ package com.ritense.pdca.service
 import com.ritense.pdca.domain.IngeplandInstrument
 import com.ritense.pdca.registers.Register
 import com.ritense.pdca.registers.RegisterErrors
-import com.ritense.pdca.registers.openplan.Doel
+import com.ritense.pdca.registers.openplan.DoelStatus
 import com.ritense.pdca.registers.openplan.Plan
-import com.ritense.pdca.registers.openplan.PlanRef
+import com.ritense.pdca.registers.openplan.PlanStatus
+import com.ritense.pdca.registers.openplan.Subdoel
 import com.ritense.pdca.registers.openproduct.OpenProductGateway
 import com.ritense.pdca.registers.openproduct.ProductType
 import com.ritense.pdca.repository.IngeplandInstrumentRepository
@@ -59,12 +60,13 @@ class IngeplandInstrumentServiceTest {
 
     init {
         `when`(aanvragen.lopend(doelUuid)).thenReturn(
-            Doel(uuid = doelUuid, status = "actief", plannen = listOf(PlanRef(planUuid, "actief"))) to Plan(uuid = planUuid, status = "actief")
+            Subdoel(uuid = doelUuid, status = DoelStatus.GESTART) to Plan(uuid = planUuid, status = PlanStatus.VASTGESTELD)
         )
         `when`(aanvragen.productUrn(anyValue(), anyValue())).thenAnswer { "urn:pdca:openproduct:producttype:${(it.arguments[1] as ProductType).code}" }
         `when`(aanvragen.start(anyValue(), anyValue(), anyValue(), anyValue())).thenReturn(InstrumentAanvraagService.Verzoek("http://objecten/1", "Up to date CV"))
         `when`(aanvragen.startIngepland(anyValue(), anyValue(), anyValue(), anyValue())).thenReturn(InstrumentAanvraagService.Verzoek("http://objecten/1", "Up to date CV"))
         `when`(openProduct.getProducttype(producttypeUuid)).thenReturn(cv)
+        `when`(planConcept.vastgesteld(planUuid)).thenReturn(true)
     }
 
     @Test
@@ -123,17 +125,20 @@ class IngeplandInstrumentServiceTest {
     }
 
     @Test
-    fun `the job requests what is due on plans past concept and deletes the row`() {
+    fun `the job requests what is due on vastgestelde plans and deletes the row`() {
         val vandaagRij = rij(vandaag.minusDays(2))
         val toekomst = rij(vandaag.plusDays(3), doel = UUID.randomUUID())
         val conceptPlan = UUID.randomUUID()
         val inConcept = rij(vandaag, plan = conceptPlan, doel = UUID.randomUUID())
-        `when`(planConcept.inConcept(conceptPlan)).thenReturn(true)
+        val gepauzeerdPlan = UUID.randomUUID()
+        val gepauzeerd = rij(vandaag, plan = gepauzeerdPlan, doel = UUID.randomUUID())
+        `when`(planConcept.vastgesteld(conceptPlan)).thenReturn(false)
+        `when`(planConcept.vastgesteld(gepauzeerdPlan)).thenReturn(false)
 
         service.vraagAanWatKlaarStaat()
 
         verify(aanvragen).startIngepland(doelUuid, producttypeUuid, vandaag.minusDays(2), vandaagRij.id)
-        assertEquals(setOf<Any>(toekomst.id, inConcept.id), rijen.rows.keys)
+        assertEquals(setOf<Any>(toekomst.id, inConcept.id, gepauzeerd.id), rijen.rows.keys)
     }
 
     @Test

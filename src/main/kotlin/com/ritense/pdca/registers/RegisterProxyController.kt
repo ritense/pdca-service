@@ -36,7 +36,7 @@ import java.net.URI
  * codes). It forwards through the register's RestClient, which goes through
  * the register's GZAC contract:
  *
- *   /openplan/plannen/api/v0/...          -> Open Plan
+ *   /openplan/plannen/api/v1/...          -> Open Plan
  *   /openproduct/producttypen/api/v1/...  -> Open Product
  *   /openklant/klantinteracties/api/v1/...-> Open Klant
  *

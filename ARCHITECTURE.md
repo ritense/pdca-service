@@ -34,10 +34,11 @@ the plans of an inwoner (Werk & Participatie) or an object. It is an
 **overlay** on Maykin's Common Ground registers, which are the system of
 record for all plan data:
 
-[Open Plan](https://github.com/maykinmedia/open-plan) (plannen, doelen,
-instrumenten, personen; Plannen API v0),
+[Open Plan](https://github.com/maykinmedia/open-plan) (plannen with their
+subject, positie, hoofddoel, subdoelen and evaluaties; Plannen API v1),
 [Open Product](https://github.com/maykinmedia/open-product) (the producttypen
-catalog; Producttypen API v1, Open Product 1.10 or later),
+catalog and the products that are a plan's instruments; Producttypen API v1
+and Producten API v1, Open Product 1.10 or later),
 [Open Klant](https://github.com/maykinmedia/open-klant) (contactmomenten as
 klantcontacten; Klantinteracties API v1),
 [Open Organisatie](https://github.com/maykinmedia/open-organisatie) (the
@@ -57,7 +58,8 @@ database for the overlay: only what the registers do not model.
 ## 2. Principles
 
 1. **The registers are the source of truth**, in their native shape (Dutch
-   camelCase, statuses `actief`/`afgerond`/`geannuleerd`,
+   camelCase, their own status values — plan `concept`/`vastgesteld`/…,
+   subdoel `gepland`/`gestart`/…, product `gereed`/`actief`/… (§5.2) —,
    `{count, results}`). The bundles read them through a thin register proxy
    that passes paths, bodies and status codes through unchanged.
 2. **The overlay is minimal and keyed by register uuid**: no copies of
@@ -68,17 +70,26 @@ database for the overlay: only what the registers do not model.
 4. **Cross-register references are URNs**
    (`urn:pdca:<component>:<resource>:<id>`), formatted and parsed only by
    `PdcaUrn` in the backend and `frontend/src/shared/urn.ts`. Kinds: persoon
-   (`urn:pdca:brp:persoon:<bsn>`), object, klant, persoonsprofiel,
-   medewerker, producttype (`urn:pdca:openproduct:producttype:<code>`) and
-   dossier (`urn:pdca:gzac:dossier:<caseDefinitionKey>:<documentId>`). The
-   formats are stored in the registers and do not change.
+   (`urn:pdca:brp:persoon:<bsn>`), object
+   (`urn:pdca:objecten:object:<id>`, a subject's `ruimtelijkObject`), klant
+   (`urn:pdca:openklant:klant:<bsn>`, a subject's `klant`), medewerker
+   (`urn:pdca:openorganisatie:medewerker:<uuid>`, a plan's `eigenaar`),
+   producttype (`urn:pdca:openproduct:producttype:<code>`), product
+   (`urn:pdca:openproduct:product:<uuid>`, in a subdoel's `producten`),
+   facetwaarde (`urn:pdca:openproduct:facetwaarde:<uuid>`, in a
+   subdoeltype's `facetten`), contactmoment
+   (`urn:pdca:openklant:klantcontact:<uuid>`, in a plan's `contactmomenten`
+   and an evaluatie's `contactmoment`) and dossier
+   (`urn:pdca:gzac:dossier:uuid:<documentId>`, a plan's `tsaverwijzing` and
+   a product's `aanvraag_zaak_urn`). The formats are stored in the
+   registers and do not change.
 5. **The backend owns the business rules.** Everything that spans several
    objects or carries a rule is a backend use case; the browser writes only
-   the single-object edits the access policy allows (§9.2).
-6. **One owner per lifecycle.** An instrument with an instrument dossier is
-   ended by that dossier only; an actie with a GZAC task is completed by
-   that task only (§6.8); a subdoel is started by the backend rule; the
-   plan's hoofddoel and status live in Open Plan only (§6.3).
+   the single-object edit the access policy allows (§9.2).
+6. **One owner per lifecycle.** An instrument is created and ended by its
+   instrument dossier only (§6.2); an actie with a GZAC task is completed
+   by that task only (§6.8); plan and subdoel statuses change only through
+   the backend's use cases (§6.3), and live in Open Plan only.
 7. **GZAC dossiers drive processes.** Plan = plan dossier (1:1, created
    together, §6.1); every requested product runs in its own instrument
    dossier (§6.2); every actie is a task of a building block on the plan
@@ -152,7 +163,7 @@ flowchart LR
 | `registers/` | The register descriptions (`Register`), the contract transport (`RegisterContractRequestFactory`) with its limiter (`ContractCallLimiter`), the pager (`RegisterPager`), the error mapping (`RegisterException`), the typed gateways per register (`openplan/`, `openproduct/`, `openklant/`, `openorganisatie/`, `objecten/` on `RegisterGateway`), the register proxy (`RegisterProxyController`) and the display-only stubs (`RegisterStubController`, `StubRegisterService`) |
 | `repository/` | Spring Data repositories, including the atomic reserve/claim of `PlanIntakeRepository` |
 | `security/` | The trust boundary (§4): `HostSignatureVerifier`/`HostSignatureFilter`, `GzacInstances`, `UserVerifier`, `PdcaUser`, `DataRateLimiter`, `DataAccessPolicy`, `PlanScope`, `PlanSlot` (the plan lock, §6.7), `DataDispatch` |
-| `service/` | The use cases: `PlanIntakeService` (plan from intake) and `IntakeService` (prefill), `DossierLinkService`, `InstrumentAanvraagService` (verzoeken), `IngeplandInstrumentService` (ingeplande instrumenten and the job that requests them) and `InstrumentActionService` (plugin actions), `PlanConcept` (whether a plan is in concept), `PlanLifecycleService`, `DoelLifecycleService`, `InstrumentLifecycleService`, `PlanOverlayService`, `ContactmomentService` and `KlantcontactService`, `EvaluationSessionService`, `DocumentAanvraagService` (document requests and their plugin actions) and `DocumentGegevensService` (the data snapshot of a document), `PlanNamenService` (the inwoner and casemanager of a plan by name), `BetrokkeneService` and `MedewerkerService` (the medewerkers of Open Organisatie, §6.9), `ActionService` and `ActieTaakService` (an actie as GZAC task), `PhaseConfigService`, and `GzacClient` (all GZAC calls) |
+| `service/` | The use cases: `PlanIntakeService` (plan from intake) and `IntakeService` (prefill), `DossierLinkService`, `PlanStructuur` (a plan's structure in Open Plan and the way back from a positie or (sub)doel to its plan, §5.1), `ConfiguratieService` (the Open Plan configuratie of a plan case type and its types), `InstrumentAanvraagService` (verzoeken), `IngeplandInstrumentService` (ingeplande instrumenten and the job that requests them) and `InstrumentActionService` (plugin actions), `PlanConcept` (whether a plan is in concept), `PlanLifecycleService`, `DoelLifecycleService`, `InstrumentLifecycleService` (instruments as products, and the reconciliation that starts subdoelen), `PlanOverlayService`, `ContactmomentService` and `KlantcontactService`, `EvaluatieService` (the evaluaties in Open Plan), `EvaluationSessionService`, `DocumentAanvraagService` (document requests and their plugin actions) and `DocumentGegevensService` (the data snapshot of a document), `PlanNamenService` (the inwoner and casemanager of a plan by name), `BetrokkeneService` and `MedewerkerService` (the medewerkers of Open Organisatie, §6.9), `ActionService` and `ActieTaakService` (an actie as GZAC task), `PhaseConfigService`, and `GzacClient` (all GZAC calls) |
 | `web/rest/` | REST resources under `/api/v1/pdca/*` and `/api/v1/admin/*` (§9) and `ErrorResponseAdvice` (§7) |
 
 Controllers only map HTTP to service calls; the rules live in the services.
@@ -187,7 +198,7 @@ the resources and operations the app uses:
 
 | Register | Contract | Plugin | API path | Resource: operations |
 |---|---|---|---|---|
-| Open Plan | `nl.ritense.openplan@4` | `openplan` | `/plannen/api/v1` | `plan`, `positie`, `doel`, `evaluatie`: list, get, create, update; `subdoel`: list, get, create, update, delete; `subject`: get, create; `doeltype`, `subdoeltype`, `positietype`, `evaluatietype`, `configuratie`: list |
+| Open Plan | `nl.ritense.openplan@4` | `openplan` | `/plannen/api/v1` | `plan`, `positie`, `doel`: list, get, create, update; `evaluatie`: list, create, update; `subdoel`: list, get, create, update, delete; `subject`: get, create; `doeltype`, `subdoeltype`, `positietype`, `evaluatietype`, `configuratie`: list |
 | Open Product | `nl.ritense.openproduct@3` | `openproduct` | `/producttypen/api/v1`; `producten` under `/producten/api/v1` | `producttypen`: list, get; `acties`: list; `facettypen`: list; `producten`: list, get, create, update |
 | Open Klant | `nl.ritense.openklant@2` | `openklant` | `/klantinteracties/api/v1` | `klantcontacten`: list, get, update; `maak-klantcontact`: create; `partijen`: list, create |
 | Open Organisatie | `nl.ritense.openorganisatie@1` | `openorganisatie` | `/organisatie/api/v0` | `medewerkers`: list, get; `organisatorische-eenheid`: list (read-only; listings take only `page` and `pageSize`) |
@@ -202,8 +213,8 @@ the same register (`ResourceRule.apiPath`, as the producten of Open
 Product): the plugin calls it there, and the app's `Register` names the
 same path per resource (`resourceApiPaths`), so a request reaches a
 resource only under its own API path. A contract that loses a resource gets a
-new major, as `nl.ritense.openplan@4` did when Open Plan replaced its model
-(Plannen API v1). `RegisterContractFootprintTest` keeps the
+new major (`nl.ritense.openplan@4` is the contract on Open Plan's Plannen
+API v1). `RegisterContractFootprintTest` keeps the
 allowlists exactly as wide as the app's use: it calls every public gateway
 method against a recording transport, translates the register proxy routes
 (§9.2) the same way, and fails when the app uses a resource, operation or
@@ -463,12 +474,14 @@ The complete route table is in §9.2. In short:
 - **Any verified user** — reference data, the display stubs and the user's
   own evaluation session (whose handlers act for that user only).
 - **Plan data** — the user must be able to read the plan's dossier.
-  `PlanScope` resolves the target to its plan(s) — a doel or instrument
-  through its overlay row, else Open Plan (`doel.plannen`,
-  `instrument.doelen`); a contactmoment, actie, betrokkene, evaluation
-  session or document request through the overlay; an upsert also through
-  the `planUuid` in its body — and each plan
-  to its dossier (`plan_details.dossier_id`). No dossier, no access (403).
+  `PlanScope` resolves the target to its plan(s) — a subject through the
+  overlay's subject index; a positie, (sub)doel or instrument through its
+  overlay row, else up the register structure (`PlanStructuur`, §5.1; an
+  instrument through the subdoel whose `producten` list it); a
+  contactmoment, actie, betrokkene, evaluation session, document request or
+  ingepland instrument through the overlay; an upsert also through the
+  `planUuid` in its body — and each plan to its dossier
+  (`plan_details.dossier_id`). No dossier, no access (403).
 - **Dossier routes** — the plan of a dossier, the prefill, plan creation and
   an evaluation start check the dossier they name.
 - **PDCA Beheer** — GZAC administrators. The introspection carries no roles,
@@ -479,9 +492,10 @@ The complete route table is in §9.2. In short:
   the user token, so GZAC applies the user's PBAC; 4xx is no access, an
   outage 503). Granted access is cached per (user, dossier) for 2 minutes,
   the admin answer per token for at most 5 minutes.
-- **Register proxy** — only the reads the bundles make and three
-  field-checked single-object edits; every write with a business rule is a
-  backend use case without proxy route.
+- **Register proxy** — only the reads the bundles make and one
+  field-checked single-object edit (the toelichting bij het hoofddoel);
+  every write with a business rule is a backend use case without proxy
+  route.
 - **Plan lock** — on top of plan access, the locked parts of a plan past
   its concept status change only in the user's own evaluation of it (§6.7).
 
@@ -518,24 +532,27 @@ signature or GZAC's answers about a user.
 
 | Fact | Source of truth | Notes |
 |---|---|---|
-| Plan: titel, plantype (the dienstverlening), status, start/einddatum, `redenEinde`, `notitie`, subject (`domeinregister` URN), casemanager (`medewerker` URN) | Open Plan | `plan.zaak` is not used |
-| Persoon of a plan | Open Plan | created from the bsn when Open Plan does not know it |
-| Doelen: hoofddoel and subdoelen, hierarchy (`doel.hoofdDoel`), doeltype, status, resultaat, `toelichtingResultaat` | Open Plan | the plan's hoofddoel is its actief doel of a hoofddoel type; no overlay copy |
-| Instruments: titel, status, startdatum, `product` URN, `zaak` (instrument dossier URN), instrumenttype | Open Plan | managed by the instrument dossier (§6.2) |
-| Reference data: domeinen, configuraties (one per plan case type), and per configuratie its positietypen, doeltypen (the hoofddoelen), subdoeltypen (their `facetten` are the `doelcategorie` facet values they offer products for) and evaluatietypen | Open Plan | seeded with fixed uuids (`docker/openplan/reference_data.py`) |
+| Plan: naam (the titel, unique), omschrijving, status (§5.2), startdatum and einddatum, beoogde einddatum, the reason of a status change (`redenWijziging`, `toelichtingReden`: why it was closed), casemanager (`eigenaar`, medewerker URN), plan dossier (`tsaverwijzing`, dossier URN), contactmomenten (contactmoment URNs) | Open Plan | `plan.zaken` is not used |
+| Subject of a plan: a persoon (`bsn`, and `klant` URN) or a fysiek object (`ruimtelijkObject` URN) | Open Plan | one per plan; indexed in `PlanDetails` |
+| Positie of the subject: positietype, `naam` (the positietype's) | Open Plan | one per plan |
+| Hoofddoel (the doel under the positie): doeltype, `naam` (the doeltype's), `omschrijving` (the toelichting bij het hoofddoel), status, dates, interne and externe toelichting (`notitieIntern`, `notitieExtern`) | Open Plan | one per plan |
+| Subdoelen under the hoofddoel: subdoeltype, `naam` (the subdoeltype's, numbered " (2)", " (3)" when it repeats), `omschrijving`, status, `startdatum`/`einddatum` (actual) and `beoogdeStartdatum`/`beoogdeEinddatum` (planned), `toelichtingReden`, interne and externe toelichting, `producten` (the instruments as product URNs) | Open Plan | |
+| Evaluaties: one per contactmoment (`contactmoment` URN), with evaluatietype, naam, datum, status and the posities, doelen and subdoelen it touched | Open Plan | written by the app (§6.5) |
+| Instruments: products with naam, status, `start_datum`/`eind_datum`, producttype, eigenaar (bsn), aanvraag zaak (the instrument dossier's URN and address), hours spent (`verbruiksobject` `{"uren": n}`) | Open Product | created and ended by the instrument dossier (§6.2) |
+| Reference data: domeinen, configuraties (one per plan case type, named by its `configuratieNaam`, §10.2), and per configuratie its positietypen, doeltypen (the hoofddoelen), subdoeltypen (their `facetten` are the `doelcategorie` facet values they offer products for) and evaluatietypen | Open Plan | seeded with fixed uuids (`docker/openplan/reference_data.py`) |
 | Medewerkers with their functies, and the organisatorische eenheden those functies belong to | Open Organisatie | read-only; the app keeps them for a minute at a time (the directory, §6.9) |
-| Producttypen, their `doelcategorie` facet values and doelgroep, the `StartInstrument` actie and parameters `startStatus`/`instrumenttype` | Open Product | decide what can be requested and how (§6.2) |
+| Producttypen, their `doelcategorie` facet values and doelgroep, the `StartInstrument` actie and parameter `startStatus`, the product statuses they allow (an instrument needs `gereed`, `actief`, `verlopen` and `ingetrokken`) and the `verbruiksobject` schema | Open Product | decide what can be requested and how (§6.2) |
 | Contactmomenten (planned and taken place) with onderwerpobject and betrokkene partij; their `inhoud` is the klantbeeld entry | Open Klant | klantcontacten (§6.4) |
 | Verzoeken (product requests) | Objecten API | the app keeps no record of them (§6.2) |
 | Ingeplande instrumenten: a product chosen for a subdoel, not requested yet, with its startdatum | overlay `IngeplandInstrument` | deleted once its verzoek is filed (§6.2) |
-| Plan ↔ plan dossier, plan ↔ intake, case type, persoon, display status, positie, subdoelgroep, streefdatum | overlay `PlanDetails` | |
+| Plan ↔ plan dossier, plan ↔ intake, case type, subdoelgroep, and an index of the plan's subject (subject uuid, persoon or object, bsn or object id) | overlay `PlanDetails` | the index exists because Open Plan cannot filter plans by subject: it carries the one-active-plan rule (§6.1) and the way back from a subject to its plan |
 | Progress of plan creation from an intake | overlay `PlanIntake` | reservation and lease (§6.1) |
-| Uitvoeringsstatus Gepland/Gestart, voortgangsstatus with its interne and externe toelichting, sort order of a doel | overlay `DoelDetails` | refinement of register `actief` |
-| Uitvoeringsstatus, hours, effectiveness, notes, abort reason of an instrument | overlay `InstrumentDetails` | |
+| Voortgangsstatus and sort order of the hoofddoel and the subdoelen | overlay `DoelDetails` | Open Plan offers no voortgang over its API |
+| Resultaat (behaald or gefaald), effectiveness, notes and abort reason of an instrument | overlay `InstrumentDetails` | keyed by product uuid |
 | Planned date, deelnemers, actiepunten, originating evaluation of a contactmoment | overlay `ContactmomentDetails` | keyed by klantcontact uuid |
-| Which medewerkers are betrokkene of a plan, and which one is the casemanager | overlay `InvolvedParty` | references by medewerker uuid, no copies (§6.9); the casemanager mirrored to Open Plan `plan.medewerker` |
+| Which medewerkers are betrokkene of a plan, and which one is the casemanager | overlay `InvolvedParty` | references by medewerker uuid, no copies (§6.9); the casemanager mirrored to Open Plan `plan.eigenaar` |
 | Acties | overlay `Action` | each one a task of the building block `pdca-taak` on the plan dossier, which ends it (§6.8) |
-| Evaluation sessions with their deelnemers and gespreksverslag (of any length, or why there is none), and the plan changes recorded in them | overlay `EvaluationSession`, `EvaluationChange` | the klantcontact gets only the klantbeeld entry made from the gespreksverslag (§6.4) |
+| Evaluation sessions with their deelnemers and gespreksverslag (of any length, or why there is none), and the plan changes recorded in them | overlay `EvaluationSession`, `EvaluationChange` | the klantcontact gets only the klantbeeld entry made from the gespreksverslag (§6.4), the evaluatie in Open Plan only its status, date and the parts of the plan it touched (§6.5) |
 | Generated documents (the evaluatieverslag PDF) and their requests | overlay `DocumentAanvraag` | the data snapshot only while the request is open (§6.6) |
 | Document templates (catalog `pdca-documenten`, template `evaluatieverslag`) | Epistola Suite | authored in `gzac/epistola/` (§12) |
 | Case configuration per case type | overlay `PhaseConfig` (§10.2) | |
@@ -545,6 +562,30 @@ signature or GZAC's answers about a user.
 | Register URLs and tokens | register plugin configurations in GZAC | |
 | Subject display data (BRP persoon, object) | out of scope | display-only stubs with demo data when `pdca.display-stubs.enabled` |
 
+**The plan's structure.** In Open Plan a plan holds one subject, the subject
+one positie, the positie one doel — the plan's **hoofddoel** — and the
+hoofddoel its subdoelen; the evaluaties hang under the plan. The
+instruments are products in Open Product, which a subdoel lists by product
+URN in `producten`. `PlanStructuur` walks this tree: down from the plan
+through the overlay's subject index and the registers' filters (`positie`
+by `subject__uuid`, `doel` by `positie__uuid`, `subdoel` by `doel__uuid`),
+up from a (sub)doel or positie to its plan through the overlay row
+(`doel_details.plan_uuid`), then its own memory of earlier answers, then
+the register (subdoel → doel → positie → subject → the overlay's subject
+index). These relations never change once created.
+
+**The configuratie of a plan case type.** Each plan case type names its
+Open Plan configuratie (`configuratieNaam`, §10.2); `ConfiguratieService`
+resolves the name to the configuratie's uuid once and keeps it. The
+configuratie's positietypen, doeltypen, subdoeltypen and evaluatietypen are
+the choices a plan of that case type has: the intake checks its values
+against them (§6.1), the use cases accept only those (§6.3), and the bundles
+filter Open Plan's type lists on the configuratie they read with
+`GET /api/v1/pdca/configuratie/{caseDefinitionKey}` (`{uuid, naam}`):
+`configuraties__uuid` on the doeltypen, subdoeltypen and evaluatietypen,
+and the `configuraties` a positietype lists for the positietypen, which
+Open Plan cannot filter that way.
+
 ### 5.2 One status vocabulary
 
 The status of a doel, instrument, actie, plan and contactmoment is shown with
@@ -552,11 +593,16 @@ the same words everywhere (`frontend/src/shared/labels.ts`):
 
 | Object | Gepland | Gestart | Afgerond | Afgebroken |
 |---|---|---|---|---|
-| Subdoel | register `actief` + overlay GEPLAND | `actief` + GESTART | `afgerond` (resultaat `gefaald`: *Niet behaald*) | `geannuleerd` |
-| Hoofddoel | `actief` + overlay GEPLAND | `actief` otherwise | `afgerond` | `geannuleerd` |
-| Instrument | `actief` + overlay GEPLAND | `actief` otherwise (also without overlay row) | `afgerond` | `geannuleerd` |
+| Subdoel | Open Plan `gepland` | `gestart` | `behaald` | `afgebroken`; with the toelichting why it was not achieved it is *Niet behaald* (§6.3) |
+| Hoofddoel | `gepland` | `gestart` (from the plan's creation on) | `behaald` | `afgebroken` |
+| Instrument | Open Product `gereed` | `actief` | `verlopen` (overlay resultaat `gefaald`: *Niet behaald*) | `ingetrokken` |
 | Actie | PLANNED | IN_PROGRESS | COMPLETED | — (plus *Ter beoordeling* PENDING_REVIEW, *Afgekeurd* REJECTED, and *Vervallen* CANCELLED for a task ended as not needed) |
-| Plan | — (the configured display status while `actief`) | — | `afgerond` | `geannuleerd` |
+
+The **plan** has a lifecycle of its own in Open Plan: `concept` (built by
+the intake, everything may still change, §6.7) → `vastgesteld` ⇄ `pauze` →
+`afgerond` or `afgebroken`, and a closed plan can be reopened as
+`vastgesteld` (§6.3). The tabs show it with those words; *Afgerond* and
+*Afgebroken* are the same words as above.
 
 An **ingepland** instrument — chosen for a subdoel, not requested yet
 (§6.2) — is *Gepland* too, *Gepland (concept)* while the plan is in
@@ -579,29 +625,31 @@ says how it is going: one of the plan case type's voortgangsstatussen
 | *Achteruit gegaan*, *Gestopt* | `GAAT_NIET_GOED` |
 | *Behaald*, *Behaald en beter dan verwacht* | `GAAT_GOED` |
 
-The `code` is stored on the doel, the `betekenis` gives colour (green, teal,
-magenta, red) and KPI: the Voortgang tile counts `GAAT_GOED` as op koers,
-`LET_OP` and `GAAT_NIET_GOED` as vraagt aandacht, and `NEUTRAAL` only as
-beoordeeld. It can only be set while the doel is `actief` in Open Plan (409
-otherwise) and must be in the plan's list (400); it never changes the
-register status — *Behaald* or *Gestopt* leaves the subdoel Gestart until it
-is completed or aborted. A doel whose status was removed from the list keeps
+The `code` is stored in the doel's overlay row, the `betekenis` gives
+colour (green, teal, magenta, red) and KPI: the Voortgang tile counts
+`GAAT_GOED` as op koers, `LET_OP` and `GAAT_NIET_GOED` as vraagt aandacht,
+and `NEUTRAAL` only as beoordeeld. It can only be set while the doel is
+`gepland` or `gestart` in Open Plan (409 otherwise) and must be in the
+plan's list (400); it never changes the register status — the voortgang
+*Behaald* or *Gestopt* leaves the subdoel Gestart until it is completed or
+aborted. A doel whose status was removed from the list keeps
 showing it (grey).
 
 The voortgang is explained with an **interne toelichting** (for colleagues
-only, `DoelDetails.interneNotitie`) and an **externe toelichting** (may be
-shared with the inwoner, `DoelDetails.externeNotitie`); both can be edited
+only) and an **externe toelichting** (may be shared with the inwoner), the
+(sub)doel's `notitieIntern` and `notitieExtern` in Open Plan (at most 1000
+characters each), which `PUT /doeldetails` writes there; both can be edited
 with or without a status, also on a closed doel. In an evaluation (§6.5)
 the externe toelichting is the reason of the recorded `VOORTGANG` change
 when it changed with the voortgang, or an `EXTERNE_TOELICHTING` change of
 its own on a doel without a voortgangsstatus; the interne toelichting is an
 `INTERNE_TOELICHTING` change, which the evaluatieverslag leaves out
 (§6.6). The intake's toelichting of a subdoel becomes its externe
-toelichting.
+toelichting (`notitieExtern`).
 
 **Casemanager** — the betrokkene with `isPrimary`, at most one per plan
 (partial unique index); a plan may have none. `BetrokkeneService` writes it
-to Open Plan as `plan.medewerker`
+to Open Plan as `plan.eigenaar`
 (`urn:pdca:openorganisatie:medewerker:<medewerker uuid>`, empty when none)
 first, then updates the betrokkenen in one transaction, and sets Open Plan
 back to the previous casemanager when that fails. Betrokkenen themselves
@@ -614,37 +662,78 @@ are described in §6.9.
 A plan and its plan dossier come into existence together, in one way only:
 the `create-plan` task form on the last user task of an **intake dossier**
 calls `POST /api/v1/pdca/plan-intake` (`PlanIntakeService`). Plan dossiers
-have no user tasks and cannot be started by hand (§12).
+have no user tasks and cannot be started by hand (§12). The plan starts in
+`concept`: the plan tabs can still change everything (§6.7) until the user
+establishes it (`vaststellen`, §6.3).
 
 - **Case types.** The intake case type's configuration names the plan case
   type (`planCaseDefinitionKey`) and the prefill mapping; without
   `planCaseDefinitionKey` a dossier is no intake and `POST /plan-intake`
-  refuses it (400). The plan is never linked to the intake dossier itself:
-  the app creates a **new plan dossier** of the plan case type.
+  refuses it (400). The plan case type's configuration names its Open Plan
+  configuratie (§5.1), which the plan's types come from; without one, or
+  one Open Plan does not know, the call is refused (400). The plan is never
+  linked to the intake dossier itself: the app creates a **new plan
+  dossier** of the plan case type.
 - **Prefill.** `GET /dossiers/{id}/plan-prefill` (`IntakeService`) reads the
   intake dossier's content through GZAC (no content is an explicit error)
   and maps it to a proposal, from just a bsn up to a complete plan. When it
   fails the form shows the reason and offers no plan creation. The form
   fills empty plan administration with defaults (titel "Plan – <naam>",
-  startdatum today, the first display status, one evaluation six weeks on).
+  startdatum today, one evaluation six weeks on).
 - **One active plan per inwoner per plan case type.** `POST /plan-intake`
-  refuses a person intake while one exists (overlay rows give the
-  candidates, the register status decides); reopening a plan applies the
-  same rule.
+  refuses a person intake while one exists: the overlay's subject index
+  (bsn and case type) gives the candidates, the register status decides
+  (any status but `afgerond` and `afgebroken` is active). Reopening a plan
+  applies the same rule.
+
+What the call writes, in this order:
+
+- in Open Plan the **plan** (`concept`; `naam` the titel, `omschrijving`
+  the intake's toelichting, `startdatum`, `beoogdeEinddatum` from the
+  intake's `streefEinddatum`, `eigenaar` the casemanager's medewerker URN),
+  its **subject** (a persoon with `bsn` and `klant` URN, or a
+  `fysiek_object` with `ruimtelijkObject` URN) and, with the subject, the
+  plan's overlay row with the subject index;
+- the **positie** of the subject (`naam` the positietype's) and under it the
+  **hoofddoel** (`naam` the doeltype's, `omschrijving` the intake's
+  toelichting, `gestart` from the plan's startdatum), with an overlay row
+  that sorts first;
+- the **subdoelen** under the hoofddoel, in request order, each named after
+  its subdoeltype (" (2)", " (3)" when the type repeats; a subdoel naam is
+  unique under its doel), with its overlay row: a `gepland` one with its
+  beoogde startdatum (its own, else the plan's), a `gestart` one with that
+  date as startdatum, an `afgerond` one `behaald` — or with resultaat
+  `gefaald` `afgebroken` with the toelichting *Niet behaald* — ended today;
+  each with its beoogde einddatum, its beschrijving as `omschrijving` and
+  its toelichting as externe toelichting;
+- the **contactmomenten** (§6.4), each with its overlay row and its
+  evaluatie in Open Plan (`gepland`, or `behaald` for one that took place,
+  §6.5);
+- the **betrokkenen** (§6.9), the **plan dossier** and the **ingeplande
+  instruments** (below).
+
+An end date that would equal its start date is left out, here and in every
+use case: Open Plan and Open Product want an end strictly after the start.
 
 `POST /plan-intake` is **safe to repeat and never reports a half-built plan
 as done**:
 
 1. **Validate first.** Everything that can be checked is checked before the
-   first write, and every problem is reported in one 400: doeltypen,
-   statuses and resultaten, dates (a subdoel's beoogde einddatum against
-   the rules of §6.3, except for an afgerond subdoel, and its own
-   startdatum not after it — without one a subdoel starts on the plan's
-   startdatum; an instrument's startdatum a valid date; form.io date values
-   are read by their date part), lengths (titel ≤ 255, toelichtingen and
-   evaluation notes ≤ 1000, the registers' limits), the status of each
-   evaluation, positie and display status against the plan case type, the betrokkenen (medewerkers Open Organisatie knows, each once), the
-   subject and the one-active-plan rule (plans of this intake excepted).
+   first write, and every problem is reported in one 400: the positie,
+   hoofddoel and subdoelen against the positietypen, doeltypen and
+   subdoeltypen of the configuratie (subdoelen need a hoofddoel, a
+   hoofddoel a positie), statuses and resultaten, dates (a subdoel's
+   beoogde einddatum against the rules of §6.3, except for an afgerond
+   subdoel, and after its startdatum — without one a subdoel starts on the
+   plan's startdatum; an afgerond subdoel not started in the future; an
+   instrument's startdatum a valid date; form.io date values are read by
+   their date part), lengths (titel ≤ 255, toelichtingen and evaluation
+   notes ≤ 1000, the registers' limits), the status of each evaluation
+   (`gepland` or `afgerond`), the betrokkenen (medewerkers Open Organisatie
+   knows, each once), the subject, the one-active-plan rule (plans of this
+   intake excepted) and the titel: plan names are unique in Open Plan, so a
+   titel another plan has is refused (*"er bestaat al een plan met deze
+   titel"*).
 2. **Reserve.** A `PlanIntake` row keyed by the intake dossier is inserted
    (`ON CONFLICT DO NOTHING`) and claimed in one atomic update with a random
    claim token and a lease of ten minutes, before any register write. A
@@ -657,21 +746,24 @@ as done**:
    another stops at its next write with the same 409 and changes nothing,
    not even the other's claim.
 3. **Build, resuming.** Each step first looks up what an earlier attempt
-   left: the persoon by bsn; the plan from the reservation (a plan of this
-   subject and titel without overlay row — one whose creation answer got
-   lost — is adopted); the overlay row; the hoofddoel as the actief doel of
-   its type (with a GESTART overlay row) and the subdoelen per doeltype,
-   each pointing at the hoofddoel through `doel.hoofdDoel`; the
-   contactmomenten per date and state (§6.4); the betrokkenen (by
-   medewerker uuid, §6.9) and the casemanager; the plan dossier through
+   left: the plan from the reservation (a plan with this titel without
+   overlay row — one whose creation answer got lost — is adopted); the
+   overlay row, which records the subject as soon as it is created (Open
+   Plan cannot list a plan's subjects, so a lost answer there leaves one
+   unused subject behind); the positie of the subject; the hoofddoel under
+   the positie; the subdoelen per subdoeltype, in creation order, so two
+   subdoelen of one type stay two; the contactmomenten per date and state
+   (§6.4) and the evaluatie of each by its contactmoment URN; the
+   betrokkenen (by medewerker uuid, §6.9); the plan dossier through
    `DossierLinkService.ensurePlanDossier` (with subject line `onderwerp`,
    the first column of the plan case lists; before creating one it searches
    GZAC for a dossier of the plan case type whose `planId` is this plan —
    one whose creation answer got lost, or whose link was not saved — and
-   links that instead); and finally the ingeplande instruments (§6.2), per
-   subdoel and product, counting a verzoek the app filed for one meanwhile,
-   so a retry plans only what is missing. A temporary failure fails the call and leaves the reservation
-   IN_AANMAAK; submitting again completes it (`hervat: true`).
+   links that instead; the plan's `tsaverwijzing` gets the dossier URN);
+   and finally the ingeplande instruments (§6.2), per subdoel and product,
+   counting a verzoek the app filed for one meanwhile, so a retry plans
+   only what is missing. A temporary failure fails the call and leaves the
+   reservation IN_AANMAAK; submitting again completes it (`hervat: true`).
 4. **Done.** Only then is the reservation GEREED, and only a GEREED plan is
    reported as existing: a repeat submission gets that plan back
    (`bestaand: true`). A GEREED plan that no longer exists in Open Plan
@@ -681,18 +773,18 @@ as done**:
 
 **Instruments of the intake** are not requested by the call: the plan is in
 concept, so each row becomes an ingepland instrument (§6.2, by producttype
-code), requested from its startdatum once the plan is past concept, and
+code), requested from its startdatum once the plan is vastgesteld, and
 then gets its own instrument dossier. Its startdatum is the row's own, else
 its subdoel's, else the plan's; it may lie after the subdoel's beoogde
-einddatum. A row names its subdoel by doeltype name (no name or a duplicate
-doeltype: the first match, with a warning; an unknown name: not planned, a
-warning). A product is planned once per subdoel: a second row for the same
-subdoel and product is dropped up front with a warning (*"Instrument
-'<code>' staat meer dan eens onder subdoel '<doel>'; één keer gepland"*).
-A row under an afgerond subdoel, or one the registers refuse (unknown
-producttype, no `StartInstrument` actie), becomes a warning (*"Instrument
-'<code>' niet gepland: <reden>"*) instead of failing the plan; the answer
-counts the rows covered (`instrumentenIngepland`).
+einddatum. A row names its subdoel by subdoeltype name (no name or a
+duplicate subdoeltype: the first match, with a warning; an unknown name:
+not planned, a warning). A product is planned once per subdoel: a second
+row for the same subdoel and product is dropped up front with a warning
+(*"Instrument '<code>' staat meer dan eens onder subdoel '<doel>'; één keer
+gepland"*). A row under an afgerond subdoel, or one the registers refuse
+(unknown producttype, no `StartInstrument` actie), becomes a warning
+(*"Instrument '<code>' niet gepland: <reden>"*) instead of failing the plan;
+the answer counts the rows covered (`instrumentenIngepland`).
 
 **Back into the intake.** The task form submits its result `doc:`-prefixed
 (`doc:planId`, `doc:planTitel`, `doc:planDossierId`), so it lands in the
@@ -708,14 +800,16 @@ described in
 
 ### 6.2 Instrument request → verzoek → instrument dossier
 
-Requesting a product (an Open Product producttype) for a doel is **the only
-way an instrument gets into a plan**, from the plan page ("Instrument
-aanvragen") and for the instruments of an intake (§6.1). The app holds no
-configuration for it: the registers say what can be requested and how, the
-Objecten API carries the request, and GZAC runs one dossier type for every
-product (`InstrumentAanvraagService`, `InstrumentActionService`). A product
-is requested only for a plan **past concept** and from the instrument's
-**startdatum**; until then it is ingepland (see *Ingeplande instrumenten*
+An instrument is a **product** in Open Product, listed by its product URN
+in the `producten` of its subdoel. Requesting a product (an Open Product
+producttype) for a subdoel is **the only way an instrument gets into a
+plan**, from the plan page ("Instrument aanvragen") and for the instruments
+of an intake (§6.1). The app holds no configuration for it: the registers
+say what can be requested and how, the Objecten API carries the request,
+and GZAC runs one dossier type for every product, which creates and ends
+the product (`InstrumentAanvraagService`, `InstrumentActionService`). A
+product is requested only for a **vastgesteld** plan and from the
+instrument's **startdatum**; until then it is ingepland (see *Ingeplande instrumenten*
 below), so not every instrument runs at once. A product that needs data the
 plan does not hold is requested through a prefilled **Open Formulieren
 form** instead (see *The form route* below); from the verzoek on there is
@@ -733,7 +827,7 @@ sequenceDiagram
 
     UI->>APP: POST /api/v1/pdca/instrumenten/start {doelUuid, producttypeUuid, startdatum}
     Note over APP: plan in concept or later date: ingepland (201), requested on its date
-    APP->>OBJ: open verzoek for this doel + product? (409 if so)
+    APP->>OBJ: open verzoek for this subdoel + product? (409 if so)
     APP->>OP: producttype + its acties (StartInstrument)
     APP->>OBJ: POST /api/v2/objects (verzoek)
     APP-->>UI: 202 {objectUrl, productTitel}
@@ -742,28 +836,29 @@ sequenceDiagram
     N-->>G: webhook
     G->>G: dossier from the verzoek data, start instrument-verzoek
     G->>APP: aanmaak-instrument
-    APP->>PL: instrument under the doel, zaak = dossier URN
-    APP-->>G: {instrumentUuid}
+    APP->>OP: product (gereed or actief), aanvraag zaak = this dossier
+    APP->>PL: subdoel.producten += product URN; subdoel gestart with an actief product
+    APP-->>G: {instrumentUuid} (the product uuid)
     G->>G: user task "Instrument uitvoeren en beëindigen"
     G->>APP: update-instrument (afgerond + resultaat, or geannuleerd + reden)
-    APP->>PL: status afgerond / geannuleerd
+    APP->>OP: product verlopen / ingetrokken
 ```
 
 - **What can be requested.** A producttype carrying an actie named
   `StartInstrument` of type `api` or `formulier` (the create-plan form only
-  those of type `api`, since its instruments are ingepland). The catalog
-  the plan page and the create-plan form load is scoped by Open Product's
-  facets: the facettype **`doelcategorie`** (read once, by name) holds as
-  its values the doeltype categories other than `Hoofddoel`, and the
-  listing asks only for the producttypen carrying one of those values
+  those of type `api`, since its instruments are ingepland), whose allowed
+  product statuses include the four an instrument goes through (§5.2). The
+  catalog the plan page and the create-plan form load is scoped by Open
+  Product's facets: the facettype **`doelcategorie`** (read once, by name)
+  holds the categories a subdoel can offer products for, and the listing
+  asks only for the producttypen carrying one of its values
   (`facetwaarden__uuid__in`); without the facettype the plan page says so
   and offers nothing, the create-plan form offers no instruments. Under a
-  subdoel the page offers those that fit it (`producttypenVoorDoel` in
-  `labels.ts`): an active `doelcategorie` value among the categories of the
-  subdoel's doeltype (a doeltype without categories scopes nothing) and a
-  **doelgroep** matching the plan's subject (persoon → `burgers`, object →
-  `bedrijven_en_instellingen`; none fits everywhere). Categories and facet
-  values match by name; the dev seeds keep them equal.
+  subdoel the page offers those that fit it: a `doelcategorie` value the
+  subdoel's subdoeltype lists in its `facetten` (facetwaarde URNs; a
+  subdoeltype without facetten scopes nothing) and a **doelgroep** matching
+  the plan's subject (persoon → `burgers`, object →
+  `bedrijven_en_instellingen`; none fits everywhere).
 - **The start recipe** is the actie itself, typed as Open Product types its
   acties: an **`api`** actie with method `post` files a verzoek, a
   **`formulier`** actie opens a form; another type, or `api` without
@@ -776,70 +871,92 @@ sequenceDiagram
   `prefillObjecttype` (the prefill objecttype URL) and
   `prefillObjecttypeVersion` (default 1) for `formulier`; every other
   static entry is copied into the verzoek data; `variabelen` maps, under
-  the sources `plan`, `doel` and `producttype`, a verzoek field onto a
+  the sources `plan`, `doel` (the subdoel) and `producttype`, a verzoek field onto a
   value of that register object (its path, e.g. `$.uuid`; a leading
   `data.` on the field is dropped), and another source is skipped with a
-  WARN; a mapping, once given, needs at least one variable. The producttype
-  parameters `startStatus` (`actief`, or `gepland`) and `instrumenttype`
-  (name or uuid of an Open Plan instrumenttype) shape the instrument. A
+  WARN; a mapping, once given, needs at least one variable. The
+  producttype parameter `startStatus`
+  (`actief`, or `gepland`) says whether the product starts at once. A
   missing actie, objecttype, form url or prefill objecttype is a 422 with
   the reason.
 - **The verzoek.** `POST /instrumenten/start` with a `startdatum` of today
-  (the default) on a plan past concept creates an object with
+  (the default) on a vastgesteld plan creates an object with
   `record.data = {type: "instrument", bsn?, data}` (the shape GZAC's Verzoek
   plugin expects; `bsn` only for a persoon plan), `data` holding
-  `planUuid`, `doelUuid`, `subjectId`, `productTypeUuid`,
-  `productTypeCode`, `productTitel`, `productUrn`, `startStatus`,
-  `instrumenttype`, `startdatum` (the planned start; one that passed while
-  the plan was in concept becomes the day of filing), `aangevraagdOp`,
-  `ingeplandInstrumentId` (for an ingepland one) and the recipe's extras.
-  It answers 202 `{verzoek}` and keeps nothing; a request for a later date,
-  or on a plan in concept, is ingepland instead (201 `{ingepland}`). It
-  refuses a startdatum in the past (400) and (409) a doel or plan that no
-  longer runs and a doel and product with an open verzoek; filing itself
-  refuses a plan in concept, whoever asks. The check and the filing run
-  under an in-memory lock per doel and product, so two concurrent requests
-  on one replica cannot both pass the check; with several replicas, two
-  requests for the same doel and product that reach different replicas at
-  the same moment can still both be filed (each becomes its own dossier).
+  `planUuid`, `doelUuid` (the subdoel), `subjectId` (the bsn or object id),
+  `productTypeUuid`, `productTypeCode`, `productTitel`, `productUrn` (the
+  producttype URN), `startStatus`, `startdatum` (the planned start; one
+  that passed while the plan was in concept becomes the day of filing),
+  `aangevraagdOp`, `ingeplandInstrumentId` (for an ingepland one) and the
+  recipe's extras. It answers 202 `{verzoek}` and keeps nothing; a request
+  for a later date, or on a plan in concept, is ingepland instead (201
+  `{ingepland}`). It refuses a startdatum in the past (400) and (409) a
+  subdoel that is no longer `gepland` or `gestart`, a plan that is neither
+  `concept` nor `vastgesteld`, and a subdoel and product with an open
+  verzoek; filing itself refuses a plan in concept, whoever asks. The check
+  and the filing run under an in-memory lock per subdoel and product, so
+  two concurrent requests on one replica cannot both pass the check; with
+  several replicas, two requests for the same subdoel and product that
+  reach different replicas at the same moment can still both be filed (each
+  becomes its own dossier).
 - **The instrument dossier.** GZAC's Verzoek plugin matches `type`
   `instrument`, creates an `instrument-verzoek` dossier with the verzoek
   data as document and starts its process: `aanmaak-instrument` → user task
   (afronden with resultaat, or annuleren with a reason) →
-  `update-instrument` → end. The process knows no product. All three
+  `update-instrument` → end. The process is the same for every product: it
+  passes on what the verzoek data names. All three
   service tasks are asynchronous jobs retried every minute, five times
   (§7.4): completing the user task always succeeds for the behandelaar,
   and the instrument's status in the plan follows shortly after, once the
   job has run.
-- **`aanmaak-instrument`** (`doelUuid`, `titel`, optional `product`,
-  `status`, `instrumenttype`, `startdatum`, `planUuid`) creates the
-  instrument with the calling dossier as `zaak` (dossier URN, case type
-  read from the document) and the verzoek's `startdatum` as its startdatum
-  (today without one; an unreadable date is refused, `STARTDATUM_ONGELDIG`).
-  It is **retry-safe**: it first lists the doel's instruments with that
-  `zaak` and returns the one an earlier attempt created. It refuses a doel
-  or plan that is no longer actief, falls back to the register's first
-  instrumenttype (WARN) when the named one does not exist, applies the
-  subdoel rule (§6.3) and returns `instrumentUuid` as declared output,
-  mapped to `doc:/instrumentUuid`.
-- **`update-instrument`** (`instrumentUuid`, `status` `afgerond` with
-  optional `resultaat` behaald/gefaald or `geannuleerd`, optional
-  `toelichting`, `planUuid`) ends the instrument; the toelichting goes to the
-  overlay (`effectiviteitToelichting`, or `afbreekReden`). The requested end
-  state already reached is a success without a write; an otherwise closed
-  instrument is refused. Answers and retries: §7.4.
-- **One owner per instrument.** An instrument whose `zaak` is a dossier URN
-  — every instrument the app creates — is managed by its dossier only: the
-  plan page shows its status and a **Dossier** button (navigating to
-  `/cases/{caseDefinitionKey}/document/{documentId}`) instead of Afronden
-  and Afbreken, and `POST /instrumenten/{uuid}/afronden|afbreken` refuse it
-  (409). *Starten* stays: it refines `actief`, which the dossier does not
-  model. An instrument without dossier URN (older data) keeps both.
+- **`aanmaak-instrument`** (`doelUuid` the subdoel, `titel` the product
+  naam, `product` the producttype URN, all three required; optional
+  `status`, `startdatum`, `planUuid`) creates the product in Open Product:
+  of the named producttype, owned by the plan's inwoner (`eigenaren` with
+  the bsn; an object plan, which has none, names a fixed administrative
+  contact bsn), with the calling dossier as its aanvraag zaak —
+  `aanvraag_zaak_urn` the dossier URN, `aanvraag_zaak_url` the dossier's
+  address in the GZAC frontend
+  (`<frontend origin>/cases/<caseDefinitionKey>/document/<documentId>`;
+  the origin GZAC announced, else the first configured one, the case type
+  read from the document). Status `actief` (the default) makes it `actief`
+  from its startdatum or today, whichever comes first; `gepland` makes it
+  `gereed`, with the verzoek's `startdatum` when that lies ahead, on which
+  day Open Product activates it itself (an unreadable date is refused,
+  `STARTDATUM_ONGELDIG`). The product's URN is then added to the subdoel's
+  `producten` (once, on a fresh read), the product gets its overlay row,
+  and an `actief` product starts its subdoel (§6.3). It is
+  **retry-safe**: it first looks up the product whose `aanvraag_zaak_urn`
+  is this dossier and continues with the one an earlier attempt created.
+  It refuses (422) a subdoel that is no longer `gepland` or `gestart`, a
+  plan that is not `vastgesteld`, and a producttype Open Product does not
+  know, and returns the product uuid as `instrumentUuid`, the declared
+  output, mapped to `doc:/instrumentUuid`.
+- **`update-instrument`** (`instrumentUuid` the product, `status`
+  `afgerond` with optional `resultaat` behaald/gefaald, or `geannuleerd`;
+  optional `toelichting`, `planUuid`) ends the product: `afgerond` makes it
+  `verlopen` from today, `geannuleerd` `ingetrokken`. The resultaat
+  (default behaald) goes to the overlay with the toelichting
+  (`effectiviteitToelichting`, or `afbreekReden`). The requested end state
+  already reached is a success without a write; an otherwise ended product
+  is refused (`INSTRUMENT_NIET_ACTIEF`). Completing also starts a subdoel
+  still `gepland` (§6.3). Answers and retries: §7.4.
+- **One owner per instrument.** Every instrument is created and ended by
+  its instrument dossier, and only there: the plan page shows its status
+  and a **Dossier** button (navigating to the dossier the product's
+  aanvraag zaak names) and has no way to complete or abort it. The plan
+  page can only start a `gereed` instrument early
+  (`POST /instrumenten/{uuid}/starten`, §6.3).
+- **The instruments of a plan.** `GET /instrumenten?planUuid=` answers them
+  in one call, so the bundles read no products themselves: per product the
+  product, the subdoel that lists it, its overlay row and its dossier
+  (`{documentId, caseDefinitionKey, url}`, parsed from the aanvraag zaak).
+  A product Open Product no longer knows is left out.
 - **Open verzoeken.** A verzoek leaves no record in the app, so its state is
-  read back: per doel and product (`productUrn`), the verzoeken in the
-  Objecten API (listed with a `data_attrs` filter on the plan) that
-  outnumber the instruments under that doel with that `product` and a
-  dossier `zaak` are **open**, the oldest counting as fulfilled first.
+  read back: per subdoel and producttype (`productUrn`), the verzoeken in
+  the Objecten API (listed with a `data_attrs` filter on the plan) that
+  outnumber the products of that producttype the subdoel lists are
+  **open**, the oldest counting as fulfilled first.
   `GET /instrumenten/verzoeken?planUuid=` lists them with `aangevraagdOp`
   and `minutenOpen` (§13.3). With the 409 above and the per-subdoel count in
   plan creation, neither a slow notification route nor a retry files
@@ -897,11 +1014,11 @@ sequenceDiagram
 - **Nothing is requested before submission.** A prefill object is no
   verzoek and counts nowhere: a form that is never submitted leaves no open
   verzoek, and the product can be chosen again. Prefill objects are not
-  cleaned up. The checks of a request (plan past concept and actief, doel
-  actief, no open verzoek for the doel and product, the plan lock §6.7)
-  apply when the form is opened; what the form files later is not checked
-  by the app, so two forms opened for the same doel and product can both
-  be submitted and become two dossiers.
+  cleaned up. The checks of a request (plan vastgesteld, subdoel `gepland`
+  or `gestart`, no open verzoek for the subdoel and product, the plan lock
+  §6.7) apply when the form is opened; what the form files later is not
+  checked by the app, so two forms opened for the same subdoel and product
+  can both be submitted and become two dossiers.
 - **No planning.** Nobody fills in a form for the job, so a `formulier`
   product cannot be ingepland: a later startdatum, a plan in concept and an
   intake instrument get 422 *"'<titel>' wordt via een formulier aangevraagd
@@ -913,19 +1030,19 @@ sequenceDiagram
 
 **Ingeplande instrumenten** (`IngeplandInstrumentService`). A product chosen
 for a subdoel that is not requested yet is a row of the overlay
-(`IngeplandInstrument`: plan, doel, producttype, `productUrn`, startdatum):
-no verzoek, dossier or Open Plan instrument exists until it is due. It is
+(`IngeplandInstrument`: plan, subdoel, producttype, `productUrn`,
+startdatum): no verzoek, dossier or product exists until it is due. It is
 not a copy of register data — the fact exists only in the app until the
 verzoek is filed, and then the row is deleted.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Gepland: plan page (later date, or plan in concept) / intake
-    Gepland --> Aangevraagd: startdatum reached and plan past concept (job) / Nu aanvragen
+    Gepland --> Aangevraagd: startdatum reached and plan vastgesteld (job) / Nu aanvragen
     Gepland --> Gepland: startdatum changed
     Gepland --> NietAangevraagd: registers refuse
     NietAangevraagd --> Gepland: Opnieuw proberen
-    Gepland --> [*]: removed / doel removed or aborted / plan closed
+    Gepland --> [*]: removed / subdoel removed, completed or aborted / plan closed
     NietAangevraagd --> [*]: removed
     Aangevraagd --> [*]: verzoek filed, row deleted
 ```
@@ -933,16 +1050,18 @@ stateDiagram-v2
 - **Planning** checks the producttype as a request would (a `StartInstrument`
   actie of type `api` with an objecttype; 422, also for a `formulier`
   product), so a product that cannot be requested is refused now and not
-  on its date. One per doel and
+  on its date. One per subdoel and
   product (unique key; 409 *"'<titel>' is voor dit doel al ingepland"*); a
   product with an open verzoek can still be planned for later. The plan
   page's startdatum is not in the past and may lie after the subdoel's
   beoogde einddatum.
 - **The job** (`vraagAanWatKlaarStaat`, every minute) takes the rows whose
-  startdatum has come and that carry no refusal, skips those of a plan in
-  concept (`PlanConcept`, from the database) and files the verzoek of each
-  through `InstrumentAanvraagService.startIngepland`, then deletes the row. So
-  leaving concept requests everything due within about a minute.
+  startdatum has come and that carry no refusal, skips those of a plan that
+  is not vastgesteld (`PlanConcept`, the plan's status in Open Plan: a
+  plan in concept, and a paused plan until it resumes) and files the
+  verzoek of each through `InstrumentAanvraagService.startIngepland`, then
+  deletes the row. So establishing the plan requests everything due within
+  about a minute.
 - **Once, also with several replicas.** A row is claimed before it is filed
   (a conditional update with a five-minute lease), so of two replicas, or
   the job and a user, only one files it; the verzoek carries the row id, so
@@ -950,7 +1069,8 @@ stateDiagram-v2
   next attempt (`isIngediend`, a `data_attrs` lookup).
 - **Refusals and failures.** A business refusal (4xx: no `StartInstrument`
   actie any more, a product that became a `formulier` product, an open
-  verzoek for the same doel and product, a doel completed meanwhile) is stored on the row (`fout`) and the job leaves it
+  verzoek for the same subdoel and product, a subdoel ended meanwhile) is
+  stored on the row (`fout`) and the job leaves it
   alone; the plan page shows *"Niet aangevraagd: <reden>"* and *Opnieuw
   proberen*, which moves the date to today (`PATCH`, which also clears the
   refusal). A temporary failure releases the claim and is tried on the next
@@ -964,78 +1084,104 @@ stateDiagram-v2
 
 Every lifecycle step is a backend use case (`PlanLifecycleResource`), one
 endpoint per user intent; the browser writes no multi-object change to the
-registers itself.
+registers itself. Every status change of a plan or subdoel after its
+creation carries Open Plan's `redenWijziging` `wijzigen` and, where there is
+one, its explanation as `toelichtingReden`. Each step leaves an object that
+already has the requested state as it is, so a retry after a failure
+completes what is missing.
 
-- **Instrument** (`InstrumentLifecycleService`): start
-  (`POST /instrumenten/{uuid}/starten`, overlay GESTART), complete
-  (`…/afronden`) or abort with a reason (`…/afbreken`); the last two refuse a
-  dossier-managed instrument (409) and do not write the register again for
-  one already in that end state — completing one that is afgerond already
-  still starts its gepland subdoelen, so a retry after a failure between
-  the two steps completes the second.
+- **Plan status** (`PlanLifecycleService`): `POST /plannen/{uuid}/vaststellen`
+  (`concept` → `vastgesteld`; from then on the plan lock applies, §6.7),
+  `…/pauzeren` (`vastgesteld` → `pauze`) and `…/hervatten` (`pauze` →
+  `vastgesteld`); a plan in another status is refused (409). No step moves a
+  plan back to concept. A paused plan gets no new instruments: requests
+  (§6.2) and `aanmaak-instrument` refuse it.
+- **The plan's beoogde einddatum** (`PATCH /plannen/{uuid}`,
+  `{beoogdeEinddatum}`), refused on a closed plan (409) and bound by the
+  subdoelen (below).
+- **Positie** (`PUT /plannen/{uuid}/positie`, `{positietypeUuid}`): moves
+  the plan's positie to another positietype of its configuratie (400 for
+  any other); the positie keeps its uuid and takes the type's naam. The
+  answer says whether it changed, with the names before and after, so a
+  running evaluation records it (subject `POSITIE`, §6.5).
+- **Hoofddoel.** One per plan, created by the intake and `gestart` from the
+  plan's start; no use case switches, ends or removes it. Its
+  `omschrijving`, the toelichting bij het hoofddoel, is the one register
+  field the bundles write themselves: proxy `PATCH doel/{uuid}` with only
+  `omschrijving` and `redenWijziging` `wijzigen` (§9.2).
+- **Subdoel** (`DoelLifecycleService`): add (`POST /doelen`, `{planUuid,
+  subdoeltypeUuid, omschrijving?, beoogdeStartdatum?, beoogdeEinddatum?}`:
+  `gepland` under the hoofddoel, a subdoeltype of the plan's configuratie
+  (400 otherwise), named after it — " (2)", " (3)" when the plan has that
+  name already — with its overlay row last in the plan's order; 409 on a
+  closed plan); edit (`PATCH /doelen/{uuid}`: its omschrijving and beoogde
+  dates; its subdoeltype, and so its naam, is fixed once it exists); start
+  (`POST /doelen/{uuid}/starten`: `gepland` → `gestart` with today as
+  startdatum); complete (`POST /doelen/{uuid}/afronden`, `{behaald,
+  toelichting}`: `behaald`, or — not achieved — `afgebroken` with the
+  required toelichting as `toelichtingReden`, *Niet behaald*); abort with a
+  reason (`POST /doelen/{uuid}/afbreken`, `{reden}`: `afgebroken` with the
+  reason as `toelichtingReden`); and remove (`DELETE /doelen/{uuid}`).
+  Completing and aborting set today as einddatum and refuse (409) a
+  subdoel that is no longer `gepland` or `gestart`; all three drop its
+  ingeplande instruments, which have not started.
+- **Nothing runs without its subdoel.** Aborting and removing are refused
+  (409 *"Sluit eerst af wat nog loopt onder dit subdoel: …"*, naming each
+  item) while a product the subdoel lists is `gereed` or `actief` (its
+  instrument dossier ends it), a verzoek of it waits for its instrument
+  (§6.2) or an actie of it has an open GZAC task (§6.8). Nothing is
+  cancelled along with the subdoel: what runs is ended first, where it is
+  managed. When the verzoeken cannot be read the refusal stands (fail
+  closed). Removal takes the overlay rows of its instruments first, then
+  the subdoel in Open Plan, then its own overlay row and acties, so a retry
+  completes an interrupted removal; the products themselves stay in Open
+  Product, ended by their dossiers.
 - **A subdoel starts with its first started instrument.** Whenever an
-  instrument is created as gestart (`aanmaak-instrument`), started, or
-  completed (plan page or `update-instrument`), every actief subdoel it
-  belongs to that is still Gepland becomes Gestart
-  (`InstrumentLifecycleService.startSubdoelen`). The plan page records the
+  instrument is created `actief` (`aanmaak-instrument`), started from the
+  plan page or completed (`update-instrument`), the subdoel that lists it
+  becomes `gestart` from today when it is still `gepland`
+  (`InstrumentLifecycleService.startSubdoel`). Open Product activates a
+  `gereed` product on its `start_datum` by itself, which the app does not
+  hear about; a scheduled reconciliation
+  (`InstrumentLifecycleService.startGeactiveerde`, every five minutes)
+  starts every subdoel still `gepland` that lists an `actief` product,
+  looking only at plans with an instrument that has no resultaat yet.
+  Starting is idempotent, so replicas running it at once do no harm, and a
+  plan that fails is tried on the next run. The plan page records the
   subdoelen the backend reports as started in a running evaluation.
-- **Doel** (`DoelLifecycleService`): remove (`DELETE /doelen/{uuid}`: its
-  own instruments — those under no other doel — and their overlay rows,
-  then the doel, its overlay row and acties) or abort with a reason
-  (`POST /doelen/{uuid}/afbreken`: the doel geannuleerd, the reason as
-  `toelichtingResultaat`). Neither leaves work running without its doel,
-  so the inwoner has no loose instruments: aborting is refused (409
-  *"Sluit eerst af wat nog loopt onder dit doel: …"*, naming each item)
-  while any instrument of the doel is actief — whether its instrument
-  dossier or the plan page manages it —, a verzoek of it waits for its
-  instrument (§6.2) or an actie of it has an open GZAC task (§6.8);
-  removing is refused the same way for an actief dossier-managed
-  instrument, an open verzoek or an open task. Nothing is cancelled along
-  with the doel: what runs is ended first, where it is managed. Its
-  ingeplande instruments have not started and are dropped with it, on
-  removal and on abort. Removal
-  takes the instruments first and the doel last, so a retry completes an
-  interrupted removal. When the verzoeken cannot be read the refusal
-  stands (fail closed). Completing a subdoel and editing its toelichting
-  are single-object proxy edits; its doeltype (and so its title) is fixed
-  once it exists.
-- **Startdatum of a subdoel** (Open Plan's `doel.startdatum`, required):
-  when work on the subdoel is planned to start — today unless chosen
-  otherwise when it is added, the date the intake gives it, and editable
-  with the subdoel (proxy `PATCH doel`) — not after its beoogde einddatum
-  (checked by the forms and the intake). Starting the subdoel leaves it as
-  it is; the overlay's uitvoeringsstatus records that it started.
-- **Beoogde einddatum of a subdoel** (`DoelDetails.streefEinddatum`,
-  optional): the order in which the subdoelen come up. Open Plan's
-  `doel.einddatum` is the actual end date, so the target lives in the
-  overlay. `SubdoelEinddatumValidator` holds the rules, from both sides: a
-  new or changed date is not in the past and not after the plan's
-  `streefEinddatum` (`PUT /doeldetails`, 400; no upper bound when the plan
-  has none; an unchanged date that has since passed does not block saving
-  the row's other fields), and the plan's `streefEinddatum` cannot move
-  before the date of a subdoel that is still actief in Open Plan
-  (`PUT /plandetails`, 409; closed subdoelen no longer count). The forms
-  apply the same rules before saving.
-- **Hoofddoel switch** (`PUT /plannen/{uuid}/hoofddoel`,
-  `PlanLifecycleService`): makes an actief doel of the chosen hoofddoel type
-  the hoofddoel (the one an interrupted switch created, else a new one),
-  completes every other actief hoofddoel (it stays visible as history) and
-  re-points the subdoelen. Each step skips what is done. Refused (409) on a
-  closed plan. The plan tabs offer no switch: hoofddoel, subdoelgroep and
-  positie are set by the intake and shown read-only (§13.3).
+- **Instrument** (`InstrumentLifecycleService`): the plan page can only start
+  a `gereed` instrument early (`POST /instrumenten/{uuid}/starten`: the
+  product `actief` from today, its subdoel along with it; an `actief` one
+  only gets its subdoel started, an ended one is refused, 409). Completing
+  and aborting belong to its instrument dossier (§6.2).
+- **Dates of a subdoel.** Open Plan holds what is planned —
+  `beoogdeStartdatum` and `beoogdeEinddatum`, the order in which the
+  subdoelen come up, set when a subdoel is added or by the intake and
+  editable with it — and what happened — `startdatum` and `einddatum`, set
+  by starting and ending it. The beoogde einddatum lies after the beoogde
+  startdatum (400). `SubdoelEinddatumValidator` holds the rules with the
+  plan's beoogde einddatum, from both sides: a new or changed beoogde
+  einddatum of a subdoel is not in the past and not after the plan's
+  (`POST`/`PATCH /doelen`, 400; no upper bound when the plan has none; an
+  unchanged date that has since passed does not block saving the other
+  fields), and the plan's beoogde einddatum cannot move before that of a
+  subdoel still `gepland` or `gestart` (`PATCH /plannen/{uuid}`, 409; ended
+  subdoelen no longer count). The forms apply the same rules before saving.
 - **Closing a plan** (`POST /plannen/{uuid}/afronden|afbreken`, reason
-  optional resp. required) sets the register status with today as
-  `einddatum` and the text as `redenEinde`. `GET /plannen/{uuid}/afsluitcheck`
-  reports what is still open: actief subdoelen, actief instruments the
-  plan page manages, open verzoeken and open actie tasks only warn —
-  closing leaves them —
-  but an actief dossier-managed instrument blocks closing (409): its
+  optional resp. required, at most 1000 characters) sets the register
+  status with today as `einddatum` and the text as `toelichtingReden`.
+  `GET /plannen/{uuid}/afsluitcheck` reports what is still open: subdoelen
+  still `gepland` or `gestart`, open verzoeken and open actie tasks only
+  warn — closing leaves them — but a product still `gereed` or `actief`
+  blocks closing (409 *"Sluit eerst de instrumentdossiers af: …"*): its
   dossier has to end it first. Closing drops the plan's ingeplande
   instruments (the afsluitcheck counts them, `ingeplandeInstrumenten`);
   reopening does not bring them back. A verzoek whose dossier only appears
-  after the plan closed fails in `aanmaak-instrument`.
-- **Reopening a plan** (`POST /plannen/{uuid}/heractiveren`) clears
-  `einddatum` and `redenEinde`, under the one-active-plan rule (409).
+  after the plan closed fails in `aanmaak-instrument`. A closed plan cannot
+  be closed the other way (409).
+- **Reopening a plan** (`POST /plannen/{uuid}/heractiveren`) makes it
+  `vastgesteld` again with `einddatum` and reason cleared, under the
+  one-active-plan rule (409).
 
 ### 6.4 Contactmomenten
 
@@ -1044,7 +1190,7 @@ of the inwoner's klantbeeld; the overlay row `ContactmomentDetails` keeps
 the PDCA side. `KlantcontactService` writes one in a single
 `POST /maak-klantcontact`:
 
-- the klantcontact — kanaal `gesprek`, onderwerp `Evaluatie: <plan titel>`
+- the klantcontact — kanaal `gesprek`, onderwerp `Evaluatie: <plan naam>`
   (every contactmoment of a plan is an evaluation), its `inhoud` (the
   klantbeeld entry, below), `vertrouwelijk` true, `taal` `nld`,
   `plaatsgevondenOp` the moment of the conversation;
@@ -1067,14 +1213,31 @@ volledige gespreksverslag staat bij de evaluatie van het plan."*
 gespreksverslag writes *"Geen gespreksverslag: <toelichting>"*.
 
 Contactmomenten are created by plan creation (§6.1), by completing an
-evaluation (§6.5) and by planning one (`POST /contactmomenten` with
-`afgerond` false). A **planned** contactmoment has `indicatieContactGelukt`
-null and `plaatsgevondenOp` at 12:00 on the planned date in the app's time
-zone (one rule for every route, `ContactmomentService`); the overlay keeps
-`geplandeDatum`. `PATCH /contactmomenten/{uuid}` with `{datum}` reschedules
-it (409 once it took place). Contactmomenten cannot be deleted: they are a
-record in the klantbeeld. The tabs read them natively through the proxy,
-filtered on the plan's onderwerpobject.
+evaluation (§6.5) and from the plan tabs (`POST /contactmomenten`, planned
+with `afgerond` false or taken place with `afgerond` true). A **planned**
+contactmoment has `indicatieContactGelukt` null and `plaatsgevondenOp` at
+12:00 on the planned date in the app's time zone (one rule for every route,
+`ContactmomentService`); the overlay keeps `geplandeDatum`.
+`PATCH /contactmomenten/{uuid}` with `{datum}` reschedules it (409 once it
+took place). Contactmomenten cannot be deleted: they are a record in the
+klantbeeld. The tabs read them natively through the proxy, filtered on the
+plan's onderwerpobject.
+
+**Every contactmoment is also an evaluatie in Open Plan** (`EvaluatieService`):
+one per contactmoment, found by its contactmoment URN
+(`evaluatie.contactmoment`), whose URN the plan lists in `contactmomenten`
+as well. Planning a contactmoment — from a tab or by the intake — creates
+its evaluatie `gepland` on that date, and rescheduling moves the
+evaluatie's `datum` along; one that took place, recorded directly or by the
+intake, gets its evaluatie `behaald`; completing an evaluation session
+records it (§6.5). The evaluatie is named *"Evaluatie dd-MM-yyyy <first
+eight characters of the contactmoment uuid>"* (unique in Open Plan) and
+gets the first evaluatietype of the plan's configuratie. Every step finds
+the evaluatie an earlier attempt wrote, and creates a missing one, so a
+later step of the same contactmoment repairs an earlier failure. From the
+tabs Open Klant and the overlay are written first; an evaluatie Open Plan
+refuses is logged and does not fail the call. Plan creation, which resumes
+(§6.1), fails on it instead.
 
 ### 6.5 Evaluation
 
@@ -1082,8 +1245,10 @@ An evaluation is the set of changes made to the plan while it runs, plus the
 contactmoment information (deelnemers, gespreksverslag). Changes are
 made in the plan tabs as always and take effect immediately: an evaluation
 is no transaction and cannot be rolled back. Once the plan has left its
-concept status, its substance (subdoelen, their texts and dates,
-instrument requests) changes only in an evaluation (§6.7). It runs in
+concept status, its substance (positie, subdoelen, their texts and dates,
+instrument requests) changes only in an evaluation (§6.7). The
+conversation is recorded in three places: the klantcontact in Open Klant
+(§6.4), the evaluatie in Open Plan and the session in the overlay. It runs in
 GZAC's app-wide side panel (bundle `evaluation`, offered with `offerPanel`), which survives
 navigation; closing the panel only hides it.
 
@@ -1103,8 +1268,10 @@ navigation; closing the panel only hides it.
   user edits them like any other draft field.
 - **Recording changes** — after every successful plan change a tab posts it
   to `…/current/changes` (a no-op without a running session on that plan; a
-  failure never blocks the change): subject, `soort`,
-  `vanWaarde`/`naarWaarde` and an optional reason (`toelichting`). With
+  failure never blocks the change): subject (the plan, its positie,
+  hoofddoel, a subdoel, an instrument by product uuid, or an actie),
+  `soort`, `vanWaarde`/`naarWaarde` and an optional reason
+  (`toelichting`). With
   `samenvoegen` a later change of the same kind on the same subject updates
   the earlier one, and a value changed back drops out unless a new reason
   comes with it. A change for another plan is a 409.
@@ -1125,7 +1292,16 @@ navigation; closing the panel only hides it.
   the session is completed — the evaluation is final then — the app
   requests its **evaluatieverslag** (§6.6); the panel shows it as it is
   being made. Document generation never fails the completion.
-  **Cancel** (`…/current/cancel`) writes nothing to Open Klant; the recorded
+  After the overlay commit the contactmoment's **evaluatie in Open Plan**
+  (§6.4) becomes `behaald` on the date of the conversation, listing the
+  posities, doelen (the hoofddoel) and subdoelen the session's recorded
+  changes touched, and, without gespreksverslag, the omschrijving
+  *"Geen gespreksverslag: <toelichting>"*. A refusal of Open Plan there is
+  logged and does not undo the completion: the conversation and its
+  changes are recorded already. The gespreksverslag, the deelnemers and
+  the changes themselves stay in the overlay and Open Klant.
+  **Cancel** (`…/current/cancel`) writes nothing to Open Klant or Open
+  Plan, as starting does not either; the recorded
   changes stay with the cancelled session, which is never shown, and the
   plan changes themselves stay. A session that changed a locked part of the
   plan (`vastgesteldGewijzigd`, §6.7) is not cancelled (409 *"In deze
@@ -1257,33 +1433,31 @@ Once a plan is established, its substance changes only in an evaluation, so
 the inwoner is informed of a change and the evaluation records it with its
 reason (§6.5). While the plan is still in concept anything goes.
 
-- **Concept** is the first display status of the plan's case type
-  (`planStatussen`, §10.2; the status plan creation gives a new plan),
-  "Concept" for a case type without display statuses; a plan without
-  display status is in concept.
-- **Locked parts**: adding, removing, aborting and completing a subdoel
-  (proxy `POST`/`PATCH doel`, `DELETE /doelen/{uuid}`,
-  `POST /doelen/{uuid}/afbreken`), a subdoel's toelichting, startdatum and
-  beoogde einddatum (`PATCH doel`, `streefEinddatum` in
-  `PUT /doeldetails`), the
-  plan's toelichting bij het hoofddoel and beoogde einddatum (proxy
-  `PATCH plan`, `streefEinddatum` in `PUT /plandetails`), the hoofddoel
-  (`PUT /plannen/{uuid}/hoofddoel`), instrument requests
-  (`POST /instrumenten/start`) and the ingeplande instruments
-  (`PATCH`/`DELETE /instrumenten/ingepland/{id}`, `…/aanvragen`). Moving
-  the display status back to concept, or clearing it
-  (`weergaveStatus: null`), is locked too, else the lock would be one step
-  away. Free: voortgang
-  with its toelichting, instrument notes, starting a subdoel, instrument
-  steps and registrations, acties, betrokkenen, contactmomenten, other
-  display statuses, and closing or reopening the plan.
+- **Concept** is the plan's Open Plan status `concept`, the status plan
+  creation gives it (§6.1); `vastgesteld`, `pauze`, `afgerond` and
+  `afgebroken` are past concept (`PlanConcept`). No route moves a plan back
+  to concept, so establishing it is final.
+- **Locked parts**: adding a subdoel (`POST /doelen`), editing its
+  omschrijving and beoogde dates (`PATCH /doelen/{uuid}`), completing,
+  aborting and removing it (`POST /doelen/{uuid}/afronden`,
+  `…/afbreken`, `DELETE /doelen/{uuid}`), the toelichting bij het
+  hoofddoel (proxy `PATCH doel/{uuid}`), the plan's beoogde einddatum
+  (`PATCH /plannen/{uuid}`) and positie (`PUT /plannen/{uuid}/positie`),
+  instrument requests (`POST /instrumenten/start`) and the ingeplande
+  instruments (`PATCH`/`DELETE /instrumenten/ingepland/{id}`,
+  `…/aanvragen`). Free: voortgang with its interne and externe toelichting,
+  starting a subdoel or an instrument, instrument registrations, acties,
+  betrokkenen, contactmomenten, and the plan's status steps (establishing,
+  pausing, resuming, closing, reopening).
 - **Who may change them**: a user with a running evaluation session on
   that plan (§6.5) — sessions are per user, so a colleague's evaluation
   unlocks nothing.
 - **Enforcement**: each locked route of `DataAccessPolicy` names the plan
   it changes (`slot`, from its path or body), and `/data` checks it with
-  `PlanSlot` after authorization: 409 *"Dit deel van het plan is
-  vastgesteld en verandert alleen tijdens een evaluatie; …"*. One place
+  `PlanSlot` after authorization, reading the plan's status from Open Plan
+  (a plan Open Plan does not know is left to the handler): 409 *"Dit deel
+  van het plan is vastgesteld en verandert alleen tijdens een evaluatie;
+  …"*. One place
   covers the use cases and the register proxy alike. Plan creation, the
   plugin actions and the job that requests ingeplande instruments do not
   pass `/data` and are not locked: an instrument dossier still ends its
@@ -1435,7 +1609,7 @@ about the medewerker is entered or kept in PDCA.
   `betrokkenen: [{medewerkerUuid, casemanager}]`. `PlanIntakeService`
   checks every uuid against the directory and refuses duplicates before it
   writes anything (400 naming the medewerker), writes the casemanager's URN
-  as `plan.medewerker` when it creates the plan and the references in one
+  as `plan.eigenaar` when it creates the plan and the references in one
   transaction (§6.1).
 - **Names elsewhere.** The evaluatieverslag's `plan.casemanager` (§6.6) and
   the deelnemers a new evaluation starts with (§6.5) take the casemanager's
@@ -1512,13 +1686,15 @@ about the medewerker is entered or kept in PDCA.
   | Use case | How it resumes |
   |---|---|
   | Plan from intake (§6.1) | validate-then-write, reservation with lease, resume per step, GEREED only when complete |
-  | Doel removal (§6.3) | instruments first, doel last, each step skips what is done |
+  | Subdoel removal (§6.3) | the instruments' overlay rows first, then the subdoel, then its own rows; a subdoel already gone only gets its overlay cleaned up |
+  | Plan and subdoel status steps (§6.3) | an object already in the requested state is left as it is |
   | Actie as GZAC task (§6.8) | the actie is saved first; a start GZAC refuses removes it again, a start with unknown outcome keeps it when its process reported itself and removes it otherwise, conditionally, so a later report is refused and GZAC rolls that start back; `actie-taak-gestart` and `actie-gereed` take only the actie's own process and leave an actie that has ended alone |
-  | Hoofddoel switch (§6.3) | reuse the new hoofddoel of an interrupted switch, then close the old ones and re-point |
-  | Instrument request (§6.2) | 409 while a verzoek for that doel and product is open |
+  | Instrument request (§6.2) | 409 while a verzoek for that subdoel and product is open |
   | Ingepland instrument requested (§6.2) | a claim with lease per row; the verzoek carries the row id, so a row whose verzoek was filed is only deleted on the next attempt; a refusal stays on the row |
-  | `aanmaak-instrument` | returns the instrument this dossier already created |
-  | `update-instrument`, instrument afronden/afbreken | the requested end state already reached is a success without a write |
+  | `aanmaak-instrument` | continues with the product whose `aanvraag_zaak_urn` is this dossier; the subdoel lists the product URN once |
+  | `update-instrument` | the requested end state already reached is a success without a write; the overlay row is written after the register |
+  | A subdoel starting with its instrument (§6.3) | only a `gepland` subdoel is started; the reconciliation repeats on every run |
+  | Evaluatie in Open Plan (§6.4, §6.5) | found by its contactmoment URN, created when missing; the plan lists the contactmoment URN once |
   | Evaluatieverslag (§6.6) | the request is committed with the completion, before the process starts; `document-aanvraag-ophalen` returns this process instance's request; `document-gereed` is only taken from that process and leaves an ended request as it is; "Opnieuw maken" returns the request still being made, otherwise records a new one |
 
 ### 7.4 Plugin action answers
@@ -1529,7 +1705,7 @@ non-2xx answer into a failed job carrying `errorCode` and `errorMessage`.
 | Answer | When | What GZAC does |
 |---|---|---|
 | 200 `{status: "completed", result?, variables?}` | done, also a retry that finds the work done | continues; `result` (declared outputs, `aanmaak-instrument`) goes through the result mapping, `variables` (`document-aanvraag-ophalen`) become process variables |
-| 422 `{status: "error", errorCode, errorMessage}` | a refusal a retry does not change: `DOEL_NIET_ACTIEF`, `PLAN_NIET_ACTIEF`, `INSTRUMENT_NIET_ACTIEF`, `DOEL_ONBEKEND`, `INSTRUMENT_ONBEKEND`, invalid properties, `REGISTER_WEIGERT`, `GEWEIGERD`, `CONFIGURATIE_NIET_ACTIEF`; for the document actions `GEEN_AANVRAAG` (no request for this process, or it already ended), `AANVRAAG_HOORT_NIET_BIJ_PROCES` (the request belongs to another process or dossier), `AANVRAAGID_ONTBREEKT`, `AANVRAAG_ONBEKEND`, `UITKOMST_ONGELDIG`, `INHOUD_ONTBREEKT`, `INHOUD_ONGELDIG` (not base64 or not a PDF); for the actie actions `GEEN_PROCES`, `ACTIEID_ONTBREEKT`, `ACTIE_ONBEKEND` (the actie is gone), `ACTIE_HEEFT_AL_EEN_TAAK` (another process carries it), `ACTIE_HOORT_NIET_BIJ_PROCES`, `UITKOMST_ONGELDIG` (neither uitgevoerd nor vervallen) | the job fails; after its retries an incident |
+| 422 `{status: "error", errorCode, errorMessage}` | a refusal a retry does not change: for the instrument actions `DOEL_NIET_ACTIEF` (the subdoel no longer `gepland` or `gestart`), `PLAN_NIET_ACTIEF` (the plan not `vastgesteld`), `INSTRUMENT_NIET_ACTIEF` (the product ended otherwise), `DOEL_ONBEKEND`, `PLAN_ONBEKEND`, `PRODUCTTYPE_ONBEKEND`, `INSTRUMENT_ONBEKEND`, `DOSSIER_ONTBREEKT` (no calling dossier), invalid properties (`<PROPERTY>_ONTBREEKT`, `<PROPERTY>_ONGELDIG`, such as `PRODUCT_ONTBREEKT` and `STARTDATUM_ONGELDIG`), `REGISTER_WEIGERT`; for every action `GEWEIGERD` and `CONFIGURATIE_NIET_ACTIEF` (a call for another configuration); for the document actions `GEEN_AANVRAAG` (no request for this process, or it already ended), `AANVRAAG_HOORT_NIET_BIJ_PROCES` (the request belongs to another process or dossier), `AANVRAAGID_ONTBREEKT`, `AANVRAAG_ONBEKEND`, `UITKOMST_ONGELDIG`, `INHOUD_ONTBREEKT`, `INHOUD_ONGELDIG` (not base64 or not a PDF); for the actie actions `GEEN_PROCES`, `ACTIEID_ONTBREEKT`, `ACTIE_ONBEKEND` (the actie is gone), `ACTIE_HEEFT_AL_EEN_TAAK` (another process carries it), `ACTIE_HOORT_NIET_BIJ_PROCES`, `UITKOMST_ONGELDIG` (neither uitgevoerd nor vervallen) | the job fails; after its retries an incident |
 | 503 `{status: "error", errorCode, errorMessage}` | temporary: `REGISTER_ONBEREIKBAAR`, `DOSSIER_ONBEREIKBAAR`, `TIJDELIJK_NIET_BESCHIKBAAR` (also while no configuration is active) | the job is retried; after its retries an incident an administrator retries |
 
 The instrument dossier runs every plugin action — `aanmaak-instrument` and
@@ -1559,10 +1735,18 @@ failure is never turned into an empty list (§13.2).
 
 ## 8. Platform dependencies
 
+- **Open Plan with Plannen API v1** (plan → subject → positie → doel →
+  subdoel, with evaluaties and configuraties). Maykin publishes no versioned
+  image of it, so the dev stack builds Open Plan from source, pinned on a
+  commit (README).
 - **Open Product 1.10 or later.** The start recipe is a typed actie (`api`
   or `formulier`) and the catalog is scoped through the facettype
-  `doelcategorie` (§6.2); an older Open Product has neither. The dev stack
-  runs `maykinmedia/open-product:1.10.0` (Producttypen API 1.8).
+  `doelcategorie` (§6.2); an older Open Product has neither. The
+  instruments are products of its Producten API: found by
+  `aanvraag_zaak_urn`, with the producttype's allowed statuses and its
+  `verbruiksobject` schema for the hours, and activated by Open Product
+  itself on their `start_datum` (§6.3). The dev stack runs
+  `maykinmedia/open-product:1.10.0` (Producttypen API 1.8).
 - **Valtimo/GZAC with external plugin contracts.** The app needs the plugin
   contract broker (`POST /api/v1/plugin-contract/call`) and user-token
   introspection (`GET /api/v1/external-plugin/user-token/introspect`). Both
@@ -1662,12 +1846,13 @@ path, query parameters) is a 403. *Caller*: **user** = any verified user;
 | Method | Path | Purpose | Caller |
 |---|---|---|---|
 | GET | `…/accent-colors` | GZAC's accent colour ramp for the bundles (§3.2) | any user |
-| PUT | `…/plandetails/{planUuid}` | edit the plan's overlay row (partial; 404 without row); `streefEinddatum`, and a display status back to concept or cleared, locked (§6.7) | plan |
+| PUT | `…/plandetails/{planUuid}` | edit the plan's overlay row (its subdoelgroep; partial; 404 without row) | plan |
+| GET | `…/configuratie/{caseDefinitionKey}` | the Open Plan configuratie of a plan case type, `{uuid, naam}` (§5.1); 400 when none is set or Open Plan does not know it | any user |
 | GET | `…/voortgangstatussen[?planUuid]` | voortgangsstatussen of the plan's case type; without plan the standard list | user / plan |
-| GET | `…/doeldetails?planUuid` | overlay rows of the plan's doelen | plan |
-| PUT | `…/doeldetails/{doelUuid}` | create or partially update a doel's row; `streefEinddatum` locked (§6.7) | plan (of the doel and body `planUuid`) |
+| GET | `…/doeldetails?planUuid` | overlay rows of the plan's hoofddoel and subdoelen | plan |
+| PUT | `…/doeldetails/{doelUuid}` | create or partially update a (sub)doel's voortgangsstatus and sortering, and write its interne and externe toelichting to Open Plan (§5.2) | plan (of the doel and body `planUuid`) |
 | GET | `…/instrumentdetails?planUuid` | overlay rows of the plan's instruments | plan |
-| PUT | `…/instrumentdetails/{instrumentUuid}` | create or partially update an instrument's row | plan (of the instrument and body `planUuid`) |
+| PUT | `…/instrumentdetails/{instrumentUuid}` | create or partially update an instrument's row (keyed by product uuid) (effectiveness, notes); the hours spent go to the product's `verbruiksobject` in Open Product | plan (of the instrument and body `planUuid`) |
 | GET | `…/contactmomentdetails?planUuid` | overlay rows of the plan's contactmomenten | plan |
 | POST | `…/contactmomenten` | create a contactmoment, taken place or planned (§6.4) | plan (body `planUuid`) |
 | PATCH | `…/contactmomenten/{uuid}` | reschedule a planned contactmoment | plan (overlay) |
@@ -1677,7 +1862,7 @@ path, query parameters) is a 403. *Caller*: **user** = any verified user;
 | GET | `…/documenten/{id}/inhoud` | a finished document, base64 (404 until GEREED) | plan (of the request) |
 | POST | `…/documenten` | make an evaluatieverslag (again) from the current data, or the request still being made; 422 when document generation is off | plan (of the evaluation session in body `bronUuid`) |
 | GET | `…/acties?planUuid` | acties of the plan | plan |
-| POST | `…/acties` | create an actie under a doel and start its GZAC task (§6.8); an `instrumentUuid` it supports must be an instrument of that doel, the title at most 255 characters (400 otherwise) | plan (of body `doelUuid`) |
+| POST | `…/acties` | create an actie under a doel and start its GZAC task (§6.8); an `instrumentUuid` it supports must be a product its subdoel lists, the title at most 255 characters (400 otherwise) | plan (of body `doelUuid`) |
 | PATCH | `…/acties/{id}` | edit an actie; status only forward up to PENDING_REVIEW; for an actie with a GZAC task only uitvoerder, priority and start date (409 otherwise) | plan |
 | POST | `…/acties/{id}/approve`, `…/acties/{id}/reject` | leave PENDING_REVIEW; 409 for an actie with a GZAC task | plan |
 | GET | `…/betrokkenen?planUuid` | betrokkenen of the plan, with what Open Organisatie knows about each (§6.9), the casemanager first | plan |
@@ -1689,16 +1874,23 @@ path, query parameters) is a 403. *Caller*: **user** = any verified user;
 | GET | `…/dossiers/{documentId}/plan` | the plan of a plan dossier (404: none) | dossier |
 | GET | `…/dossiers/{documentId}/plan-prefill` | create-plan prefill from an intake dossier | dossier |
 | POST | `…/plan-intake` | create plan + plan dossier from an intake (§6.1) | dossier (body `documentId`) |
-| POST | `…/instrumenten/start` | request a producttype for a doel from a `startdatum`: file the verzoek (202), prepare the form of a `formulier` product (200 `{formulier}`) or plan it (201) (§6.2); locked (§6.7) | plan (of body `doelUuid`) |
+| POST | `…/instrumenten/start` | request a producttype for a subdoel (body `doelUuid`) from a `startdatum`: file the verzoek (202), prepare the form of a `formulier` product (200 `{formulier}`) or plan it (201) (§6.2); locked (§6.7) | plan (of body `doelUuid`) |
 | GET | `…/instrumenten/verzoeken?planUuid` | the plan's open verzoeken | plan |
 | GET | `…/instrumenten/ingepland?planUuid` | the plan's ingeplande instruments | plan |
 | PATCH | `…/instrumenten/ingepland/{id}` | move to another `startdatum`, clearing a refusal; locked | plan (of the row) |
 | POST | `…/instrumenten/ingepland/{id}/aanvragen` | request it now (202); 409 in concept; locked | plan (of the row) |
 | DELETE | `…/instrumenten/ingepland/{id}` | remove it; locked | plan (of the row) |
-| POST | `…/instrumenten/{uuid}/starten`, `…/afronden`, `…/afbreken` | instrument lifecycle (§6.3) | plan (of the instrument) |
-| DELETE | `…/doelen/{uuid}` | remove a doel with its instruments; 409 while something of it still runs (§6.3); locked (§6.7) | plan (of the doel) |
-| POST | `…/doelen/{uuid}/afbreken` | abort a doel; 409 while something under it still runs (§6.3); locked (§6.7) | plan (of the doel) |
-| PUT | `…/plannen/{uuid}/hoofddoel` | switch the hoofddoel; locked (§6.7) | plan |
+| GET | `…/instrumenten?planUuid` | the plan's instruments: per product the product, its subdoel, its overlay row and its dossier (§6.2) | plan |
+| POST | `…/instrumenten/{uuid}/starten` | start a `gereed` instrument early (§6.3) | plan (of the instrument) |
+| POST | `…/doelen` | add a subdoel (`{planUuid, subdoeltypeUuid, omschrijving?, beoogdeStartdatum?, beoogdeEinddatum?}`, §6.3); locked (§6.7) | plan (body `planUuid`) |
+| PATCH | `…/doelen/{uuid}` | edit a subdoel's omschrijving and beoogde dates; locked | plan (of the subdoel) |
+| POST | `…/doelen/{uuid}/starten` | start a subdoel | plan (of the subdoel) |
+| POST | `…/doelen/{uuid}/afronden` | complete a subdoel (`{behaald, toelichting}`); locked | plan (of the subdoel) |
+| POST | `…/doelen/{uuid}/afbreken` | abort a subdoel (`{reden}`); 409 while something under it still runs; locked | plan (of the subdoel) |
+| DELETE | `…/doelen/{uuid}` | remove a subdoel; 409 while something of it still runs; locked | plan (of the subdoel) |
+| PATCH | `…/plannen/{uuid}` | set the plan's beoogde einddatum (`{beoogdeEinddatum}`); locked | plan |
+| PUT | `…/plannen/{uuid}/positie` | move the plan's positie to another positietype (`{positietypeUuid}`); locked | plan |
+| POST | `…/plannen/{uuid}/vaststellen`, `…/pauzeren`, `…/hervatten` | the plan's status steps (§6.3) | plan |
 | GET | `…/plannen/{uuid}/afsluitcheck` | what is still open before closing | plan |
 | POST | `…/plannen/{uuid}/afronden`, `…/afbreken`, `…/heractiveren` | close or reopen the plan | plan |
 | POST | `…/evaluation-sessions` | start an evaluation (§6.5) | dossier (`context.documentId`) |
@@ -1734,23 +1926,24 @@ through; `page` and `pageSize` are accepted on every listing)
 
 | Method | Path | Query | Caller and restrictions |
 |---|---|---|---|
-| GET | `/openplan/plannen/api/v0/{doeltype,plantype}` | — | user |
+| GET | `/openplan/plannen/api/v1/{doeltype,subdoeltype,evaluatietype}` | `configuraties__uuid` | user |
+| GET | `/openplan/plannen/api/v1/positietype` | — | user |
 | GET | `/openproduct/producttypen/api/v1/producttypen` | `facetwaarden__uuid__in` | user |
 | GET | `/openproduct/producttypen/api/v1/facettypen` | `naam__iexact` | user |
-| GET | `/openplan/plannen/api/v0/plan/{uuid}` | — | plan |
-| PATCH | `/openplan/plannen/api/v0/plan/{uuid}` | — | plan; only `notitie`; locked (§6.7) |
-| GET | `/openplan/plannen/api/v0/doel` | `plannen__uuid` (required) | plan |
-| POST | `/openplan/plannen/api/v0/doel` | — | plan; `plannenUuids` names exactly one plan, `persoonUuid` is that plan's persoon, `hoofdDoel` (if any) a doel of the same plan; only `plannenUuids`, `persoonUuid`, `doeltypeUuid`, `titel`, `beschrijving`, `startdatum`, `hoofdDoel`; locked (§6.7) |
-| PATCH | `/openplan/plannen/api/v0/doel/{uuid}` | — | plan; only `titel`, `beschrijving`, `doeltypeUuid`, `startdatum`, `resultaat`, `einddatum`, `toelichtingResultaat` and `status: afgerond`; locked (§6.7) |
-| GET | `/openplan/plannen/api/v0/instrument` | `doelen__uuid__in` (required) | the plans of those doelen |
+| GET | `/openplan/plannen/api/v1/plan/{uuid}` | — | plan |
+| GET | `/openplan/plannen/api/v1/positie` | `subject__uuid` (required) | the plan of that subject |
+| GET | `/openplan/plannen/api/v1/doel` | `positie__uuid` (required) | the plan of that positie |
+| PATCH | `/openplan/plannen/api/v1/doel/{uuid}` | — | plan; only `omschrijving` (the toelichting bij het hoofddoel) and `redenWijziging`, which must be `wijzigen`; locked (§6.7) |
+| GET | `/openplan/plannen/api/v1/subdoel` | `doel__uuid` (required) | the plan of that doel |
+| GET | `/openplan/plannen/api/v1/evaluatie` | `plan__uuid` (required) | plan |
 | GET | `/openklant/klantinteracties/api/v1/klantcontacten` | the plan's onderwerpobject (`…ObjectId`, `…CodeObjecttype=plan`, `…CodeRegister=open-plan`) | plan |
 
 The Objecten API has no proxy route; only the backend uses it.
 
-A body field the policy checks (`hoofdDoel` and `status` above, the
-`planUuid` of an overlay upsert, the `documentId` of plan creation) must be
-a non-blank string when present; an explicit `null` passes only where it
-means something (no hoofddoel, no `planUuid`). Anything else — a number, an
+A body field the policy checks (`redenWijziging` above, the `planUuid` of
+an overlay upsert, the `documentId` of plan creation) must be a non-blank
+string when present; an explicit `null` passes only where it means
+something (no `planUuid`). Anything else — a number, an
 object, an empty string — is refused (403), so no value reaches a register
 or handler without having been checked.
 
@@ -1759,23 +1952,24 @@ or handler without having been checked.
 The schema is managed by Liquibase changelogs
 (`src/main/resources/config/liquibase/`, applied at boot) and validated
 against the entities at boot (`spring.jpa.hibernate.ddl-auto: validate`), so
-drift stops the app. A seed changelog provides the case configurations of
-the demo case types.
+drift stops the app. Seed changelogs provide the case configurations of
+the demo case types, with the names of the Open Plan configuraties the
+register seed creates.
 
 ### 10.1 Entities (`domain/`)
 
 | Entity (table) | Key | Holds |
 |---|---|---|
-| `PlanDetails` (`plan_details`) | `planUuid` | `persoonUuid`, `caseDefinitionKey`, `dossierId` (plan dossier, unique), `intakeDossierId` (unique: one plan per intake), `weergaveStatus` (display status), `beginPositie` (positie), `subdoelgroep`, `streefEinddatum` |
+| `PlanDetails` (`plan_details`) | `planUuid` | the subject index — `subjectUuid` (the subject in Open Plan), `subjectType` (PERSON or OBJECT), `subjectSleutel` (the bsn or object id; indexed with the case type for the one-active-plan rule) —, `caseDefinitionKey`, `dossierId` (plan dossier, unique), `intakeDossierId` (unique: one plan per intake), `subdoelgroep` |
 | `PlanIntake` (`plan_intake`) | `intakeDossierId` | plan creation from an intake: `status` IN_AANMAAK → GEREED, `planUuid` once created, `claimToken` + `claimedUntil` (the owned claim and its lease; every write is a conditional update on the token) |
-| `DoelDetails` (`doel_details`) | `doelUuid` | `planUuid`, `uitvoeringsStatus` (GEPLAND, GESTART), `voortgangStatus` (a code of the plan's list), `interneNotitie` and `externeNotitie` (the interne and externe toelichting of the voortgang, §5.2), `streefEinddatum` (beoogde einddatum of a subdoel, §6.3), `sortering` (the hoofddoel −1) |
-| `InstrumentDetails` (`instrument_details`) | `instrumentUuid` | `planUuid`, `uitvoeringsStatus` (default GESTART), `urenBesteed`, `effectiviteitScore` (1–5) and `effectiviteitToelichting`, `afbreekReden`, `interneNotitie`, `externeNotitie` |
-| `IngeplandInstrument` (`ingepland_instrument`) | id | a product chosen for a subdoel, not requested yet (§6.2): `planUuid`, `doelUuid`, `producttypeUuid`, `productUrn` (unique per doel), `startdatum`, `fout` (the registers' last refusal), `geclaimdTot` (the lease of the request filing it), `aangemaaktOp`; deleted once its verzoek is filed |
+| `DoelDetails` (`doel_details`) | `doelUuid` (the hoofddoel's or a subdoel's uuid) | `planUuid`, `voortgangStatus` (a code of the plan's list, §5.2), `sortering` (the hoofddoel −1, the subdoelen 0 and up) |
+| `InstrumentDetails` (`instrument_details`) | `instrumentUuid` (column `product_uuid`: the product in Open Product) | `planUuid`, `resultaat` (behaald or gefaald, once `update-instrument` completed it), `effectiviteitScore` (1–5) and `effectiviteitToelichting`, `afbreekReden`, `interneNotitie`, `externeNotitie` |
+| `IngeplandInstrument` (`ingepland_instrument`) | id | a product chosen for a subdoel, not requested yet (§6.2): `planUuid`, `doelUuid` (the subdoel), `producttypeUuid`, `productUrn` (the producttype URN; unique per subdoel), `startdatum`, `fout` (the registers' last refusal), `geclaimdTot` (the lease of the request filing it), `aangemaaktOp`; deleted once its verzoek is filed |
 | `ContactmomentDetails` (`contactmoment_details`) | `contactmomentUuid` (= klantcontact uuid) | `planUuid`, `geplandeDatum`, `deelnemers`, `actiepunten`, `evaluationSessionId` |
 | `InvolvedParty` (`involved_party`) | id | `planUuid`, `medewerkerUuid` (the medewerker in Open Organisatie; unique per plan), `isPrimary` (the casemanager; at most one per plan, partial unique index), `createdAt` |
-| `Action` (`action`) | id | `doelUuid`, optional `instrumentUuid` and `contactmomentUuid`, title, description, `ActionStatus` (PLANNED → IN_PROGRESS → PENDING_REVIEW → COMPLETED/REJECTED; with a task only → COMPLETED or CANCELLED by the task), assignee name, priority, dates, result, `taakProcessInstanceId` (the GZAC process of its task, §6.8; unique) |
+| `Action` (`action`) | id | `doelUuid` (a subdoel or the hoofddoel), optional `instrumentUuid` (column `product_uuid`) and `contactmomentUuid`, title, description, `ActionStatus` (PLANNED → IN_PROGRESS → PENDING_REVIEW → COMPLETED/REJECTED; with a task only → COMPLETED or CANCELLED by the task), assignee name, priority, dates, result, `taakProcessInstanceId` (the GZAC process of its task, §6.8; unique) |
 | `EvaluationSession` (`evaluation_session`) | id | `dossierId`, `planUuid`, `caseDefinitionKey`, `userLogin`, `EvaluationSessionStatus` (RUNNING → COMPLETED/CANCELLED; at most one RUNNING per user), start/end, `deelnemers` (filled in at the start, §6.5), `verslag` (the gespreksverslag, of any length), `geenVerslag` and `geenVerslagToelichting` (no gespreksverslag, and why), `geplandContactmomentUuid`, `contactmomentUuid`, `vastgesteldGewijzigd` (a locked part of the plan was changed in it, §6.7; never written by a save) |
-| `EvaluationChange` (`evaluation_change`) | id | `sessionId`, `subjectType` (PLAN, HOOFDDOEL, SUBDOEL, INSTRUMENT, ACTIE), `subjectUuid`, `subjectTitel`, `soort`, `vanWaarde`, `naarWaarde`, `toelichting` |
+| `EvaluationChange` (`evaluation_change`) | id | `sessionId`, `subjectType` (PLAN, POSITIE, HOOFDDOEL, SUBDOEL, INSTRUMENT, ACTIE), `subjectUuid` (the register uuid; the product uuid of an instrument, the overlay id of an actie), `subjectTitel`, `soort`, `vanWaarde`, `naarWaarde`, `toelichting` |
 | `DocumentAanvraag` (`document_aanvraag`) | id | a document made by the document process (§6.6): `planUuid`, `dossierId` (the plan dossier the process runs on), `soort` (EVALUATIEVERSLAG), `bronUuid` (the evaluation session), `status` (AANGEVRAAGD → BEZIG → GEREED/MISLUKT), `processInstanceId` (its GZAC process; unique), `gegevens` (JSON data snapshot, cleared when the request ends), `bestandsnaam`, `mediatype`, `inhoud` (the PDF, GEREED only), `foutmelding` (MISLUKT only), `aangevraagdDoor`, `aangevraagdOp`, `bijgewerktOp`; at most one open request per (`soort`, `bronUuid`) |
 | `PhaseConfig` (`phase_config`) | id, unique `caseDefinitionKey` | the case configuration (§10.2) |
 | `StoredPluginConfiguration` (`plugin_configuration`) | `configId` | pushed configuration: `title`, `properties`, `serviceToken` (encrypted), `gzacBaseUrl`, `eventSubscriptions`, `grantedContracts`; never returned by any API |
@@ -1784,10 +1978,13 @@ the demo case types.
 (`PlanOverlayService`) are partial updates: an absent field keeps its value,
 an explicit `null` clears it. A plan's row is created only by plan creation
 (§6.1). A new doel, instrument or contactmoment row names its plan, which is
-checked against the register object (the doel's `plannen`, the instrument's
-doel, the klantcontact's onderwerpobject; 400 otherwise), before the
-transaction that writes it. An instrument's uitvoeringsstatus and abort
-reason change only through its lifecycle steps (§6.3); a contactmoment row
+checked against the register object (the (sub)doel's plan through the plan
+structure, §5.1, the instrument's through the subdoel that lists it, the
+klantcontact's onderwerpobject; 400 otherwise), before the transaction that
+writes it. The register fields among them — a (sub)doel's interne and
+externe toelichting, an instrument's hours — are written to the register
+first, also outside that transaction. An instrument's resultaat and abort
+reason change only through `update-instrument` (§6.2); a contactmoment row
 only with its contactmoment (§6.4). Overlay rows have no delete endpoints:
 they go with their register object through the lifecycle use cases.
 
@@ -1795,11 +1992,11 @@ they go with their register object through the lifecycle use cases.
 
 `PhaseConfig` is the configuration of one GZAC case type, edited in PDCA
 Beheer; the name is historical and it holds no phases. Its fields (JSON
-text columns):
+text columns, apart from the name):
 
-- `planStatussen` — the plan display statuses in order (e.g. Concept,
-  Vastgesteld); the first is the concept status a new plan gets and under
-  which the plan lock does not apply (§6.7);
+- `configuratieNaam` — set on a plan case type: the name of the Open Plan
+  configuratie of its plans, whose types are a plan's choices (§5.1);
+  resolved by name at runtime, so no environment-specific uuid is stored;
 - `voortgangStatussen` — `[{code, naam, betekenis}]` in display order;
   empty = the standard list (`VoortgangStatusOptie.STANDAARD`, §5.2);
   `betekenis` is `GAAT_GOED`, `NEUTRAAL`, `LET_OP` or `GAAT_NIET_GOED`.
@@ -1807,11 +2004,10 @@ text columns):
   ignoring case, none named like a lifecycle label a doel shows: Gepland,
   Gestart, Afgerond, Afgebroken, Niet behaald) and assigns the code of a new
   status once, from its name (`Wacht op inwoner` → `WACHT_OP_INWONER`);
-- `positieTypen` — the allowed values of a plan's positie (free text is
-  rejected);
 - `subdoelMapping` — hoofddoeltype name → subdoeltype names that may be
-  chosen under it. The register cannot relate two doeltypen, so this
-  catalog lives here until Open Plan models it. Empty (or no entry for the
+  chosen under it. The register relates neither to the other (both only
+  belong to the configuratie), so this catalog lives here until Open Plan
+  models it. Empty (or no entry for the
   hoofddoel) means all subdoeltypen; an already-chosen subdoel stays
   selectable. The goals tab and the create-plan form read it live; the W&P
   intake's form.io form carries a copy (it cannot reach the app's API);

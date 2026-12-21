@@ -16,11 +16,11 @@
 
 package com.ritense.pdca.service
 
-import com.ritense.pdca.domain.PdcaUrn
+import com.ritense.pdca.domain.PlanDetails
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.registers.StubRegisterService
-import com.ritense.pdca.registers.openplan.OpenPlanGateway
-import com.ritense.pdca.registers.openplan.Plan
 import com.ritense.pdca.repository.InvolvedPartyRepository
+import com.ritense.pdca.repository.PlanDetailsRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import java.util.UUID
@@ -38,7 +38,7 @@ import java.util.UUID
  */
 @Service
 class PlanNamenService(
-    private val openPlanGateway: OpenPlanGateway,
+    private val planDetailsRepository: PlanDetailsRepository,
     private val stubRegisterService: StubRegisterService,
     private val involvedPartyRepository: InvolvedPartyRepository,
     private val medewerkerService: MedewerkerService,
@@ -48,23 +48,21 @@ class PlanNamenService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * Name of the plan's subject, persoon or object, behind its
-     * domeinregister URN: the display stub's name (with
-     * `pdca.display-stubs.enabled`), else the `naam` the plan dossier
-     * carries from the intake.
+     * Name of the plan's subject, persoon or object (the overlay's subject
+     * index): the display stub's name (with `pdca.display-stubs.enabled`),
+     * else the `naam` the plan dossier carries from the intake.
      */
-    fun subjectNaam(plan: Plan?, dossierId: String): String? =
-        plan?.domeinregister?.let { stubNaam(it) } ?: dossierNaam(dossierId)
+    fun subjectNaam(planUuid: UUID, dossierId: String): String? =
+        subject(planUuid)?.let { stubNaam(it) } ?: dossierNaam(dossierId)
 
     /**
      * Name of the inwoner: the subject of a persoon plan, resolved like
      * [subjectNaam]. Null for an object plan (a building takes part in no
      * conversation) and when the plan itself is unknown.
      */
-    fun inwonerNaam(plan: Plan?, dossierId: String): String? {
-        val domeinregister = plan?.domeinregister ?: return null
-        if (PdcaUrn.parse(domeinregister)?.kind != PdcaUrn.Kind.PERSOON) return null
-        return stubNaam(domeinregister) ?: dossierNaam(dossierId)
+    fun inwonerNaam(planUuid: UUID, dossierId: String): String? {
+        val subject = subject(planUuid)?.takeIf { it.subjectType == SubjectSoort.PERSON } ?: return null
+        return stubNaam(subject) ?: dossierNaam(dossierId)
     }
 
     /** Name of the plan's casemanager (the primary betrokkene) as Open Organisatie knows it; null when the plan has none. */
@@ -79,8 +77,7 @@ class PlanNamenService(
      * neither is known.
      */
     fun standaardDeelnemers(planUuid: UUID, dossierId: String): String? {
-        val plan = bestEffort("plan $planUuid") { openPlanGateway.findPlan(planUuid) }
-        return listOfNotNull(inwonerNaam(plan, dossierId), casemanagerNaam(planUuid))
+        return listOfNotNull(inwonerNaam(planUuid, dossierId), casemanagerNaam(planUuid))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
@@ -88,16 +85,16 @@ class PlanNamenService(
             .ifEmpty { null }
     }
 
-    private fun stubNaam(domeinregister: String): String? {
-        val urn = PdcaUrn.parse(domeinregister) ?: return null
-        return bestEffort("plan subject $domeinregister") {
-            when (urn.kind) {
-                PdcaUrn.Kind.PERSOON -> stubRegisterService.persoon(urn.id)?.naam
-                PdcaUrn.Kind.OBJECT -> stubRegisterService.registerObject(urn.id)?.naam
-                else -> null
+    private fun subject(planUuid: UUID): PlanDetails? =
+        bestEffort("the subject of plan $planUuid") { planDetailsRepository.findById(planUuid).orElse(null) }
+
+    private fun stubNaam(details: PlanDetails): String? =
+        bestEffort("plan subject ${details.subjectSleutel}") {
+            when (details.subjectType) {
+                SubjectSoort.PERSON -> stubRegisterService.persoon(details.subjectSleutel)?.naam
+                SubjectSoort.OBJECT -> stubRegisterService.registerObject(details.subjectSleutel)?.naam
             }
         }?.takeIf { it.isNotBlank() }
-    }
 
     /**
      * The subject's name as the plan dossier holds it (`naam`, set from the

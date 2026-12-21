@@ -17,6 +17,7 @@
 package com.ritense.pdca.security
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.ritense.pdca.registers.openplan.REDEN_WIJZIGEN
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ResponseStatusException
@@ -79,7 +80,7 @@ class DataRoute(
  *   administrators.
  *
  * Routes that change a locked part of a plan (its subdoelen, their texts
- * and dates, the plan's toelichting and beoogde einddatum, the hoofddoel,
+ * and dates, the plan's notitie and beoogde einddatum, its positie,
  * instrument requests and ingeplande instrumenten) say so with their
  * `slot`; `/data` lets them through only while the plan is in concept or
  * the user evaluates it ([PlanSlot]).
@@ -90,7 +91,7 @@ class DataAccessPolicy(private val scope: PlanScope) {
     /** Every route the bundles can reach, in matching order. */
     val routes: List<DataRoute> = buildList {
         val pdca = "/api/v1/pdca"
-        val openPlan = "/openplan/plannen/api/v0"
+        val openPlan = "/openplan/plannen/api/v1"
         val openProduct = "/openproduct/producttypen/api/v1"
         val openKlant = "/openklant/klantinteracties/api/v1"
         val page = arrayOf("page", "pageSize")
@@ -122,37 +123,27 @@ class DataAccessPolicy(private val scope: PlanScope) {
         val doelInPath: (DataCall, List<String>) -> Requirement = { _, v -> scope.plans(scope.plansOfDoelen(listOf(uuid(v[0])))) }
         val instrumentInPath: (DataCall, List<String>) -> Requirement = { _, v -> scope.plans(scope.plansOfInstrument(uuid(v[0]))) }
 
-        // ---- register proxy: reference data
-        proxy("GET", "$openPlan/doeltype", *page, requirement = anyUser)
-        proxy("GET", "$openPlan/plantype", *page, requirement = anyUser)
+        // ---- register proxy: reference data (the type lists filtered on a plan case type's configuratie)
+        proxy("GET", "$openPlan/doeltype", "configuraties__uuid", *page, requirement = anyUser)
+        proxy("GET", "$openPlan/subdoeltype", "configuraties__uuid", *page, requirement = anyUser)
+        proxy("GET", "$openPlan/positietype", *page, requirement = anyUser)
+        proxy("GET", "$openPlan/evaluatietype", "configuraties__uuid", *page, requirement = anyUser)
         proxy("GET", "$openProduct/producttypen", *page, "facetwaarden__uuid__in", requirement = anyUser)
         proxy("GET", "$openProduct/facettypen", *page, "naam__iexact", requirement = anyUser)
 
         // ---- register proxy: plan data
         proxy("GET", "$openPlan/plan/{}", requirement = planInPath)
-        proxy("PATCH", "$openPlan/plan/{}", slot = planInPathVast) { c, v ->
-            onlyFields(c.body, PLAN_FIELDS)
-            scope.plans(listOf(uuid(v[0])))
-        }
-        proxy("GET", "$openPlan/doel", "plannen__uuid", *page) { c, _ -> scope.plans(listOf(uuid(c.query["plannen__uuid"]))) }
-        proxy("POST", "$openPlan/doel", slot = { c, _ -> vast(listOf(uuid(c.body?.get("plannenUuids")?.get(0)?.asText()))) }) { c, _ ->
-            // A new doel of exactly one plan, for that plan's persoon and
-            // (when it is a subdoel) under a doel of the same plan.
-            onlyFields(c.body, NEW_DOEL_FIELDS)
-            val plannen = c.body?.get("plannenUuids")?.takeIf { it.isArray && it.size() == 1 } ?: throw PlanScope.denied()
-            val planUuid = uuid(plannen[0].asText())
-            scope.requireNewDoelFits(planUuid, uuid(c.body.text("persoonUuid")), c.body.optionalText("hoofdDoel")?.let { uuid(it) })
-            scope.plans(listOf(planUuid))
-        }
+        proxy("GET", "$openPlan/positie", "subject__uuid", *page) { c, _ -> scope.plans(listOf(scope.planOfSubject(uuid(c.query["subject__uuid"])))) }
+        proxy("GET", "$openPlan/doel", "positie__uuid", *page) { c, _ -> scope.plans(listOf(scope.planOfPositie(uuid(c.query["positie__uuid"])))) }
         proxy("PATCH", "$openPlan/doel/{}", slot = doelInPathVast) { c, v ->
-            onlyFields(c.body, DOEL_FIELDS)
-            c.body.optionalText("status", nullAllowed = false)?.let { if (it !in DOEL_STATUSES) throw PlanScope.denied() }
+            // The hoofddoel's omschrijving (the plan's notitie); every other
+            // change of a doel is a use case.
+            onlyFields(c.body, HOOFDDOEL_FIELDS)
+            c.body.optionalText("redenWijziging", nullAllowed = false)?.let { if (it != REDEN_WIJZIGEN) throw PlanScope.denied() }
             scope.plans(scope.plansOfDoelen(listOf(uuid(v[0]))))
         }
-        proxy("GET", "$openPlan/instrument", "doelen__uuid__in", *page) { c, _ ->
-            val doelen = c.query["doelen__uuid__in"]?.split(',')?.filter { it.isNotBlank() }?.map { uuid(it) } ?: emptyList()
-            scope.plans(scope.plansOfDoelen(doelen))
-        }
+        proxy("GET", "$openPlan/subdoel", "doel__uuid", *page) { c, _ -> scope.plans(scope.plansOfDoelen(listOf(uuid(c.query["doel__uuid"])))) }
+        proxy("GET", "$openPlan/evaluatie", "plan__uuid", *page) { c, _ -> scope.plans(listOf(uuid(c.query["plan__uuid"]))) }
         proxy(
             "GET", "$openKlant/klantcontacten",
             "onderwerpobject__onderwerpobjectidentificatorObjectId",
@@ -173,23 +164,13 @@ class DataAccessPolicy(private val scope: PlanScope) {
         // around it; the same ramp every viewer of that GZAC sees, and no
         // plan data, so any verified user may read it.
         api("GET", "$pdca/accent-colors", requirement = anyUser)
-        api("PUT", "$pdca/plandetails/{}", slot = { c, v ->
-            val plan = uuid(v[0])
-            when {
-                c.body?.has("streefEinddatum") == true -> vast(listOf(plan))
-                // Clearing the display status puts the plan back in concept
-                // as much as choosing the concept status does.
-                c.body?.get("weergaveStatus")?.isNull == true -> vast(listOf(plan))
-                else -> listOfNotNull(c.body.optionalText("weergaveStatus")?.let { SlotWijziging(plan, weergaveStatus = it) })
-            }
-        }, requirement = planInPath)
+        api("PUT", "$pdca/plandetails/{}", requirement = planInPath)
+        api("GET", "$pdca/configuratie/{}", requirement = anyUser)
         api("GET", "$pdca/voortgangstatussen", "planUuid") { c, _ ->
             if (c.query["planUuid"] == null) Requirement.AnyUser else scope.plans(listOf(uuid(c.query["planUuid"])))
         }
         api("GET", "$pdca/doeldetails", "planUuid", requirement = planInQuery)
-        api("PUT", "$pdca/doeldetails/{}", slot = { c, v ->
-            if (c.body?.has("streefEinddatum") == true) vast(scope.plansOfDoelen(listOf(uuid(v[0])))) else emptyList()
-        }) { c, v ->
+        api("PUT", "$pdca/doeldetails/{}") { c, v ->
             scope.plans(scope.plansOfDoelen(listOf(uuid(v[0]))) + optionalUuids(c.body.optionalText("planUuid")))
         }
         api("GET", "$pdca/instrumentdetails", "planUuid", requirement = planInQuery)
@@ -235,12 +216,19 @@ class DataAccessPolicy(private val scope: PlanScope) {
         api("PATCH", "$pdca/instrumenten/ingepland/{}", slot = ingeplandInPathVast, requirement = ingeplandInPath)
         api("POST", "$pdca/instrumenten/ingepland/{}/aanvragen", slot = ingeplandInPathVast, requirement = ingeplandInPath)
         api("DELETE", "$pdca/instrumenten/ingepland/{}", slot = ingeplandInPathVast, requirement = ingeplandInPath)
+        api("GET", "$pdca/instrumenten", "planUuid", requirement = planInQuery)
         api("POST", "$pdca/instrumenten/{}/starten", requirement = instrumentInPath)
-        api("POST", "$pdca/instrumenten/{}/afronden", requirement = instrumentInPath)
-        api("POST", "$pdca/instrumenten/{}/afbreken", requirement = instrumentInPath)
-        api("DELETE", "$pdca/doelen/{}", slot = doelInPathVast, requirement = doelInPath)
+        api("POST", "$pdca/doelen", slot = { c, _ -> vast(listOf(uuid(c.body.text("planUuid")))) }, requirement = planInBody)
+        api("PATCH", "$pdca/doelen/{}", slot = doelInPathVast, requirement = doelInPath)
+        api("POST", "$pdca/doelen/{}/starten", requirement = doelInPath)
+        api("POST", "$pdca/doelen/{}/afronden", slot = doelInPathVast, requirement = doelInPath)
         api("POST", "$pdca/doelen/{}/afbreken", slot = doelInPathVast, requirement = doelInPath)
-        api("PUT", "$pdca/plannen/{}/hoofddoel", slot = planInPathVast, requirement = planInPath)
+        api("DELETE", "$pdca/doelen/{}", slot = doelInPathVast, requirement = doelInPath)
+        api("PATCH", "$pdca/plannen/{}", slot = planInPathVast, requirement = planInPath)
+        api("PUT", "$pdca/plannen/{}/positie", slot = planInPathVast, requirement = planInPath)
+        api("POST", "$pdca/plannen/{}/vaststellen", requirement = planInPath)
+        api("POST", "$pdca/plannen/{}/pauzeren", requirement = planInPath)
+        api("POST", "$pdca/plannen/{}/hervatten", requirement = planInPath)
         api("GET", "$pdca/plannen/{}/afsluitcheck", requirement = planInPath)
         api("POST", "$pdca/plannen/{}/afronden", requirement = planInPath)
         api("POST", "$pdca/plannen/{}/afbreken", requirement = planInPath)
@@ -293,19 +281,11 @@ class DataAccessPolicy(private val scope: PlanScope) {
         fun isSafePath(path: String): Boolean =
             SAFE_PATH.matches(path) && path.split('/').drop(1).none { it == "." || it == ".." }
 
-        /** The plan fields the bundles edit on the register directly; status changes are use cases. */
-        val PLAN_FIELDS = setOf("notitie")
-
-        /** The fields of a doel the bundles create (a subdoel under the plan's hoofddoel). */
-        val NEW_DOEL_FIELDS = setOf("plannenUuids", "persoonUuid", "doeltypeUuid", "titel", "beschrijving", "startdatum", "hoofdDoel")
-
         /**
-         * The doel fields the bundles edit directly: its texts, its doeltype,
-         * its planned startdatum and completing it; never its plan, persoon
-         * or hoofddoel.
+         * The hoofddoel fields the bundles edit on the register directly: its
+         * omschrijving (the plan's notitie) with Open Plan's reason of change.
          */
-        val DOEL_FIELDS = setOf("titel", "beschrijving", "doeltypeUuid", "startdatum", "status", "resultaat", "einddatum", "toelichtingResultaat")
-        val DOEL_STATUSES = setOf("afgerond")
+        val HOOFDDOEL_FIELDS = setOf("omschrijving", "redenWijziging")
 
         private fun onlyFields(body: JsonNode?, allowed: Set<String>) {
             if (body == null || !body.isObject) throw PlanScope.denied()

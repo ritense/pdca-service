@@ -28,12 +28,12 @@ class PdcaUrnTest {
         assertEquals("urn:pdca:brp:persoon:999993653", PdcaUrn.persoon("999993653").toString())
         assertEquals("urn:pdca:objecten:object:binnenhof-001", PdcaUrn.registerObject("binnenhof-001").toString())
         assertEquals("urn:pdca:openklant:klant:999993653", PdcaUrn.klant("999993653").toString())
-        assertEquals("urn:pdca:profielen:persoonsprofiel:999993653", PdcaUrn.persoonsprofiel("999993653").toString())
         assertEquals("urn:pdca:openproduct:producttype:JOBCOACH", PdcaUrn.producttype("JOBCOACH").toString())
-        assertEquals(
-            "urn:pdca:gzac:dossier:instrument-verzoek:0c5f6c2e-1111-4a5b-9a3e-123456789abc",
-            PdcaUrn.dossier("instrument-verzoek", "0c5f6c2e-1111-4a5b-9a3e-123456789abc").toString()
-        )
+        val uuid = UUID.fromString("0c5f6c2e-1111-4a5b-9a3e-123456789abc")
+        assertEquals("urn:pdca:openproduct:product:$uuid", PdcaUrn.product(uuid).toString())
+        assertEquals("urn:pdca:openproduct:facetwaarde:$uuid", PdcaUrn.facetwaarde(uuid).toString())
+        assertEquals("urn:pdca:openklant:klantcontact:$uuid", PdcaUrn.contactmoment(uuid).toString())
+        assertEquals("urn:pdca:gzac:dossier:uuid:$uuid", PdcaUrn.dossier(uuid.toString()).toString())
         assertEquals(
             "urn:pdca:openorganisatie:medewerker:30000000-0000-0000-0000-000000000021",
             PdcaUrn.medewerker(UUID.fromString("30000000-0000-0000-0000-000000000021"))
@@ -44,19 +44,28 @@ class PdcaUrnTest {
     @Test
     fun `parses what it formats`() {
         PdcaUrn.Kind.entries.forEach { kind ->
-            val urn = PdcaUrn(kind, if (kind == PdcaUrn.Kind.DOSSIER) "key:doc" else "id-1")
+            val urn = PdcaUrn(kind, if (kind == PdcaUrn.Kind.DOSSIER) "uuid:doc" else "id-1")
             assertEquals(urn, PdcaUrn.parse(urn.toString()))
         }
     }
 
     @Test
-    fun `a dossier URN carries both route parts`() {
-        val urn = PdcaUrn.parse("urn:pdca:gzac:dossier:instrument-verzoek:abc-123")
+    fun `a dossier URN carries the document id`() {
+        val urn = PdcaUrn.parse("urn:pdca:gzac:dossier:uuid:abc-123")
 
         assertEquals(PdcaUrn.Kind.DOSSIER, urn?.kind)
-        assertEquals("instrument-verzoek" to "abc-123", urn?.dossier())
+        assertEquals("abc-123", urn?.dossier())
         assertNull(PdcaUrn.parse("urn:pdca:gzac:dossier:zonder-document")?.dossier())
+        assertNull(PdcaUrn.parse("urn:pdca:gzac:dossier:uuid:")?.dossier())
         assertNull(PdcaUrn.persoon("1").dossier())
+    }
+
+    @Test
+    fun `a product URN carries the product uuid`() {
+        val uuid = UUID.randomUUID()
+
+        assertEquals(uuid, PdcaUrn.parse(PdcaUrn.product(uuid).toString())?.uuid())
+        assertNull(PdcaUrn.producttype("JOBCOACH").uuid())
     }
 
     @Test

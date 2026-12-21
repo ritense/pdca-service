@@ -69,6 +69,7 @@ describe("nl.ritense.openplan@4", () => {
       ["create", {resource: "doeltype", body: {}}],
       ["update", {resource: "positietype", uuid: UUID, body: {}}],
       ["delete", {resource: "evaluatie", uuid: UUID}],
+      ["get", {resource: "evaluatie", uuid: UUID}],
     ] as const) {
       const {out, calls} = call(operation, payload);
       expect(out, `${operation} ${payload.resource}`).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});

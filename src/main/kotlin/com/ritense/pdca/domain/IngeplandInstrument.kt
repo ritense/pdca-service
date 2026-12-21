@@ -26,9 +26,9 @@ import java.util.UUID
 
 /**
  * An ingepland instrument (ARCHITECTURE §6.2): a product chosen for a
- * subdoel that is not requested yet. There is no verzoek, dossier or Open
- * Plan instrument behind it; once [startdatum] has come and the plan is past
- * concept, the verzoek is filed and the row is deleted. One per doel and
+ * subdoel that is not requested yet. There is no verzoek, dossier or product
+ * behind it; once [startdatum] has come and the plan is vastgesteld, the
+ * verzoek is filed and the row is deleted. One per doel and
  * product ([productUrn], the key verzoeken and instruments carry too).
  */
 @Entity

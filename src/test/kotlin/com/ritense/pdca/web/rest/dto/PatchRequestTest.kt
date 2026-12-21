@@ -42,7 +42,7 @@ class PatchRequestTest {
     fun `clearing the plan case type of a case configuration turns an intake back into a plan case type`() {
         val intake = PhaseConfig(
             caseDefinitionKey = "renovatie-intake",
-            planStatussen = "[\"Concept\"]",
+            subdoelMapping = "{\"Werk\":[\"Nazorg\"]}",
             prefillMapping = "{\"titel\":\"/planTitel\"}",
             planCaseDefinitionKey = "binnenhof-renovatie"
         )
@@ -55,6 +55,18 @@ class PatchRequestTest {
         assertNull(updated.planCaseDefinitionKey)
         assertNull(updated.prefillMapping)
         assertEquals("[]", updated.voortgangStatussen)
-        assertEquals("[\"Concept\"]", updated.planStatussen, "absent keeps")
+        assertEquals("{\"Werk\":[\"Nazorg\"]}", updated.subdoelMapping, "absent keeps")
+    }
+
+    @Test
+    fun `the configuratie naam of a plan case type is stored trimmed, and blank clears it`() {
+        val plan = PhaseConfig(caseDefinitionKey = "inwonerplan", configuratieNaam = "Inwonerplan")
+
+        fun apply(json: String) = objectMapper.readValue<UpdatePhaseConfigRequest>(json).applyTo(plan).configuratieNaam
+
+        assertEquals("Werk en inkomen", apply("""{"configuratieNaam":"  Werk en inkomen "}"""))
+        assertNull(apply("""{"configuratieNaam":"  "}"""))
+        assertNull(apply("""{"configuratieNaam":null}"""))
+        assertEquals("Inwonerplan", apply("""{"voortgangStatussen":"[]"}"""), "absent keeps")
     }
 }

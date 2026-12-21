@@ -19,6 +19,7 @@ package com.ritense.pdca.service
 import com.ritense.pdca.domain.ContactmomentDetails
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
 import com.ritense.pdca.web.rest.dto.ContactmomentRequest
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
@@ -30,15 +31,23 @@ import java.util.UUID
 
 /**
  * Creating and rescheduling a contactmoment of a plan from the plan tabs:
- * the klantcontact in Open Klant ([KlantcontactService]) plus its overlay
- * row. Open Klant is written first; the overlay row is saved afterwards, so
- * no transaction spans the register call.
+ * the klantcontact in Open Klant ([KlantcontactService]), its overlay row
+ * and its evaluatie in Open Plan ([EvaluatieService]: `gepland` for a
+ * planned contactmoment, `behaald` for one that took place). Open Klant is
+ * written first and the overlay row afterwards, so no transaction spans a
+ * register call. An evaluatie that Open Plan refuses, or that cannot be
+ * made (no configuratie or evaluatietype for the case type), is logged and
+ * left to the next step of that contactmoment (a reschedule or the evaluation session),
+ * which creates it when it is missing.
  */
 @Service
 class ContactmomentService(
     private val klantcontactService: KlantcontactService,
-    private val contactmomentDetailsRepository: ContactmomentDetailsRepository
+    private val contactmomentDetailsRepository: ContactmomentDetailsRepository,
+    private val evaluatieService: EvaluatieService
 ) {
+
+    private val log = LoggerFactory.getLogger(javaClass)
 
     /** A new contactmoment (took place or planned) of a plan. */
     fun create(request: ContactmomentRequest): ContactmomentDetails {
@@ -50,7 +59,7 @@ class ContactmomentService(
                 inhoud = request.verslag
             )
         )
-        return contactmomentDetailsRepository.save(
+        val details = contactmomentDetailsRepository.save(
             ContactmomentDetails(
                 contactmomentUuid = klantcontactUuid,
                 planUuid = request.planUuid,
@@ -59,6 +68,14 @@ class ContactmomentService(
                 actiepunten = request.actiepunten
             )
         )
+        evaluatie(klantcontactUuid) {
+            if (request.afgerond) {
+                evaluatieService.vastleggen(request.planUuid, klantcontactUuid, request.datum)
+            } else {
+                evaluatieService.planIn(request.planUuid, klantcontactUuid, request.datum)
+            }
+        }
+        return details
     }
 
     /**
@@ -85,7 +102,17 @@ class ContactmomentService(
             geplandeDatum = datum
         )
         klantcontactService.reschedule(contactmomentUuid, plaatsgevondenOp(datum))
-        return contactmomentDetailsRepository.save(details)
+        val opgeslagen = contactmomentDetailsRepository.save(details)
+        evaluatie(contactmomentUuid) { evaluatieService.verzet(opgeslagen.planUuid, contactmomentUuid, datum) }
+        return opgeslagen
+    }
+
+    private fun evaluatie(contactmomentUuid: UUID, stap: () -> Unit) {
+        try {
+            stap()
+        } catch (e: ResponseStatusException) {
+            log.warn("Evaluatie of contactmoment {} not written to Open Plan: {}", contactmomentUuid, e.reason)
+        }
     }
 
     companion object {

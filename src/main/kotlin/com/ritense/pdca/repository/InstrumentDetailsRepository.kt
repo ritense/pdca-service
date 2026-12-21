@@ -18,6 +18,7 @@ package com.ritense.pdca.repository
 
 import com.ritense.pdca.domain.InstrumentDetails
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
 import org.springframework.stereotype.Repository
 import java.util.UUID
 
@@ -25,4 +26,8 @@ import java.util.UUID
 interface InstrumentDetailsRepository : JpaRepository<InstrumentDetails, UUID> {
     fun findByPlanUuid(planUuid: UUID): List<InstrumentDetails>
     fun deleteByPlanUuid(planUuid: UUID)
+
+    /** The plans with an instrument that has no resultaat yet (still gepland or gestart). */
+    @Query("select distinct d.planUuid from InstrumentDetails d where d.resultaat is null")
+    fun findPlansMetOpenInstrumenten(): List<UUID>
 }

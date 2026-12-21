@@ -17,6 +17,7 @@
 package com.ritense.pdca.registers
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.ritense.pdca.config.PdcaProperties
 import com.ritense.pdca.plugin.GzacAccess
@@ -62,17 +63,19 @@ import kotlin.test.fail
  * side is the `RegisterSpec` allowlist in `plugins/<key>/src/<key>.ts`.
  * Every (resource, operation) the app uses must be allowed, with only the
  * query parameters a resource restricts itself to, and the plugins allow
- * nothing the app does not use.
+ * nothing the app does not use. A resource lives under the same API path
+ * on both sides ([Register.apiPathOf]).
  */
 class RegisterContractFootprintTest {
 
-    private val objectMapper = jacksonObjectMapper()
+    /** Like the app's ObjectMapper, it writes the dates of register bodies. */
+    private val objectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
 
     /** One contract call: its resource, operation and query parameter names. */
     private data class Use(val resource: String, val operation: String, val queryKeys: Set<String>, val by: String)
 
-    /** A resource of a plugin's allowlist. */
-    private data class Rule(val operations: Set<String>, val queryKeys: Set<String>?)
+    /** A resource of a plugin's allowlist; [apiPath] when it is not under the register's own API path. */
+    private data class Rule(val operations: Set<String>, val queryKeys: Set<String>?, val apiPath: String? = null)
 
     @Test
     fun `every register call of the app is allowed by its plugin, and the plugins allow nothing more`() {
@@ -80,6 +83,10 @@ class RegisterContractFootprintTest {
         val proxyUses = proxyUses()
         Register.entries.forEach { register ->
             val spec = pluginSpec(register)
+            spec.forEach { (resource, rule) ->
+                assertEquals(register.apiPathOf(resource), rule.apiPath ?: register.apiPath, "API path of '$resource' in plugins/${register.key}")
+            }
+            register.resourceApiPaths.keys.forEach { assertTrue(it in spec, "plugins/${register.key} serves '$it'") }
             val used = gatewayUses[register].orEmpty() + proxyUses[register].orEmpty()
             assertTrue(used.isNotEmpty(), "the app uses ${register.contract}")
             used.forEach { use ->
@@ -182,7 +189,7 @@ class RegisterContractFootprintTest {
 
     /**
      * The `resources` of `plugins/<key>/src/<key>.ts`: one line per
-     * resource, `name: {operations: [...], queryKeys?: [...]}`. A line in
+     * resource, `name: {operations: [...], queryKeys?: [...], apiPath?: "..."}`. A line in
      * the block this does not read fails the test, so a format change shows
      * up here instead of passing silently.
      */
@@ -192,11 +199,13 @@ class RegisterContractFootprintTest {
         assertTrue(source.contains("apiPath: \"${register.apiPath}\""), "plugins/${register.key} covers ${register.apiPath}")
         val block = Regex("""resources:\s*\{\n(.*?)\n\s*},""", RegexOption.DOT_MATCHES_ALL).find(source)?.groupValues?.get(1)
             ?: fail("plugins/${register.key}: no resources block")
-        val line = Regex("""^\s*"?([a-z][a-z-]*)"?:\s*\{operations:\s*\[([^\]]*)](?:,\s*queryKeys:\s*\[([^\]]*)])?},?\s*$""")
+        val line = Regex(
+            """^\s*"?([a-z][a-z-]*)"?:\s*\{operations:\s*\[([^\]]*)](?:,\s*queryKeys:\s*\[([^\]]*)])?(?:,\s*apiPath:\s*"([^"]+)")?},?\s*$"""
+        )
         return block.lines().filter { it.isNotBlank() }.associate { text ->
             val match = line.matchEntire(text) ?: fail("plugins/${register.key}: unreadable resource line '$text'")
-            val (name, operations, queryKeys) = match.destructured
-            name to Rule(strings(operations), queryKeys.takeIf { it.isNotBlank() }?.let(::strings))
+            val (name, operations, queryKeys, apiPath) = match.destructured
+            name to Rule(strings(operations), queryKeys.takeIf { it.isNotBlank() }?.let(::strings), apiPath.takeIf { it.isNotBlank() })
         }
     }
 

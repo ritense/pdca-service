@@ -16,16 +16,15 @@
 
 package com.ritense.pdca.security
 
-import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.repository.ActionRepository
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
 import com.ritense.pdca.repository.DocumentAanvraagRepository
-import com.ritense.pdca.repository.DoelDetailsRepository
 import com.ritense.pdca.repository.EvaluationSessionRepository
 import com.ritense.pdca.repository.IngeplandInstrumentRepository
-import com.ritense.pdca.repository.InstrumentDetailsRepository
 import com.ritense.pdca.repository.InvolvedPartyRepository
 import com.ritense.pdca.repository.PlanDetailsRepository
+import com.ritense.pdca.service.InstrumentLifecycleService
+import com.ritense.pdca.service.PlanStructuur
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ResponseStatusException
@@ -45,24 +44,24 @@ sealed interface Requirement {
 
 /**
  * Resolves the plan data a call addresses to the GZAC dossier(s) that guard
- * it: plan → its plan dossier (`plan_details.dossier_id`); doel, instrument,
- * contactmoment, actie, betrokkene, evaluation and document request → their
- * plan(s) through the overlay, falling back to Open Plan for a doel or
- * instrument without overlay row. A target that does not resolve to a
+ * it: plan → its plan dossier (`plan_details.dossier_id`); subject, positie,
+ * (sub)doel, instrument, contactmoment, actie, betrokkene, evaluation and
+ * document request → their plan(s) through the overlay, falling back to the
+ * registers for a positie, (sub)doel or instrument without overlay row
+ * ([PlanStructuur]). A target that does not resolve to a
  * dossier is refused (403): no dossier, no access.
  */
 @Component
 class PlanScope(
     private val planDetailsRepository: PlanDetailsRepository,
-    private val doelDetailsRepository: DoelDetailsRepository,
-    private val instrumentDetailsRepository: InstrumentDetailsRepository,
     private val contactmomentDetailsRepository: ContactmomentDetailsRepository,
     private val actionRepository: ActionRepository,
     private val involvedPartyRepository: InvolvedPartyRepository,
     private val evaluationSessionRepository: EvaluationSessionRepository,
     private val documentAanvraagRepository: DocumentAanvraagRepository,
     private val ingeplandInstrumentRepository: IngeplandInstrumentRepository,
-    private val openPlanGateway: OpenPlanGateway
+    private val planStructuur: PlanStructuur,
+    private val instrumentLifecycleService: InstrumentLifecycleService
 ) {
 
     fun dossier(documentId: String?): Requirement.Dossiers =
@@ -75,31 +74,21 @@ class PlanScope(
         )
     }
 
+    /** The plans of these doelen or subdoelen. */
     fun plansOfDoelen(doelUuids: Collection<UUID>): Set<UUID> {
         if (doelUuids.isEmpty()) throw denied()
-        return doelUuids.toSet().flatMap { doelUuid ->
-            doelDetailsRepository.findById(doelUuid).orElse(null)?.let { listOf(it.planUuid) }
-                ?: openPlanGateway.findDoel(doelUuid)?.plannen?.map { it.uuid }?.takeIf { it.isNotEmpty() }
-                ?: throw denied()
-        }.toSet()
+        return doelUuids.toSet().map { planStructuur.planVanDoel(it) ?: throw denied() }.toSet()
     }
 
-    fun plansOfInstrument(instrumentUuid: UUID): Set<UUID> =
-        instrumentDetailsRepository.findById(instrumentUuid).orElse(null)?.let { setOf(it.planUuid) }
-            ?: openPlanGateway.findInstrument(instrumentUuid)?.doelen?.map { it.uuid }?.takeIf { it.isNotEmpty() }
-                ?.let { plansOfDoelen(it) }
-            ?: throw denied()
+    /** The plan of an instrument (a product uuid). */
+    fun plansOfInstrument(productUuid: UUID): Set<UUID> =
+        setOf(instrumentLifecycleService.planVan(productUuid) ?: throw denied())
 
-    /**
-     * A new doel of [planUuid] must belong to that plan's persoon (the
-     * overlay's `persoonUuid`), and its [hoofdDoel], if any, must be a doel
-     * of the same plan; 403 otherwise.
-     */
-    fun requireNewDoelFits(planUuid: UUID, persoonUuid: UUID, hoofdDoel: UUID?) {
-        val details = planDetailsRepository.findById(planUuid).orElse(null) ?: throw denied()
-        if (details.persoonUuid != persoonUuid) throw denied()
-        if (hoofdDoel != null && plansOfDoelen(listOf(hoofdDoel)) != setOf(planUuid)) throw denied()
-    }
+    /** The plan of a subject, from the overlay's subject index. */
+    fun planOfSubject(subjectUuid: UUID): UUID = planStructuur.planVanSubject(subjectUuid) ?: throw denied()
+
+    /** The plan of a positie, through its subject. */
+    fun planOfPositie(positieUuid: UUID): UUID = planStructuur.planVanPositie(positieUuid) ?: throw denied()
 
     /** The contactmoment's plan from its overlay row; null when it has none yet. */
     fun planOfContactmoment(contactmomentUuid: UUID): UUID? =

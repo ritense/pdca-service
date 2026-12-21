@@ -81,7 +81,10 @@ data class EvaluationChangeRequest(
  * a cancelled evaluation is never shown to colleagues, so one that changed a
  * locked part of the plan cannot be cancelled.
  *
- * Starting and completing call Open Klant; those calls run outside any
+ * Completing also records the conversation as an evaluatie in Open Plan
+ * ([EvaluatieService]) with the posities, doelen and subdoelen it changed.
+ *
+ * Starting and completing call the registers; those calls run outside any
  * transaction, and only the repository work around them is transactional.
  */
 @Service
@@ -93,6 +96,7 @@ class EvaluationSessionService(
     private val klantcontactService: KlantcontactService,
     private val documentAanvraagService: DocumentAanvraagService,
     private val planNamenService: PlanNamenService,
+    private val evaluatieService: EvaluatieService,
     private val transactionTemplate: TransactionTemplate
 ) {
 
@@ -270,7 +274,36 @@ class EvaluationSessionService(
             repository.save(session)
         }!!
         requested?.let { documentAanvraagService.startProcess(it) }
+        legEvaluatieVast(completed, contactmomentUuid, plaatsgevondenOp.toLocalDate())
         return completed
+    }
+
+    /**
+     * The evaluatie of the conversation in Open Plan, after the overlay
+     * commit: `behaald` on [datum], with the posities, doelen and subdoelen
+     * the session changed and, when there is no gespreksverslag, its
+     * toelichting. A refusal of Open Plan, or a case type without a
+     * configuratie or evaluatietype, is logged and does not undo the
+     * completion: the conversation and its changes are recorded already.
+     */
+    private fun legEvaluatieVast(session: EvaluationSession, contactmomentUuid: UUID, datum: LocalDate) {
+        val wijzigingen = changeRepository.findBySessionIdInOrderByCreatedAt(listOf(session.id))
+        fun van(type: EvaluationSubjectType) = wijzigingen.filter { it.subjectType == type }.map { it.subjectUuid }
+        try {
+            evaluatieService.vastleggen(
+                session.planUuid,
+                contactmomentUuid,
+                datum,
+                EvaluatieService.Onderwerpen(
+                    posities = van(EvaluationSubjectType.POSITIE),
+                    doelen = van(EvaluationSubjectType.HOOFDDOEL),
+                    subdoelen = van(EvaluationSubjectType.SUBDOEL)
+                ),
+                omschrijving = session.geenVerslagToelichting?.takeIf { session.geenVerslag }?.let { "Geen gespreksverslag: $it" }
+            )
+        } catch (e: ResponseStatusException) {
+            log.warn("Evaluatie of session {} not recorded in Open Plan: {}", session.id, e.reason)
+        }
     }
 
     /**

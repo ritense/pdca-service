@@ -24,10 +24,10 @@ import java.time.LocalDateTime
 import java.util.UUID
 
 /**
- * PDCA configuration per GZAC case definition: plan display statuses, the
- * voortgangsstatussen of doelen, the positietypen register, which subdoeltypen
- * belong under which hoofddoeltype, the intake prefill mapping and the intake
- * -> plan case type reference.
+ * PDCA configuration per GZAC case definition: the Open Plan configuratie of
+ * its plans, the voortgangsstatussen of doelen, which subdoeltypen belong
+ * under which hoofddoeltype, the intake prefill mapping and the intake ->
+ * plan case type reference.
  */
 @Entity
 @Table(name = "phase_config")
@@ -38,9 +38,14 @@ data class PhaseConfig(
     @Column(name = "case_definition_key", nullable = false, unique = true)
     val caseDefinitionKey: String,
 
-    /** JSON array of configurable plan display statuses (Concept, Vastgesteld, ...). */
-    @Column(name = "plan_statussen", columnDefinition = "TEXT")
-    var planStatussen: String? = null,
+    /**
+     * Plan case types only: the name of the Open Plan configuratie of this
+     * case type's plans. Its doeltypen, subdoeltypen, positietypen and
+     * evaluatietypen are the ones a plan of this case type may use; resolved
+     * by name at runtime, so no environment-specific uuid is stored.
+     */
+    @Column(name = "configuratie_naam")
+    var configuratieNaam: String? = null,
 
     /**
      * JSON array of [VoortgangStatusOptie] ({code, naam, betekenis}), in
@@ -51,23 +56,14 @@ data class PhaseConfig(
     var voortgangStatussen: String? = null,
 
     /**
-     * JSON array of positietypen (inwoner-/objectposities) for this domein.
-     * The positie of a plan must come from this register; free text
-     * is rejected when the register is configured.
-     */
-    @Column(name = "positie_typen", columnDefinition = "TEXT")
-    var positieTypen: String? = null,
-
-    /**
      * JSON object: hoofddoeltype name -> array of subdoeltype names that may
      * be chosen under it, e.g. {"Duurzaam aan het werk": ["Nazorg en borging"]}.
      * Keyed by name, like every other doeltype reference in the intake chain
      * (DMN output, task forms, prefill). A hoofddoel without an entry scopes
      * nothing: all subdoeltypen stay available.
      *
-     * The register has no relation between two doeltypen, so this catalog
-     * lives here; it moves into the register's Configuratie once Open Plan
-     * models "subdoeltypen kunnen bij meerdere doeltypen horen".
+     * The register has no relation between a doeltype and its subdoeltypen
+     * (both only belong to the configuratie), so this catalog lives here.
      */
     @Column(name = "subdoel_mapping", columnDefinition = "TEXT")
     var subdoelMapping: String? = null,

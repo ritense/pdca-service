@@ -36,6 +36,9 @@ import java.util.UUID
 @Repository
 interface PlanIntakeRepository : JpaRepository<PlanIntake, String> {
 
+    /** Whether an intake other than [intakeDossierId] holds this plan. */
+    fun existsByPlanUuidAndIntakeDossierIdNot(planUuid: UUID, intakeDossierId: String): Boolean
+
     /** Reserves the intake (status IN_AANMAAK, unclaimed) unless it has a row already; 1 when this call inserted it. */
     @Transactional
     @Modifying

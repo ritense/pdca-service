@@ -16,7 +16,6 @@
 
 package com.ritense.pdca.web.rest.dto
 
-import com.ritense.pdca.domain.UitvoeringsStatus
 import java.time.LocalDate
 import java.util.Optional
 import java.util.UUID
@@ -35,24 +34,19 @@ fun <T> Optional<T>?.patch(current: T?): T? = if (this == null) current else orE
 
 /** Edits of an existing plan's overlay row; the row itself is created by the intake (ARCHITECTURE §6.1). */
 data class PlanDetailsRequest(
-    val weergaveStatus: Optional<String>? = null,
-    val beginPositie: Optional<String>? = null,
-    val subdoelgroep: Optional<String>? = null,
-    val streefEinddatum: Optional<LocalDate>? = null
+    val subdoelgroep: Optional<String>? = null
 )
 
+/** Edits of a (sub)doel: voortgang and sortering in the overlay, the notes in Open Plan. */
 data class DoelDetailsRequest(
     val planUuid: UUID? = null,
-    val uitvoeringsStatus: UitvoeringsStatus? = null,
-    /** Code of one of the plan's voortgangsstatussen; only for a doel that is actief in Open Plan. */
+    /** Code of one of the plan's voortgangsstatussen; only for a (sub)doel that is gepland or gestart in Open Plan. */
     val voortgangStatus: Optional<String>? = null,
-    /** Interne toelichting of the voortgang. */
+    /** Interne toelichting of the voortgang (`notitieIntern` in Open Plan). */
     val interneNotitie: Optional<String>? = null,
-    /** Externe toelichting of the voortgang. */
+    /** Externe toelichting of the voortgang (`notitieExtern` in Open Plan). */
     val externeNotitie: Optional<String>? = null,
-    val sortering: Int? = null,
-    /** Beoogde einddatum of a subdoel: not before today, not after the plan's streefEinddatum. */
-    val streefEinddatum: Optional<LocalDate>? = null
+    val sortering: Int? = null
 )
 
 /**
@@ -75,6 +69,7 @@ data class ContactmomentDatumRequest(
 
 data class InstrumentDetailsRequest(
     val planUuid: UUID? = null,
+    /** Hours spent, kept in the product's `verbruiksobject` in Open Product. */
     val urenBesteed: Optional<Int>? = null,
     /** 1 (no effect) through 5 (very effective). */
     val effectiviteitScore: Optional<Int>? = null,

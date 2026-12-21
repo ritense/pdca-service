@@ -32,5 +32,6 @@
     <include file="config/liquibase/025-ingepland-instrument.xml"/>
     <include file="config/liquibase/026-evaluatie-zonder-gespreksverslag.xml"/>
     <include file="config/liquibase/027-betrokkene-medewerker.xml"/>
+    <include file="config/liquibase/028-open-plan-v1.xml"/>
 
 </databaseChangeLog>

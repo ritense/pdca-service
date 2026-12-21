@@ -195,11 +195,12 @@ A few steps in the GZAC admin; the PDCA side provisions itself.
 Start an intake dossier (`intake-werk-participatie` or `renovatie-intake`;
 their defaults form a complete demo) and complete its tasks. The last task,
 "Plan aanmaken (PDCA)", is the `create-plan` form, prefilled from the intake:
-submitting it creates the plan, its plan dossier and the requested
-instruments' verzoeken; each instrument appears in the plan once its own
-instrument dossier has created it. The intake's *Aangemaakt plan* widget
-leads to the plan dossier, whose tabs Planoverzicht, Doelen and
-Evaluaties are the PDCA bundles.
+submitting it creates the plan in concept with its plan dossier, and plans
+the intake's instruments. The intake's *Aangemaakt plan* widget leads to the
+plan dossier, whose tabs Planoverzicht, Doelen and Evaluaties are the PDCA
+bundles. Once the plan is established (*vastgesteld*), each instrument is
+requested from its startdatum and appears in the plan when its own
+instrument dossier has created it, as a product in Open Product.
 
 On the Evaluaties tab, "Start evaluatie" opens the evaluation in GZAC's side
 panel. Completing it records the contactmoment and has GZAC make the
@@ -355,7 +356,12 @@ tags the seeded producttypen with the facettype `doelcategorie`. With
   (`nl.ritense.openproduct@3`, which adds the producten of the Producten
   API), accept the changed footprint of the PDCA manifest and check that the
   bindings moved to the new contracts; the Open Product API user needs
-  `read_and_write` on the instrument producttypen.
+  `read_and_write` on the instrument producttypen. Import the case
+  definitions `instrument-verzoek.zip` 1.4.0 (the instrument is a product,
+  no instrumenttype), `intake-werk-participatie.zip` 1.5.0 and
+  `renovatie-intake.zip` 1.7.0 (no dienstverlening or planstatus), and set
+  the Open Plan configuratie of every plan case type in PDCA Beheer
+  (`configuratieNaam`; the dev seed sets it for the two demo case types).
 
 - **Signed host contract** — the app refuses unsigned calls from GZAC and
   direct browser calls. An existing GZAC registration keeps working only
@@ -385,7 +391,7 @@ tags the seeded producttypen with the facettype `doelcategorie`. With
 - **Instruments wait for the plan** — no verzoek is filed while a plan is
   in concept: plan creation plans the intake's instruments instead of
   requesting them, and the app requests each one from its startdatum once
-  the plan is past concept (a job that runs every minute).
+  the plan is vastgesteld (a job that runs every minute).
 - **Intakes 1.3.0 and 1.5.0** — import `intake-werk-participatie.zip`
   1.3.0 and `renovatie-intake.zip` 1.5.0: a startdatum per subdoel, which
   plan creation takes over, and demo defaults with every subdoel's dates in

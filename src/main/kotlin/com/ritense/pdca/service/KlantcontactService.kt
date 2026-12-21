@@ -16,7 +16,7 @@
 
 package com.ritense.pdca.service
 
-import com.ritense.pdca.domain.PdcaUrn
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.registers.openklant.MaakKlantcontact
 import com.ritense.pdca.registers.openklant.NewBetrokkene
 import com.ritense.pdca.registers.openklant.NewKlantcontact
@@ -28,6 +28,7 @@ import com.ritense.pdca.registers.openklant.KlantcontactUpdate
 import com.ritense.pdca.registers.openklant.UuidRef
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.registers.openplan.Plan
+import com.ritense.pdca.repository.PlanDetailsRepository
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
@@ -71,7 +72,7 @@ data class Klantcontact(
  * A contactmoment of a plan is created in one call (`maak-klantcontact`):
  *
  *  - the klantcontact itself: kanaal "gesprek", onderwerp "Evaluatie: <plan
- *    titel>", its inhoud (the klantbeeld entry: an agenda or notitie, or
+ *    naam>", its inhoud (the klantbeeld entry: an agenda or notitie, or
  *    the gespreksverslag as far as it fits, see [klantbeeldInhoud]),
  *    confidential, in Dutch;
  *    `indicatieContactGelukt` true when it took place, null while planned;
@@ -92,7 +93,8 @@ data class Klantcontact(
 @Service
 class KlantcontactService(
     private val openKlantGateway: OpenKlantGateway,
-    private val openPlanGateway: OpenPlanGateway
+    private val openPlanGateway: OpenPlanGateway,
+    private val planDetailsRepository: PlanDetailsRepository
 ) {
 
     companion object {
@@ -110,7 +112,8 @@ class KlantcontactService(
     fun create(contact: NewContactmoment): UUID {
         val inhoud = checkedInhoud(contact.inhoud)
         val plan = openPlanGateway.getPlan(contact.planUuid)
-        val bsn = PdcaUrn.parse(plan.domeinregister)?.takeIf { it.kind == PdcaUrn.Kind.PERSOON }?.id
+        val bsn = planDetailsRepository.findById(contact.planUuid).orElse(null)
+            ?.takeIf { it.subjectType == SubjectSoort.PERSON }?.subjectSleutel
 
         return openKlantGateway.maakKlantcontact(
             MaakKlantcontact(
@@ -154,7 +157,7 @@ class KlantcontactService(
     /**
      * Records a planned klantcontact of a plan as having taken place at
      * [plaatsgevondenOp], with [inhoud] (the klantbeeld entry of the
-     * gespreksverslag) and the onderwerp of the plan's current titel.
+     * gespreksverslag) and the onderwerp of the plan's current naam.
      */
     fun completePlanned(
         klantcontactUuid: UUID,
@@ -208,7 +211,7 @@ class KlantcontactService(
         codeSoortObjectId = "uuid"
     )
 
-    private fun onderwerp(plan: Plan): String = "Evaluatie: ${plan.titel ?: "Plan"}".take(ONDERWERP_MAX_LENGTH)
+    private fun onderwerp(plan: Plan): String = "Evaluatie: ${plan.naam ?: "Plan"}".take(ONDERWERP_MAX_LENGTH)
 
     private fun format(moment: OffsetDateTime): String =
         moment.withOffsetSameInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS)

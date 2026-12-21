@@ -16,39 +16,25 @@
 
 package com.ritense.pdca.service
 
-import com.ritense.pdca.repository.PlanDetailsRepository
+import com.ritense.pdca.registers.openplan.OpenPlanGateway
+import com.ritense.pdca.registers.openplan.PlanStatus
 import org.springframework.stereotype.Component
 import java.util.UUID
 
 /**
- * Whether a plan is still in concept (ARCHITECTURE §6.7): the concept status
- * is the first display status of the plan's case type (the status a new
- * plan gets), [STANDAARD_CONCEPT] when the case type has none; a plan
- * without display status is in concept. Concept decides the plan lock and
- * whether instruments may be requested (§6.2).
+ * Whether a plan is still in concept (ARCHITECTURE §6.7): its Open Plan
+ * status is `concept`. Concept decides the plan lock and whether instruments
+ * may be requested (§6.2).
  */
 @Component
-class PlanConcept(
-    private val planDetailsRepository: PlanDetailsRepository,
-    private val phaseConfigService: PhaseConfigService
-) {
+class PlanConcept(private val openPlanGateway: OpenPlanGateway) {
 
-    /** A plan's concept status and whether the plan is in it. */
-    data class Concept(val status: String, val inConcept: Boolean)
+    /** Whether the plan is in concept; null for a plan Open Plan does not know. */
+    fun van(planUuid: UUID): Boolean? = openPlanGateway.findPlan(planUuid)?.isConcept
 
-    /** The plan's concept status and whether it is in it; null for a plan without overlay row. */
-    fun van(planUuid: UUID): Concept? {
-        val details = planDetailsRepository.findById(planUuid).orElse(null) ?: return null
-        val status = details.caseDefinitionKey?.let { phaseConfigService.getPlanStatussen(it)?.firstOrNull() } ?: STANDAARD_CONCEPT
-        val huidig = details.weergaveStatus?.takeIf { it.isNotBlank() }
-        return Concept(status, huidig == null || huidig.equals(status, ignoreCase = true))
-    }
+    /** Whether the plan is in concept; an unknown plan is not. */
+    fun inConcept(planUuid: UUID): Boolean = van(planUuid) == true
 
-    /** Whether the plan is in concept; a plan without overlay row is not. */
-    fun inConcept(planUuid: UUID): Boolean = van(planUuid)?.inConcept == true
-
-    companion object {
-        /** The concept status of a case type without configured display statuses (also the UI's fallback). */
-        const val STANDAARD_CONCEPT = "Concept"
-    }
+    /** Whether the plan is vastgesteld (not in concept, paused or closed); an unknown plan is not. */
+    fun vastgesteld(planUuid: UUID): Boolean = openPlanGateway.findPlan(planUuid)?.status == PlanStatus.VASTGESTELD
 }

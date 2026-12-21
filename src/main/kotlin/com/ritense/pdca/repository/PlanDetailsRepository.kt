@@ -25,5 +25,6 @@ import java.util.UUID
 interface PlanDetailsRepository : JpaRepository<PlanDetails, UUID> {
     fun findByDossierId(dossierId: String): PlanDetails?
     fun findByIntakeDossierId(intakeDossierId: String): List<PlanDetails>
-    fun findByPersoonUuidAndCaseDefinitionKey(persoonUuid: UUID, caseDefinitionKey: String): List<PlanDetails>
+    fun findBySubjectSleutelAndCaseDefinitionKey(subjectSleutel: String, caseDefinitionKey: String): List<PlanDetails>
+    fun findBySubjectUuid(subjectUuid: UUID): PlanDetails?
 }

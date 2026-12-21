@@ -19,17 +19,18 @@ package com.ritense.pdca.service
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.ritense.pdca.domain.PdcaUrn
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.registers.objecten.NewObject
 import com.ritense.pdca.registers.objecten.NewObjectRecord
 import com.ritense.pdca.registers.objecten.ObjectenGateway
-import com.ritense.pdca.registers.openplan.Doel
-import com.ritense.pdca.registers.openplan.Instrument
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.registers.openplan.Plan
-import com.ritense.pdca.registers.openplan.STATUS_ACTIEF
+import com.ritense.pdca.registers.openplan.PlanStatus
+import com.ritense.pdca.registers.openplan.Subdoel
 import com.ritense.pdca.registers.openproduct.Actie
 import com.ritense.pdca.registers.openproduct.OpenProductGateway
 import com.ritense.pdca.registers.openproduct.ProductType
+import com.ritense.pdca.repository.PlanDetailsRepository
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -49,19 +50,20 @@ import java.util.concurrent.locks.ReentrantLock
  *
  * Which products can be requested, and how, lives in Open Product: a
  * producttype that carries an actie named [START_ACTIE] can be requested
- * for a doel. This is the only way an instrument gets into a plan, and it
- * happens only for a plan past concept ([PlanConcept]): before that, and for
- * a later startdatum, the product is ingepland and requested on its date
- * ([IngeplandInstrumentService]). Requesting one files a **verzoek**: an object in the
- * Objecten API of the objecttype named in that actie, with the plan, doel,
- * subject, producttype and the instrument's startdatum as its data. GZAC's Verzoek plugin picks the
- * object up (through Open Notificaties) and starts the instrument dossier
- * `instrument-verzoek`, which manages the instrument in Open Plan through the
- * plugin actions aanmaak-instrument and update-instrument
- * ([InstrumentActionService]). The app creates nothing in the plan and
- * keeps no record of the request: the verzoek is in the Objecten API, the
- * dossier in GZAC, and the instrument's `zaak` field in Open Plan points at
- * the dossier.
+ * for a subdoel. This is the only way an instrument gets into a plan, and it
+ * happens only for a vastgesteld plan: before that, and for a later
+ * startdatum, the product is ingepland and requested on its date
+ * ([IngeplandInstrumentService]). Requesting one files a **verzoek**: an
+ * object in the Objecten API of the objecttype named in that actie, with the
+ * plan, subdoel (`doelUuid`), subject, producttype and the instrument's
+ * startdatum as its data. GZAC's Verzoek plugin picks the object up (through
+ * Open Notificaties) and starts the instrument dossier `instrument-verzoek`,
+ * which creates and ends the instrument — a product in Open Product listed
+ * in the subdoel's `producten` — through the plugin actions
+ * aanmaak-instrument and update-instrument ([InstrumentActionService]). The
+ * app creates nothing in the plan and keeps no record of the request: the
+ * verzoek is in the Objecten API, the dossier in GZAC, and the product's
+ * aanvraag zaak points at the dossier.
  *
  * A producttype whose actie has type `formulier` needs data the plan does
  * not hold: the app does not file the verzoek itself but puts the same data
@@ -74,9 +76,10 @@ import java.util.concurrent.locks.ReentrantLock
  * Since nobody fills in a form for a job, such a product cannot be
  * ingepland ([aanvraagbaar] with `voorInplannen`).
  *
- * A verzoek is **open** as long as its instrument has not appeared: per doel
- * and product, the verzoeken outnumber the instruments with a dossier as
- * `zaak` ([openVerzoeken], oldest verzoeken matched first). The plan page
+ * A verzoek is **open** as long as its instrument has not appeared: per
+ * subdoel and producttype, the verzoeken outnumber the products the subdoel
+ * lists of that producttype ([openVerzoeken], oldest verzoeken matched
+ * first). The plan page
  * shows open verzoeken as "Aangevraagd", and [start] refuses a second
  * request for a doel and product while one is open (409), so a slow or
  * broken notification route never leads to duplicates. The check and the
@@ -93,16 +96,17 @@ import java.util.concurrent.locks.ReentrantLock
  * `objecttypeVersion` (the objecttype of the verzoek, for `api`) or
  * `prefillObjecttype` and `prefillObjecttypeVersion` (the objecttype of the
  * prefill object, for `formulier`); every other static entry is copied into
- * the verzoek data; and `variabelen` maps, per source `plan`, `doel` or
- * `producttype`, a field of the verzoek data onto a value of that register
- * object (its path, e.g. `$.uuid`).
+ * the verzoek data; and `variabelen` maps, per source `plan`, `doel` (the
+ * subdoel) or `producttype`, a field of the verzoek data onto a value of
+ * that register object (its path, e.g. `$.uuid`).
  */
 @Service
 class InstrumentAanvraagService(
     private val openPlanGateway: OpenPlanGateway,
     private val openProductGateway: OpenProductGateway,
     private val objectenGateway: ObjectenGateway,
-    private val planConcept: PlanConcept,
+    private val planStructuur: PlanStructuur,
+    private val planDetailsRepository: PlanDetailsRepository,
     private val objectMapper: ObjectMapper
 ) {
 
@@ -120,9 +124,6 @@ class InstrumentAanvraagService(
 
         /** Producttype parameter with the start status of the instrument (actief or gepland). */
         const val START_STATUS_PARAMETER = "startStatus"
-
-        /** Producttype parameter with the Open Plan instrumenttype (name or uuid) of the instrument. */
-        const val INSTRUMENTTYPE_PARAMETER = "instrumenttype"
 
         /** Query parameter of an Open Formulieren form with the uuid of its prefill object. */
         private const val PREFILL_PARAMETER = "initial_data_reference"
@@ -227,7 +228,7 @@ class InstrumentAanvraagService(
         aangevraagdDoor: String?
     ): Uitkomst {
         val (doel, plan) = lopend(doelUuid)
-        if (planConcept.inConcept(plan.uuid)) {
+        if (plan.isConcept) {
             throw ResponseStatusException(
                 HttpStatus.CONFLICT,
                 "Het plan is nog een concept; een instrument wordt pas aangevraagd als het plan is vastgesteld"
@@ -248,20 +249,22 @@ class InstrumentAanvraagService(
         }
     }
 
-    /** The doel and its plan, both still actief; 409 otherwise. */
-    fun lopend(doelUuid: UUID): Pair<Doel, Plan> {
-        val doel = openPlanGateway.getDoel(doelUuid)
-        val planUuid = doel.plannen.firstOrNull()?.uuid
-            ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Doel $doelUuid hangt niet onder een plan")
+    /**
+     * The subdoel and its plan: the subdoel gepland or gestart, the plan in
+     * concept (refused by the caller) or vastgesteld; 409 otherwise.
+     */
+    fun lopend(subdoelUuid: UUID): Pair<Subdoel, Plan> {
+        val subdoel = openPlanGateway.getSubdoel(subdoelUuid)
+        val planUuid = planStructuur.planVanDoel(subdoelUuid)
+            ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Subdoel $subdoelUuid hangt niet onder een plan")
         val plan = openPlanGateway.getPlan(planUuid)
-        if (doel.status != STATUS_ACTIEF || plan.status != STATUS_ACTIEF) {
-            throw ResponseStatusException(
-                HttpStatus.CONFLICT,
-                if (plan.status != STATUS_ACTIEF) "Het plan is ${plan.status}; er kan geen instrument meer worden aangevraagd"
-                else "Het doel is ${doel.status}; er kan geen instrument meer onder worden aangevraagd"
-            )
+        if (plan.status != PlanStatus.CONCEPT && plan.status != PlanStatus.VASTGESTELD) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "Het plan is ${plan.status}; er kan geen instrument worden aangevraagd")
         }
-        return doel to plan
+        if (!subdoel.isLopend) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "Het subdoel is ${subdoel.status}; er kan geen instrument meer onder worden aangevraagd")
+        }
+        return subdoel to plan
     }
 
     /** The URN a producttype is known by in verzoeken and instruments. */
@@ -341,7 +344,7 @@ class InstrumentAanvraagService(
     /** Files the verzoek for [doel] and [producttype]; runs under the lock of [start]. */
     private fun fileVerzoek(
         actie: StartActie,
-        doel: Doel,
+        doel: Subdoel,
         plan: Plan,
         producttypeUuid: UUID,
         producttype: ProductType,
@@ -370,7 +373,7 @@ class InstrumentAanvraagService(
      */
     private fun prepareFormulier(
         actie: StartActie,
-        doel: Doel,
+        doel: Subdoel,
         plan: Plan,
         producttypeUuid: UUID,
         producttype: ProductType,
@@ -401,7 +404,7 @@ class InstrumentAanvraagService(
     /** The verzoek's record data: `{type, bsn?, data}` with the plan, doel, subject, product and the recipe's values. */
     private fun verzoekObject(
         actie: StartActie,
-        doel: Doel,
+        doel: Subdoel,
         plan: Plan,
         producttypeUuid: UUID,
         producttype: ProductType,
@@ -413,7 +416,7 @@ class InstrumentAanvraagService(
         val planUuid = plan.uuid
         val code = producttype.code ?: producttypeUuid.toString()
         val titel = producttype.naam ?: code
-        val (subjectId, bsn) = subjectOf(plan, doel)
+        val (subjectId, bsn) = subjectOf(plan)
         val data = linkedMapOf<String, Any?>(
             "planUuid" to planUuid.toString(),
             "doelUuid" to doelUuid.toString(),
@@ -423,7 +426,6 @@ class InstrumentAanvraagService(
             "productTitel" to titel,
             "productUrn" to productUrn,
             "startStatus" to producttype.parameter(START_STATUS_PARAMETER),
-            "instrumenttype" to producttype.parameter(INSTRUMENTTYPE_PARAMETER),
             "startdatum" to startdatum.toString(),
             "aangevraagdOp" to OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS).toString(),
             "ingeplandInstrumentId" to ingeplandInstrumentId?.toString()
@@ -446,45 +448,58 @@ class InstrumentAanvraagService(
 
     // ------------------------------------------------------- open verzoeken
 
-    /** The open verzoeken of a plan, for the doelen it (still) has; oldest first. */
+    /** An instrument as the matching sees it: the subdoel that lists it and its producttype URN. */
+    data class Gekoppeld(val subdoelUuid: UUID, val productUrn: String)
+
+    /** The open verzoeken of a plan, for the subdoelen it (still) has; oldest first. */
     fun openVerzoeken(planUuid: UUID): List<OpenVerzoek> {
-        val doelen = openPlanGateway.listDoelen(planUuid).map { it.uuid }.toSet()
-        val verzoeken = verzoeken(mapOf("data__planUuid" to planUuid.toString())).filter { it.doelUuid in doelen }
+        val subdoelen = planStructuur.subdoelen(planUuid)
+        val uuids = subdoelen.map { it.uuid }.toSet()
+        val verzoeken = verzoeken(mapOf("data__planUuid" to planUuid.toString())).filter { it.doelUuid in uuids }
         if (verzoeken.isEmpty()) return emptyList()
-        val instrumenten = openPlanGateway.listInstrumentenVanDoelen(verzoeken.map { it.doelUuid }.distinct())
-        return open(verzoeken, instrumenten)
+        val metVerzoek = verzoeken.map { it.doelUuid }.toSet()
+        return open(verzoeken, subdoelen.filter { it.uuid in metVerzoek }.flatMap { gekoppeld(it) })
     }
 
-    /** All verzoeken ever filed for a doel (open or not), as read back from the Objecten API. */
+    /** All verzoeken ever filed for a subdoel (open or not), as read back from the Objecten API. */
     fun verzoekenVoor(doelUuid: UUID): List<VerzoekRecord> = verzoeken(mapOf("data__doelUuid" to doelUuid.toString()))
 
-    /** The open verzoeken of one doel, oldest first. */
+    /** The open verzoeken of one subdoel, oldest first. */
     fun openVerzoekenVoor(doelUuid: UUID): List<OpenVerzoek> {
         val verzoeken = verzoekenVoor(doelUuid)
         if (verzoeken.isEmpty()) return emptyList()
-        return open(verzoeken, openPlanGateway.listInstrumenten(doelUuid))
+        return open(verzoeken, gekoppeld(doelUuid))
     }
 
-    /** The oldest open verzoek for this doel and product, or null. */
+    /** The oldest open verzoek for this subdoel and product, or null. */
     fun openVerzoekVoor(doelUuid: UUID, productUrn: String): OpenVerzoek? {
         val verzoeken = verzoekenVoor(doelUuid).filter { it.productUrn == productUrn }
         if (verzoeken.isEmpty()) return null
-        return open(verzoeken, openPlanGateway.listInstrumenten(doelUuid)).firstOrNull()
+        return open(verzoeken, gekoppeld(doelUuid)).firstOrNull()
     }
 
+    private fun gekoppeld(subdoelUuid: UUID): List<Gekoppeld> =
+        openPlanGateway.findSubdoel(subdoelUuid)?.let { gekoppeld(it) }.orEmpty()
+
+    /** The instruments a subdoel lists, by producttype URN (one product read each). */
+    private fun gekoppeld(subdoel: Subdoel): List<Gekoppeld> =
+        InstrumentLifecycleService.productUuids(subdoel).mapNotNull { uuid ->
+            openProductGateway.findProduct(uuid)?.producttype?.let { type ->
+                Gekoppeld(subdoel.uuid, PdcaUrn.producttype(type.code ?: type.uuid.toString()).toString())
+            }
+        }
+
     /**
-     * Count-based matching: per doel and product the oldest verzoeken are
-     * fulfilled by the instruments that carry a dossier as `zaak`; the rest
-     * is open. (A verzoek does not know its dossier and an instrument not its
-     * verzoek, so counting is the only match there is.)
+     * Count-based matching: per subdoel and producttype the oldest verzoeken
+     * are fulfilled by the products the subdoel lists of that producttype;
+     * the rest is open. (A verzoek does not know its dossier and a product
+     * not its verzoek, so counting is the only match there is.)
      */
-    fun open(verzoeken: List<VerzoekRecord>, instrumenten: List<Instrument>, nu: OffsetDateTime = OffsetDateTime.now()): List<OpenVerzoek> =
+    fun open(verzoeken: List<VerzoekRecord>, instrumenten: List<Gekoppeld>, nu: OffsetDateTime = OffsetDateTime.now()): List<OpenVerzoek> =
         verzoeken.groupBy { it.doelUuid to it.productUrn }
             .flatMap { (sleutel, groep) ->
                 val (doelUuid, productUrn) = sleutel
-                val vervuld = instrumenten.count { inst ->
-                    inst.isDossierManaged && inst.product == productUrn && inst.doelen.any { it.uuid == doelUuid }
-                }
+                val vervuld = instrumenten.count { it.subdoelUuid == doelUuid && it.productUrn == productUrn }
                 groep.sortedBy { it.aangevraagdOp ?: OffsetDateTime.MIN }.drop(vervuld)
             }
             .sortedBy { it.aangevraagdOp ?: OffsetDateTime.MIN }
@@ -589,18 +604,15 @@ class InstrumentAanvraagService(
     }
 
     /**
-     * The subject of the plan from `plan.domeinregister` ([PdcaUrn] persoon
-     * or object): the id, plus the bsn when the subject is a persoon — that
-     * bsn is the verzoek's initiator. A plan without domeinregister falls
-     * back to the doel's persoon.
+     * The subject of the plan (the overlay's subject index): the bsn or
+     * object id, plus the bsn when the subject is a persoon — that bsn is the
+     * verzoek's initiator.
      */
-    private fun subjectOf(plan: Plan, doel: Doel): Pair<String?, String?> {
-        val subject = PdcaUrn.parse(plan.domeinregister)
-        val doelBsn = doel.persoon?.bsn
-        return when (subject?.kind) {
-            PdcaUrn.Kind.PERSOON -> subject.id to subject.id
-            null -> doelBsn to doelBsn
-            else -> subject.id to null
+    private fun subjectOf(plan: Plan): Pair<String?, String?> {
+        val details = planDetailsRepository.findById(plan.uuid).orElse(null) ?: return null to null
+        return when (details.subjectType) {
+            SubjectSoort.PERSON -> details.subjectSleutel to details.subjectSleutel
+            SubjectSoort.OBJECT -> details.subjectSleutel to null
         }
     }
 }

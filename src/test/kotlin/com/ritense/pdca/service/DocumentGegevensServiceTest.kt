@@ -23,6 +23,8 @@ import com.ritense.pdca.domain.EvaluationSession
 import com.ritense.pdca.domain.EvaluationSessionStatus
 import com.ritense.pdca.domain.EvaluationSubjectType
 import com.ritense.pdca.domain.InvolvedParty
+import com.ritense.pdca.domain.PlanDetails
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.registers.Adres
 import com.ritense.pdca.registers.BrpPersoon
 import com.ritense.pdca.registers.StubRegisterService
@@ -30,6 +32,7 @@ import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.registers.openplan.Plan
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
 import com.ritense.pdca.repository.InvolvedPartyRepository
+import com.ritense.pdca.repository.PlanDetailsRepository
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
@@ -43,13 +46,14 @@ class DocumentGegevensServiceTest {
 
     private val openPlan = mock(OpenPlanGateway::class.java)
     private val stubs = mock(StubRegisterService::class.java)
+    private val planDetails = InMemoryRepository(PlanDetails::class, "planUuid")
     private val betrokkenen = InMemoryRepository(InvolvedParty::class, "id")
     private val contactmomenten = InMemoryRepository(ContactmomentDetails::class, "contactmomentUuid")
     private val gzac = mock(GzacClient::class.java)
     private val medewerkers = mock(MedewerkerService::class.java)
     private val service = DocumentGegevensService(
         openPlanGateway = openPlan,
-        planNamenService = PlanNamenService(openPlan, stubs, betrokkenen.proxy(InvolvedPartyRepository::class), medewerkers, gzac),
+        planNamenService = PlanNamenService(planDetails.proxy(PlanDetailsRepository::class), stubs, betrokkenen.proxy(InvolvedPartyRepository::class), medewerkers, gzac),
         contactmomentDetailsRepository = contactmomenten.proxy(ContactmomentDetailsRepository::class),
         objectMapper = jacksonObjectMapper()
     )
@@ -62,6 +66,14 @@ class DocumentGegevensServiceTest {
         verslag = "Het gaat goed.", contactmomentUuid = contactmomentUuid
     )
 
+    /** The plan in Open Plan and its overlay row, about the inwoner with [bsn]. */
+    private fun persoonPlan(bsn: String) {
+        `when`(openPlan.findPlan(planUuid)).thenReturn(Plan(uuid = planUuid, naam = "Plan Erika"))
+        planDetails.rows[planUuid] = PlanDetails(
+            planUuid = planUuid, subjectUuid = UUID.randomUUID(), subjectType = SubjectSoort.PERSON, subjectSleutel = bsn
+        )
+    }
+
     private fun change(
         type: EvaluationSubjectType, subject: UUID, titel: String?, soort: String,
         van: String? = null, naar: String? = null, toelichting: String? = null
@@ -72,7 +84,7 @@ class DocumentGegevensServiceTest {
 
     @Test
     fun `the evaluatieverslag carries plan, evaluation, changes per onderdeel and actiepunten`() {
-        `when`(openPlan.findPlan(planUuid)).thenReturn(Plan(uuid = planUuid, titel = "Plan Erika", domeinregister = "urn:pdca:brp:persoon:111222333"))
+        persoonPlan("111222333")
         `when`(stubs.persoon("111222333")).thenReturn(
             BrpPersoon("111222333", "Erika de Goede", "", "", "", Adres("", "", "", ""), "", emptyList())
         )
@@ -92,7 +104,8 @@ class DocumentGegevensServiceTest {
                 change(EvaluationSubjectType.SUBDOEL, subdoel, "Werk", "VOORTGANG", "Op koers", "Let op", "Ziek geweest"),
                 change(EvaluationSubjectType.INSTRUMENT, instrument, null, "INSTRUMENT_GESTART"),
                 change(EvaluationSubjectType.SUBDOEL, subdoel, "Werk vinden", "INTERNE_NOTITIE", naar = "Alleen voor collega's"),
-                change(EvaluationSubjectType.SUBDOEL, subdoel, "Werk vinden", "EXTERNE_NOTITIE", "oud", "Gesprek gepland")
+                change(EvaluationSubjectType.SUBDOEL, subdoel, "Werk vinden", "EXTERNE_NOTITIE", "oud", "Gesprek gepland"),
+                change(EvaluationSubjectType.POSITIE, UUID.randomUUID(), "Werkfit", "POSITIE", "Werkfit", "Werkzoekend")
             )
         )
 
@@ -111,7 +124,8 @@ class DocumentGegevensServiceTest {
             listOf(
                 mapOf("onderdeel" to "Subdoel: Werk vinden", "omschrijving" to "Voortgang: Op koers → Let op", "toelichting" to "Ziek geweest"),
                 mapOf("onderdeel" to "Subdoel: Werk vinden", "omschrijving" to "Externe notitie: Gesprek gepland", "toelichting" to ""),
-                mapOf("onderdeel" to "Instrument", "omschrijving" to "Instrument gestart", "toelichting" to "")
+                mapOf("onderdeel" to "Instrument", "omschrijving" to "Instrument gestart", "toelichting" to ""),
+                mapOf("onderdeel" to "Positie: Werkfit", "omschrijving" to "Positie: Werkfit → Werkzoekend", "toelichting" to "")
             ),
             gegevens["wijzigingen"]
         )
@@ -120,7 +134,7 @@ class DocumentGegevensServiceTest {
 
     @Test
     fun `an inwoner the registers have no record of is named as in the plan dossier`() {
-        `when`(openPlan.findPlan(planUuid)).thenReturn(Plan(uuid = planUuid, titel = "Plan Erika", domeinregister = "urn:pdca:brp:persoon:342357955"))
+        persoonPlan("342357955")
         `when`(gzac.getDocument("plan-dossier")).thenReturn(mapOf("content" to mapOf("naam" to "Erika de Goede")))
 
         val plan = service.evaluatieverslag(session, emptyList())["plan"] as Map<*, *>
@@ -180,7 +194,7 @@ class DocumentGegevensServiceTest {
         assertEquals("Voortgang: Op koers → Let op", omschrijving("VOORTGANG", "Op koers", "Let op"))
         assertEquals("Subdoel toegevoegd: Werk", omschrijving("SUBDOEL_TOEGEVOEGD", null, "Werk"))
         assertEquals("Casemanager: Mila → leeg", omschrijving("CASEMANAGER", "Mila", ""))
-        assertEquals("Planstatus: Vastgesteld", omschrijving("WEERGAVESTATUS", "Vastgesteld", "Vastgesteld"))
+        assertEquals("Status plan: Vastgesteld", omschrijving("PLAN_STATUS", "Vastgesteld", "Vastgesteld"))
         assertEquals("Toelichting bij hoofddoel: Nieuw", omschrijving("HOOFDDOEL_TOELICHTING", "Oud", "Nieuw"))
         assertEquals("Externe notitie verwijderd", omschrijving("EXTERNE_NOTITIE", "Oud", null))
         assertEquals("Externe toelichting: Nieuw", omschrijving("EXTERNE_TOELICHTING", "Oud", "Nieuw"))

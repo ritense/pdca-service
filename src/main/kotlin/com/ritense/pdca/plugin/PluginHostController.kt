@@ -173,19 +173,17 @@ class PluginHostController(
                 "description" to "Plan management with the PDCA cycle, backed by the Open Plan and Open Product registers.",
                 "pdca-admin.title" to "PDCA Management",
                 "action.doelUuid.label" to "Doel",
-                "action.doelUuid.help" to "UUID of the doel in Open Plan the instrument belongs to (typically doc:/doelUuid).",
+                "action.doelUuid.help" to "UUID of the subdoel in Open Plan the instrument belongs to (typically doc:/doelUuid).",
                 "action.titel.label" to "Title",
-                "action.titel.help" to "Title of the instrument in the plan (typically doc:/productTitel).",
+                "action.titel.help" to "Name of the instrument: the product naam in Open Product (typically doc:/productTitel).",
                 "action.product.label" to "Product",
                 "action.product.help" to "URN of the producttype in Open Product (typically doc:/productUrn).",
                 "action.status.label" to "Status",
-                "action.status.help" to "On creation: actief (default) or gepland; on update: afgerond or geannuleerd.",
+                "action.status.help" to "On creation: actief (default) or gepland (product gereed); on update: afgerond (verlopen) or geannuleerd (ingetrokken).",
                 "action.planUuid.label" to "Plan",
-                "action.planUuid.help" to "UUID of the plan in Open Plan (typically doc:/planUuid); without it the plan of the doel or instrument.",
-                "action.instrumenttype.label" to "Instrument type",
-                "action.instrumenttype.help" to "Name or UUID of an Open Plan instrumenttype (typically doc:/instrumenttype); without a match the register's first.",
+                "action.planUuid.help" to "UUID of the plan in Open Plan (typically doc:/planUuid); without it the plan of the subdoel or instrument.",
                 "action.instrumentUuid.label" to "Instrument",
-                "action.instrumentUuid.help" to "UUID of the instrument in Open Plan, as returned by aanmaak-instrument (typically doc:/instrumentUuid).",
+                "action.instrumentUuid.help" to "UUID of the instrument's product in Open Product, as returned by aanmaak-instrument (typically doc:/instrumentUuid).",
                 "action.resultaat.label" to "Result",
                 "action.resultaat.help" to "update-instrument: behaald or gefaald (e.g. doc:/productResultaat); actie-gereed: the result of the task (doc:/resultaat).",
                 "action.actieId.label" to "Actie",
@@ -208,19 +206,17 @@ class PluginHostController(
                 "description" to "Planbeheer met de PDCA-cyclus, op basis van de registers Open Plan en Open Product.",
                 "pdca-admin.title" to "PDCA Beheer",
                 "action.doelUuid.label" to "Doel",
-                "action.doelUuid.help" to "UUID van het doel in Open Plan waar het instrument onder komt (doorgaans doc:/doelUuid).",
+                "action.doelUuid.help" to "UUID van het subdoel in Open Plan waar het instrument onder komt (doorgaans doc:/doelUuid).",
                 "action.titel.label" to "Titel",
-                "action.titel.help" to "Titel van het instrument in het plan (doorgaans doc:/productTitel).",
+                "action.titel.help" to "Naam van het instrument: de productnaam in Open Product (doorgaans doc:/productTitel).",
                 "action.product.label" to "Product",
                 "action.product.help" to "URN van het producttype in Open Product (doorgaans doc:/productUrn).",
                 "action.status.label" to "Status",
-                "action.status.help" to "Bij aanmaken: actief (standaard) of gepland; bij bijwerken: afgerond of geannuleerd.",
+                "action.status.help" to "Bij aanmaken: actief (standaard) of gepland (product gereed); bij bijwerken: afgerond (verlopen) of geannuleerd (ingetrokken).",
                 "action.planUuid.label" to "Plan",
-                "action.planUuid.help" to "UUID van het plan in Open Plan (doorgaans doc:/planUuid); zonder het plan van het doel of instrument.",
-                "action.instrumenttype.label" to "Instrumenttype",
-                "action.instrumenttype.help" to "Naam of UUID van een instrumenttype in Open Plan (doorgaans doc:/instrumenttype); zonder overeenkomst het eerste van het register.",
+                "action.planUuid.help" to "UUID van het plan in Open Plan (doorgaans doc:/planUuid); zonder het plan van het subdoel of instrument.",
                 "action.instrumentUuid.label" to "Instrument",
-                "action.instrumentUuid.help" to "UUID van het instrument in Open Plan, zoals aanmaak-instrument die teruggaf (doorgaans doc:/instrumentUuid).",
+                "action.instrumentUuid.help" to "UUID van het product van het instrument in Open Product, zoals aanmaak-instrument die teruggaf (doorgaans doc:/instrumentUuid).",
                 "action.resultaat.label" to "Resultaat",
                 "action.resultaat.help" to "update-instrument: behaald of gefaald (bv. doc:/productResultaat); actie-gereed: het resultaat van de taak (doc:/resultaat).",
                 "action.actieId.label" to "Actie",
@@ -316,8 +312,8 @@ class PluginHostController(
         ),
         // BPMN-bindable action handlers, executed by PluginActionController.
         // The instrument dossier (gzac/case-definitions/instrument-verzoek,
-        // ARCHITECTURE §6.2) uses the first two to manage the instrument in
-        // Open Plan itself; the document process (documentProces) the next
+        // ARCHITECTURE §6.2) uses the first two to manage the instrument (a
+        // product in Open Product) itself; the document process (documentProces) the next
         // two to fetch a document's data and hand the document back (those
         // answer with process variables, the `variables` channel, not
         // outputs); the building block pdca-taak (gzac/bouwblokken, §6.8)
@@ -326,17 +322,17 @@ class PluginHostController(
             mapOf(
                 "key" to "aanmaak-instrument",
                 "title" to "Instrument aanmaken",
-                "description" to "Maakt een instrument onder een lopend doel aan in Open Plan, met het " +
-                    "aanroepende dossier als zaakverwijzing, en geeft de instrumentUuid terug als " +
+                "description" to "Maakt een instrument onder een lopend subdoel aan: een product in Open Product " +
+                    "met het aanroepende dossier als aanvraagzaak, gekoppeld aan het subdoel in Open Plan. " +
+                    "Geeft de instrumentUuid (het product) terug als " +
                     "resultaat (via een result mapping in het dossierdocument te zetten). Veilig om " +
                     "te herhalen: een eerder door dit dossier aangemaakt instrument wordt teruggegeven.",
                 "activityTypes" to listOf("SERVICE_TASK_START"),
                 "properties" to listOf(
                     mapOf("key" to "doelUuid", "type" to "string", "required" to true),
                     mapOf("key" to "titel", "type" to "string", "required" to true),
-                    mapOf("key" to "product", "type" to "string", "required" to false),
+                    mapOf("key" to "product", "type" to "string", "required" to true),
                     mapOf("key" to "status", "type" to "string", "required" to false),
-                    mapOf("key" to "instrumenttype", "type" to "string", "required" to false),
                     mapOf("key" to "startdatum", "type" to "string", "required" to false),
                     mapOf("key" to "planUuid", "type" to "string", "required" to false)
                 ),
@@ -345,8 +341,8 @@ class PluginHostController(
             mapOf(
                 "key" to "update-instrument",
                 "title" to "Instrument bijwerken",
-                "description" to "Zet de status van een lopend instrument in Open Plan op afgerond " +
-                    "(met resultaat behaald/gefaald) of geannuleerd; een toelichting komt in " +
+                "description" to "Zet een lopend instrument in Open Product op afgerond (verlopen, met " +
+                    "resultaat behaald/gefaald) of geannuleerd (ingetrokken); resultaat en toelichting komen in " +
                     "de PDCA-overlay. Een instrument dat al die status heeft, blijft ongemoeid.",
                 "activityTypes" to listOf("SERVICE_TASK_START"),
                 "properties" to listOf(

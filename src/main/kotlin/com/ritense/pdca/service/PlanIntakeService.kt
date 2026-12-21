@@ -24,15 +24,21 @@ import com.ritense.pdca.domain.PdcaUrn
 import com.ritense.pdca.domain.PlanDetails
 import com.ritense.pdca.domain.PlanIntake
 import com.ritense.pdca.domain.PlanIntakeStatus
-import com.ritense.pdca.domain.UitvoeringsStatus
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.registers.openplan.Doel
-import com.ritense.pdca.registers.openplan.DoelType
+import com.ritense.pdca.registers.openplan.DoelStatus
+import com.ritense.pdca.registers.openplan.Doeltype
 import com.ritense.pdca.registers.openplan.NewDoel
-import com.ritense.pdca.registers.openplan.NewPersoon
 import com.ritense.pdca.registers.openplan.NewPlan
+import com.ritense.pdca.registers.openplan.NewPositie
+import com.ritense.pdca.registers.openplan.NewSubdoel
+import com.ritense.pdca.registers.openplan.NewSubject
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
-import com.ritense.pdca.registers.openplan.STATUS_ACTIEF
-import com.ritense.pdca.registers.openplan.STATUS_AFGEROND
+import com.ritense.pdca.registers.openplan.PlanStatus
+import com.ritense.pdca.registers.openplan.Positie
+import com.ritense.pdca.registers.openplan.Positietype
+import com.ritense.pdca.registers.openplan.SubjectType
+import com.ritense.pdca.registers.openplan.Subdoeltype
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
 import com.ritense.pdca.repository.DoelDetailsRepository
 import com.ritense.pdca.repository.InvolvedPartyRepository
@@ -55,20 +61,23 @@ import java.util.UUID
 
 /**
  * Creates the plan of an intake dossier (`POST /plan-intake`, ARCHITECTURE
- * §6.1): plan + doelen in Open Plan, the contactmomenten as klantcontacten in
- * Open Klant, the overlay rows and betrokkenen, the plan dossier of the plan
- * case type the intake's case configuration names, and then every intake
- * instrument as an ingepland instrument ([IngeplandInstrumentService]): it
- * is requested from its startdatum once the plan is past concept, and then
- * gets its own instrument dossier, which creates it in the plan.
+ * §6.1): in Open Plan the plan (`concept`) with its subject, the positie
+ * (the beginpositie), the hoofddoel under it and the subdoelen under that;
+ * the contactmomenten as klantcontacten in Open Klant with their evaluaties
+ * in Open Plan; the overlay rows and betrokkenen; the plan dossier of the
+ * plan case type the intake's case configuration names; and then every
+ * intake instrument as an ingepland instrument ([IngeplandInstrumentService]):
+ * it is requested from its startdatum once the plan is past concept, and
+ * then gets its own instrument dossier, which creates it.
  *
  * The call is safe to repeat and never reports a half-built plan as done:
  *
  *  1. **Validate first.** Everything that can be checked is checked before
- *     the first write ([valideer]): doeltypen, dates, field lengths against
- *     Open Plan's and Open Klant's limits, statuses, betrokkenen, the
- *     subject and the one-active-plan rule. A refusal is a 400 listing every
- *     problem.
+ *     the first write ([valideer]): the types against the Open Plan
+ *     configuratie of the plan case type, the titel (unique in Open Plan),
+ *     dates, field lengths against Open Plan's and Open Klant's limits,
+ *     statuses, betrokkenen, the subject and the one-active-plan rule. A
+ *     refusal is a 400 listing every problem.
  *  2. **Reserve.** A [PlanIntake] row keyed by the intake dossier is
  *     reserved and claimed before any register write. A second request
  *     while one works on it gets 409 "Het plan wordt al aangemaakt". The
@@ -77,12 +86,15 @@ import java.util.UUID
  *     so a request that lost its claim stops with the same 409 instead of
  *     overwriting the request that took over.
  *  3. **Build, resuming.** Each step looks up what an earlier attempt left
- *     before it creates anything (the persoon by bsn, the plan from the
- *     reservation, doelen per doeltype, contactmomenten per date/type/state,
- *     betrokkenen, the plan dossier through
+ *     before it creates anything (the plan from the reservation or by its
+ *     naam, the subject from the overlay row, the positie of the subject,
+ *     the hoofddoel of the positie, subdoelen per subdoeltype,
+ *     contactmomenten per date/state, betrokkenen, the plan dossier through
  *     [DossierLinkService.ensurePlanDossier], ingeplande instrumenten per
- *     doel and product), so a retry after a failure completes the missing
- *     steps.
+ *     subdoel and product), so a retry after a failure completes the
+ *     missing steps. The subject is recorded in the overlay right after it
+ *     is created; Open Plan cannot list a plan's subjects, so a lost answer
+ *     there leaves one unused subject behind.
  *  4. **Done.** Only then is the reservation [PlanIntakeStatus.GEREED];
  *     only a GEREED plan is reported as existing (`bestaand`).
  *
@@ -95,6 +107,7 @@ class PlanIntakeService(
     private val gzacClient: GzacClient,
     private val dossierLinkService: DossierLinkService,
     private val phaseConfigService: PhaseConfigService,
+    private val configuratieService: ConfiguratieService,
     private val planIntakeRepository: PlanIntakeRepository,
     private val planDetailsRepository: PlanDetailsRepository,
     private val doelDetailsRepository: DoelDetailsRepository,
@@ -102,6 +115,7 @@ class PlanIntakeService(
     private val involvedPartyRepository: InvolvedPartyRepository,
     private val medewerkerService: MedewerkerService,
     private val klantcontactService: KlantcontactService,
+    private val evaluatieService: EvaluatieService,
     private val instrumentAanvraagService: InstrumentAanvraagService,
     private val ingeplandInstrumentService: IngeplandInstrumentService,
     private val planOverlayService: PlanOverlayService,
@@ -113,7 +127,7 @@ class PlanIntakeService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     companion object {
-        /** Object plans get this administrative contact person (doelen require a persoon). */
+        /** The owner of the products of an object plan: an administrative contact person (a product needs a bsn). */
         const val OBJECT_CONTACT_BSN = "234567892"
 
         /** Sortering of the hoofddoel's overlay row: before every subdoel (0 and up). */
@@ -127,14 +141,22 @@ class PlanIntakeService(
 
         const val TITEL_MAX = 255
         const val TEKST_MAX = 1000
+
+        const val TITEL_BESTAAT = "er bestaat al een plan met deze titel"
+
+        /** The toelichting of a subdoel that ended without being achieved. */
+        const val NIET_BEHAALD = "Niet behaald"
     }
 
     /** A validated intake: the request with everything resolved that the steps need. */
     data class Intake(
         val request: PlanIntakeRequest,
         val planCaseDefinitionKey: String,
-        val hoofddoelType: DoelType?,
-        val subdoelTypen: List<DoelType>,
+        val positietype: Positietype?,
+        val hoofddoelType: Doeltype?,
+        val subdoelTypen: List<Subdoeltype>,
+        /** Per subdoel: its naam in Open Plan (the subdoeltype's, numbered when the type repeats). */
+        val subdoelNamen: List<String>,
         val doelStatussen: List<IntakeStatus>,
         /** Per subdoel: its own startdatum, or null for the plan's. */
         val doelStartdata: List<LocalDate?>,
@@ -143,9 +165,9 @@ class PlanIntakeService(
         val startdatum: LocalDate,
         val streefEinddatum: LocalDate?,
         val contactmomentDatums: List<LocalDate>,
-        val plantypeUuid: UUID,
-        val overkoepelendPlanUuid: UUID,
-        val bsn: String,
+        val subjectSoort: SubjectSoort,
+        /** The bsn of a persoon plan, the object id of an object plan. */
+        val subjectSleutel: String,
         /** Per instrument row: the index of its subdoel, or null when it cannot be ingepland. */
         val instrumentDoelen: List<Int?>,
         /** Per instrument row: its own startdatum, or null for its subdoel's. */
@@ -153,11 +175,11 @@ class PlanIntakeService(
         val warnings: List<String>
     )
 
-    /** Status of an intake doel: register status plus overlay uitvoeringsstatus. */
-    enum class IntakeStatus(val registerStatus: String, val uitvoeringsStatus: UitvoeringsStatus) {
-        GEPLAND(STATUS_ACTIEF, UitvoeringsStatus.GEPLAND),
-        GESTART(STATUS_ACTIEF, UitvoeringsStatus.GESTART),
-        AFGEROND(STATUS_AFGEROND, UitvoeringsStatus.GESTART)
+    /** Status of an intake subdoel, as its Open Plan status. */
+    enum class IntakeStatus(val registerStatus: String) {
+        GEPLAND(DoelStatus.GEPLAND),
+        GESTART(DoelStatus.GESTART),
+        AFGEROND(DoelStatus.BEHAALD)
     }
 
     /** This request's claim on an intake: [token] is the condition of every write of the reservation. */
@@ -272,30 +294,36 @@ class PlanIntakeService(
     fun valideer(request: PlanIntakeRequest, planCaseDefinitionKey: String): Intake {
         val fouten = mutableListOf<String>()
         val warnings = mutableListOf<String>()
+        val vandaag = LocalDate.now()
 
-        if (request.titel.trim().length > TITEL_MAX) fouten += "de titel is langer dan $TITEL_MAX tekens"
+        val titel = request.titel.trim()
+        if (titel.length > TITEL_MAX) fouten += "de titel is langer dan $TITEL_MAX tekens"
         if ((request.notitie?.length ?: 0) > TEKST_MAX) fouten += "de toelichting is langer dan $TEKST_MAX tekens"
-        request.beginPositie?.takeIf { it.isNotBlank() }?.let { positie ->
-            val register = phaseConfigService.getPositieTypen(planCaseDefinitionKey)
-            if (register != null && positie !in register) fouten += "positie '$positie' komt niet voor in het positietype-register"
-        }
-        request.weergaveStatus?.takeIf { it.isNotBlank() }?.let { status ->
-            val statussen = phaseConfigService.getPlanStatussen(planCaseDefinitionKey)
-            if (statussen != null && status !in statussen) fouten += "planstatus '$status' is niet ingesteld voor '$planCaseDefinitionKey'"
-        }
-        val startdatum = datum(request.startdatum, "startdatum", fouten) ?: LocalDate.now()
+        val startdatum = datum(request.startdatum, "startdatum", fouten) ?: vandaag
         val streefEinddatum = datum(request.streefEinddatum, "streefdatum", fouten)
+        if (streefEinddatum != null && !streefEinddatum.isAfter(startdatum)) fouten += "de streefdatum ligt niet na de startdatum"
 
-        val doeltypen = openPlanGateway.listDoeltypen()
-        val perNaam = doeltypen.associateBy { it.doelType.orEmpty() }
+        // The types come from the Open Plan configuratie of the plan case type.
+        configuratieService.configuratieUuid(planCaseDefinitionKey)
+        val positietype = request.beginPositie?.takeIf { it.isNotBlank() }?.let { naam ->
+            configuratieService.positietypen(planCaseDefinitionKey).firstOrNull { it.naam == naam }
+                ?: null.also { fouten += "positie '$naam' komt niet voor bij de positietypen van dit plantype" }
+        }
         val hoofddoelType = request.hoofddoel?.takeIf { it.isNotBlank() }?.let { naam ->
-            perNaam[naam] ?: null.also { fouten += "hoofddoel '$naam' is onbekend in het doeltype-register" }
+            configuratieService.doeltypen(planCaseDefinitionKey).firstOrNull { it.naam == naam }
+                ?: null.also { fouten += "hoofddoel '$naam' komt niet voor bij de doeltypen van dit plantype" }
         }
+        val subdoeltypen = if (request.doelen.isEmpty()) emptyList() else configuratieService.subdoeltypen(planCaseDefinitionKey)
         val subdoelTypen = request.doelen.mapNotNull { doel ->
-            perNaam[doel.doelType] ?: null.also { fouten += "subdoel '${doel.doelType}' is onbekend in het doeltype-register" }
+            subdoeltypen.firstOrNull { it.naam == doel.doelType }
+                ?: null.also { fouten += "subdoel '${doel.doelType}' komt niet voor bij de subdoeltypen van dit plantype" }
         }
+        if (request.hoofddoel.isNullOrBlank() && request.doelen.isNotEmpty()) fouten += "subdoelen vragen om een hoofddoel"
+        if (request.beginPositie.isNullOrBlank() && !request.hoofddoel.isNullOrBlank()) fouten += "een hoofddoel vraagt om een beginpositie"
+
         val doelStatussen = request.doelen.map { doel ->
             if ((doel.beschrijving?.length ?: 0) > TEKST_MAX) fouten += "de toelichting bij subdoel '${doel.doelType}' is langer dan $TEKST_MAX tekens"
+            if ((doel.toelichting?.length ?: 0) > TEKST_MAX) fouten += "de externe notitie bij subdoel '${doel.doelType}' is langer dan $TEKST_MAX tekens"
             val resultaat = doel.resultaat?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
             if (resultaat != null && resultaat !in InstrumentLifecycleService.RESULTATEN) {
                 fouten += "onbekend resultaat '$resultaat' bij subdoel '${doel.doelType}' (verwacht: behaald of gefaald)"
@@ -308,18 +336,22 @@ class PlanIntakeService(
             datum(doel.streefEinddatum, "beoogde einddatum bij subdoel '${doel.doelType}'", fouten)?.also { einddatum ->
                 // An afgerond subdoel is history: its target may lie in the past.
                 if (doelStatussen[index] == IntakeStatus.AFGEROND) return@also
-                SubdoelEinddatumValidator.violation(einddatum, streefEinddatum, LocalDate.now())?.let {
+                SubdoelEinddatumValidator.violation(einddatum, streefEinddatum, vandaag)?.let {
                     fouten += "${it.replaceFirstChar { c -> c.lowercase() }} (subdoel '${doel.doelType}')"
                 }
             }
         }
         val doelStartdata = request.doelen.mapIndexed { index, doel ->
-            datum(doel.startdatum, "startdatum bij subdoel '${doel.doelType}'", fouten)?.also { start ->
-                val einde = doelEinddata[index]
-                if (einde != null && start.isAfter(einde)) {
-                    fouten += "de startdatum ligt na de beoogde einddatum (subdoel '${doel.doelType}')"
-                }
+            val start = datum(doel.startdatum, "startdatum bij subdoel '${doel.doelType}'", fouten)
+            val begin = start ?: startdatum
+            val einde = doelEinddata[index]
+            if (einde != null && !einde.isAfter(begin)) {
+                fouten += "de beoogde einddatum ligt niet na de startdatum (subdoel '${doel.doelType}')"
             }
+            if (doelStatussen[index] == IntakeStatus.AFGEROND && begin.isAfter(vandaag)) {
+                fouten += "een afgerond subdoel kan niet in de toekomst zijn gestart (subdoel '${doel.doelType}')"
+            }
+            start
         }
 
         val contactmomentDatums = request.contactmomenten.map { cm ->
@@ -330,7 +362,7 @@ class PlanIntakeService(
             if (verslag.length > KlantcontactService.INHOUD_MAX_LENGTH) {
                 fouten += "de notitie bij een evaluatie is langer dan ${KlantcontactService.INHOUD_MAX_LENGTH} tekens"
             }
-            datum(cm.datum, "evaluatiedatum", fouten) ?: LocalDate.now()
+            datum(cm.datum, "evaluatiedatum", fouten) ?: vandaag
         }
         // Every betrokkene is a medewerker Open Organisatie knows, once per plan.
         request.betrokkenen.map { it.medewerkerUuid }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys.forEach {
@@ -342,8 +374,8 @@ class PlanIntakeService(
         if (request.subjectType == "OBJECT" && request.subjectId.isBlank()) fouten += "het object-ID ontbreekt"
 
         // Every instrument row is matched to a subdoel up front; the row
-        // names it by doeltype name, which is ambiguous when two subdoelen
-        // share a doeltype. A product is ingepland once per subdoel: a
+        // names it by subdoeltype name, which is ambiguous when two
+        // subdoelen share a type. A product is ingepland once per subdoel: a
         // second row for the same subdoel and product is dropped with a
         // warning.
         val requested = mutableSetOf<Pair<Int, String>>()
@@ -352,7 +384,7 @@ class PlanIntakeService(
             val naam = instrument.doel?.trim()?.takeIf { it.isNotEmpty() }
             val kandidaten = request.doelen.indices.filter { naam == null || request.doelen[it].doelType == naam }
             when {
-                code == null -> null.also { warnings += "Instrument zonder instrumenttype niet gepland" }
+                code == null -> null.also { warnings += "Instrument zonder producttype niet gepland" }
                 request.doelen.isEmpty() -> null.also { warnings += "Instrument '$code' niet gepland: het plan heeft geen subdoel om het aan te koppelen" }
                 naam != null && kandidaten.isEmpty() ->
                     null.also { warnings += "Instrument '$code' niet gepland: subdoel '$naam' komt niet voor in het plan" }
@@ -377,13 +409,12 @@ class PlanIntakeService(
             datum(instrument.startdatum, "startdatum bij instrument '${instrument.product?.trim().orEmpty()}'", fouten)
         }
 
-        val bsn = if (request.subjectType == "PERSON") request.subjectId.trim() else OBJECT_CONTACT_BSN
-        if (request.subjectType == "PERSON") {
-            heeftAlActiefPlan(bsn, planCaseDefinitionKey, request.documentId)?.let { fouten += it }
+        val soort = if (request.subjectType == "PERSON") SubjectSoort.PERSON else SubjectSoort.OBJECT
+        val sleutel = request.subjectId.trim()
+        if (soort == SubjectSoort.PERSON) {
+            heeftAlActiefPlan(sleutel, planCaseDefinitionKey, request.documentId)?.let { fouten += it }
         }
-        val plantypeUuid = resolvePlantype(request.dienstverlening, warnings)
-        val overkoepelendUuid = openPlanGateway.firstOverkoepelendPlan()?.uuid
-            ?: throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Open Plan mist een overkoepelend plan (draai de register-init)")
+        if (titel.isNotEmpty() && titelBezet(titel, request.documentId)) fouten += TITEL_BESTAAT
 
         if (fouten.isNotEmpty()) {
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Het plan kan niet worden aangemaakt: ${fouten.joinToString("; ")}")
@@ -391,17 +422,18 @@ class PlanIntakeService(
         return Intake(
             request = request,
             planCaseDefinitionKey = planCaseDefinitionKey,
+            positietype = positietype,
             hoofddoelType = hoofddoelType,
             subdoelTypen = subdoelTypen,
+            subdoelNamen = subdoelNamen(subdoelTypen.map { it.naam.orEmpty() }),
             doelStatussen = doelStatussen,
             doelStartdata = doelStartdata,
             doelEinddata = doelEinddata,
             startdatum = startdatum,
             streefEinddatum = streefEinddatum,
             contactmomentDatums = contactmomentDatums,
-            plantypeUuid = plantypeUuid,
-            overkoepelendPlanUuid = overkoepelendUuid,
-            bsn = bsn,
+            subjectSoort = soort,
+            subjectSleutel = sleutel,
             instrumentDoelen = instrumentDoelen,
             instrumentStartdata = instrumentStartdata,
             warnings = warnings
@@ -410,20 +442,39 @@ class PlanIntakeService(
 
     /**
      * W&P rule: an inwoner has at most one active plan per plan case type.
-     * Overlay rows give the candidates, the register status decides; the
-     * plan this intake is building does not count.
+     * Overlay rows give the candidates (the subject index), the register
+     * status decides; the plan this intake is building does not count.
      */
     private fun heeftAlActiefPlan(bsn: String, planCaseDefinitionKey: String, intakeDocumentId: String): String? {
-        val persoon = openPlanGateway.findPersoonByBsn(bsn) ?: return null
-        val actief = planDetailsRepository.findByPersoonUuidAndCaseDefinitionKey(persoon.uuid, planCaseDefinitionKey)
+        val actief = planDetailsRepository.findBySubjectSleutelAndCaseDefinitionKey(bsn, planCaseDefinitionKey)
             .filter { it.intakeDossierId != intakeDocumentId }
-            .any { openPlanGateway.findPlan(it.planUuid)?.status == STATUS_ACTIEF }
+            .any { openPlanGateway.findPlan(it.planUuid)?.let { plan -> !plan.isBeeindigd } == true }
         return if (actief) {
             "deze inwoner heeft al een actief plan van het type '$planCaseDefinitionKey'; rond dat plan eerst af of breek het af"
         } else {
             null
         }
     }
+
+    /**
+     * Plan names are unique in Open Plan. A plan with this naam is no
+     * obstacle when it is this intake's own (from its reservation) or an
+     * orphan ([wees]: an earlier attempt whose answer got lost, which the
+     * build adopts).
+     */
+    private fun titelBezet(titel: String, intakeDocumentId: String): Boolean {
+        val plan = openPlanGateway.findPlanByNaam(titel) ?: return false
+        val eigen = planIntakeRepository.findById(intakeDocumentId).orElse(null)?.planUuid
+        return plan.uuid != eigen && !wees(plan.uuid, intakeDocumentId)
+    }
+
+    /**
+     * A plan no one owns: no overlay row knows it and no other intake holds
+     * it in its reservation (that intake may still be building it).
+     */
+    private fun wees(planUuid: UUID, intakeDocumentId: String): Boolean =
+        !planDetailsRepository.existsById(planUuid) &&
+            !planIntakeRepository.existsByPlanUuidAndIntakeDossierIdNot(planUuid, intakeDocumentId)
 
     /** A date from the intake: `yyyy-MM-dd`, or a form.io date value (with time and offset) read by its date part. */
     private fun datum(waarde: String?, veld: String, fouten: MutableList<String>): LocalDate? {
@@ -441,18 +492,6 @@ class PlanIntakeService(
         return IntakeStatus.entries.firstOrNull { it.name.lowercase() == value }
     }
 
-    private fun resolvePlantype(dienstverlening: String?, warnings: MutableList<String>): UUID {
-        val plantypen = openPlanGateway.listPlantypen()
-        if (plantypen.isEmpty()) {
-            throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Open Plan mist plantypen (draai de register-init)")
-        }
-        val gekozen = dienstverlening?.let { naam -> plantypen.firstOrNull { it.type == naam } }
-        if (dienstverlening != null && gekozen == null) {
-            warnings += "Dienstverlening '$dienstverlening' onbekend; '${plantypen.first().type}' gebruikt"
-        }
-        return (gekozen ?: plantypen.first()).uuid
-    }
-
     // ---------------------------------------------------------------- steps
 
     /** The steps, each resuming what an earlier attempt left; the claim's lease is renewed before every step. */
@@ -462,15 +501,14 @@ class PlanIntakeService(
         val warnings = intake.warnings.toMutableList()
         val casemanager = request.betrokkenen.firstOrNull { it.casemanager }
 
-        val persoonUuid = ensurePersoon(intake.bsn)
-        renewClaim(claim)
         val planUuid = ensurePlan(intake, casemanager?.medewerkerUuid, claim)
         renewClaim(claim)
-        ensurePlanDetails(intake, planUuid, persoonUuid)
-        val doelen = openPlanGateway.listDoelen(planUuid).toMutableList()
-        val hoofddoelUuid = intake.hoofddoelType?.let { ensureHoofddoel(intake, it, planUuid, persoonUuid, doelen) }
+        val details = ensurePlanDetails(intake, planUuid)
         renewClaim(claim)
-        val subdoelUuids = ensureSubdoelen(intake, planUuid, persoonUuid, hoofddoelUuid, doelen)
+        val positie = intake.positietype?.let { ensurePositie(it, details) }
+        val hoofddoel = intake.hoofddoelType?.let { type -> positie?.let { ensureHoofddoel(intake, type, planUuid, it) } }
+        renewClaim(claim)
+        val subdoelUuids = hoofddoel?.let { ensureSubdoelen(intake, planUuid, it) }.orEmpty()
         renewClaim(claim)
         ensureContactmomenten(intake, planUuid)
         renewClaim(claim)
@@ -497,21 +535,10 @@ class PlanIntakeService(
         )
     }
 
-    /** Get-or-create of an Open Plan persoon by bsn. */
-    private fun ensurePersoon(bsn: String): UUID =
-        openPlanGateway.findPersoonByBsn(bsn)?.uuid
-            ?: openPlanGateway.createPersoon(
-                NewPersoon(
-                    bsn = bsn,
-                    klant = PdcaUrn.klant(bsn).toString(),
-                    persoonsprofiel = PdcaUrn.persoonsprofiel(bsn).toString()
-                )
-            ).uuid
-
     /**
-     * The plan of the reservation when it still exists; otherwise a plan of
-     * this subject and titel that no overlay row knows (one whose creation
-     * answer got lost), otherwise a new one. The uuid is recorded in the
+     * The plan of the reservation when it still exists; otherwise an orphan
+     * plan with this naam ([wees]: one whose creation answer got lost),
+     * otherwise a new one in `concept`. The uuid is recorded in the
      * reservation right away, under [claim].
      */
     private fun ensurePlan(intake: Intake, casemanager: UUID?, claim: Claim): UUID {
@@ -521,127 +548,132 @@ class PlanIntakeService(
             if (openPlanGateway.findPlan(bekend) != null) return bekend
             planOverlayService.deletePlanDetails(bekend)
         }
-        val domeinregister = if (request.subjectType == "PERSON") {
-            PdcaUrn.persoon(request.subjectId.trim()).toString()
-        } else {
-            PdcaUrn.registerObject(request.subjectId.trim()).toString()
-        }
-        val wees = openPlanGateway.listPlannenOver(domeinregister).firstOrNull { plan ->
-            plan.titel == request.titel.trim() && plan.status == STATUS_ACTIEF &&
-                planDetailsRepository.findById(plan.uuid).isEmpty
-        }
+        val naam = request.titel.trim()
+        val wees = openPlanGateway.findPlanByNaam(naam)?.takeIf { wees(it.uuid, request.documentId) }
         val planUuid = wees?.uuid?.also { log.info("Intake {} adopts plan {} from an earlier attempt", request.documentId, it) }
             ?: openPlanGateway.createPlan(
                 NewPlan(
-                    titel = request.titel.trim(),
-                    notitie = request.notitie ?: "",
-                    startdatum = "${intake.startdatum}T00:00:00Z",
-                    plantypeUuid = intake.plantypeUuid,
-                    overkoepelendPlanUuid = intake.overkoepelendPlanUuid,
-                    domeinregister = domeinregister,
-                    medewerker = PdcaUrn.medewerker(casemanager)
+                    naam = naam,
+                    omschrijving = request.notitie ?: "",
+                    status = PlanStatus.CONCEPT,
+                    startdatum = intake.startdatum,
+                    beoogdeEinddatum = intake.streefEinddatum,
+                    eigenaar = PdcaUrn.medewerker(casemanager).takeIf { it.isNotEmpty() }
                 )
             ).uuid
         if (planIntakeRepository.recordPlan(request.documentId, claim.token, planUuid, LocalDateTime.now()) != 1) throw claimLost(claim)
         return planUuid
     }
 
-    private fun ensurePlanDetails(intake: Intake, planUuid: UUID, persoonUuid: UUID) {
-        if (planDetailsRepository.existsById(planUuid)) return
+    /** The plan's overlay row, created together with the plan's subject in Open Plan. */
+    private fun ensurePlanDetails(intake: Intake, planUuid: UUID): PlanDetails {
+        planDetailsRepository.findById(planUuid).orElse(null)?.let { return it }
         val request = intake.request
-        planDetailsRepository.save(
+        val subject = openPlanGateway.createSubject(
+            when (intake.subjectSoort) {
+                SubjectSoort.PERSON -> NewSubject(
+                    planUuid = planUuid,
+                    subjecttype = SubjectType.PERSOON,
+                    bsn = intake.subjectSleutel,
+                    klant = PdcaUrn.klant(intake.subjectSleutel).toString()
+                )
+                SubjectSoort.OBJECT -> NewSubject(
+                    planUuid = planUuid,
+                    subjecttype = SubjectType.FYSIEK_OBJECT,
+                    ruimtelijkObject = PdcaUrn.registerObject(intake.subjectSleutel).toString()
+                )
+            }
+        )
+        return planDetailsRepository.save(
             PlanDetails(
                 planUuid = planUuid,
-                persoonUuid = persoonUuid,
+                subjectUuid = subject.uuid,
+                subjectType = intake.subjectSoort,
+                subjectSleutel = intake.subjectSleutel,
                 caseDefinitionKey = intake.planCaseDefinitionKey,
                 intakeDossierId = request.documentId,
-                weergaveStatus = request.weergaveStatus?.takeIf { it.isNotBlank() } ?: "Concept",
-                beginPositie = request.beginPositie?.takeIf { it.isNotBlank() },
-                subdoelgroep = request.subdoelgroep?.takeIf { it.isNotBlank() },
-                streefEinddatum = intake.streefEinddatum
+                subdoelgroep = request.subdoelgroep?.takeIf { it.isNotBlank() }
             )
         )
     }
 
+    /** The subject's positie (the beginpositie): the one an earlier attempt created, otherwise a new one. */
+    private fun ensurePositie(type: Positietype, details: PlanDetails): Positie =
+        openPlanGateway.findPositieOfSubject(details.subjectUuid)
+            ?: openPlanGateway.createPositie(
+                NewPositie(subjectUuid = details.subjectUuid, positietypeUuid = type.uuid, naam = type.naam.orEmpty())
+            )
+
     /**
-     * The hoofddoel as a real Doel (W&P hierarchy: plan -> 1 actief hoofddoel
-     * -> subdoelen): the actief doel of that type when an earlier attempt
-     * created it, otherwise a new one. It runs from the start.
+     * The hoofddoel under the positie (plan -> positie -> 1 hoofddoel ->
+     * subdoelen): the doel an earlier attempt created, otherwise a new one,
+     * named after its doeltype, with the plan's toelichting as omschrijving.
+     * It runs from the start.
      */
-    private fun ensureHoofddoel(intake: Intake, type: DoelType, planUuid: UUID, persoonUuid: UUID, doelen: MutableList<Doel>): UUID {
-        val uuid = doelen.firstOrNull { it.doeltype?.uuid == type.uuid && it.status == STATUS_ACTIEF }?.uuid
+    private fun ensureHoofddoel(intake: Intake, type: Doeltype, planUuid: UUID, positie: Positie): Doel {
+        val doel = openPlanGateway.listDoelenOfPositie(positie.uuid).firstOrNull()
             ?: openPlanGateway.createDoel(
                 NewDoel(
-                    plannenUuids = listOf(planUuid),
-                    persoonUuid = persoonUuid,
+                    positieUuid = positie.uuid,
                     doeltypeUuid = type.uuid,
-                    titel = type.doelType ?: intake.request.hoofddoel.orEmpty(),
-                    beschrijving = intake.request.notitie ?: "",
-                    startdatum = "${intake.startdatum}T00:00:00Z"
+                    naam = type.naam ?: intake.request.hoofddoel.orEmpty(),
+                    omschrijving = intake.request.notitie ?: "",
+                    status = DoelStatus.GESTART,
+                    startdatum = intake.startdatum
                 )
-            ).also { doelen += it }.uuid
-        if (!doelDetailsRepository.existsById(uuid)) {
-            doelDetailsRepository.save(
-                DoelDetails(doelUuid = uuid, planUuid = planUuid, uitvoeringsStatus = UitvoeringsStatus.GESTART, sortering = HOOFDDOEL_SORTERING)
             )
+        if (!doelDetailsRepository.existsById(doel.uuid)) {
+            doelDetailsRepository.save(DoelDetails(doelUuid = doel.uuid, planUuid = planUuid, sortering = HOOFDDOEL_SORTERING))
         }
-        return uuid
+        return doel
     }
 
     /**
-     * The subdoelen in request order (titel = name of the doeltype, startdatum
-     * its own or else the plan's), linked to the hoofddoel. Doelen an earlier
-     * attempt created are taken per doeltype in creation order, so two
-     * subdoelen of one doeltype stay two.
+     * The subdoelen in request order under the hoofddoel. A gepland subdoel
+     * gets its beoogde startdatum (its own or else the plan's), a gestart one
+     * its startdatum, an afgerond one is behaald (or, with resultaat
+     * gefaald, afgebroken as niet behaald) with today as einddatum (left out
+     * when that is its startdatum: Open Plan wants an end after the start). Subdoelen an earlier attempt created are taken per
+     * subdoeltype in creation order, so two subdoelen of one type stay two.
      */
-    private fun ensureSubdoelen(
-        intake: Intake,
-        planUuid: UUID,
-        persoonUuid: UUID,
-        hoofddoelUuid: UUID?,
-        doelen: List<Doel>
-    ): List<UUID> {
-        val beschikbaar = doelen.filter { it.uuid != hoofddoelUuid }.groupBy { it.doeltype?.uuid }
+    private fun ensureSubdoelen(intake: Intake, planUuid: UUID, hoofddoel: Doel): List<UUID> {
+        val beschikbaar = openPlanGateway.listSubdoelen(hoofddoel.uuid).groupBy { it.subdoeltype?.uuid }
             .mapValues { (_, lijst) -> lijst.toMutableList() }.toMutableMap()
+        val vandaag = LocalDate.now()
         return intake.request.doelen.mapIndexed { index, doel ->
             val type = intake.subdoelTypen[index]
             val status = intake.doelStatussen[index]
-            val afgerond = status == IntakeStatus.AFGEROND
+            val start = intake.doelStartdata[index] ?: intake.startdatum
+            val nietBehaald = status == IntakeStatus.AFGEROND &&
+                doel.resultaat?.trim()?.lowercase() == InstrumentLifecycleService.RESULTAAT_GEFAALD
             val uuid = beschikbaar[type.uuid]?.removeFirstOrNull()?.uuid
-                ?: openPlanGateway.createDoel(
-                    NewDoel(
-                        plannenUuids = listOf(planUuid),
-                        persoonUuid = persoonUuid,
-                        doeltypeUuid = type.uuid,
-                        titel = doel.doelType,
-                        beschrijving = doel.beschrijving ?: "",
-                        startdatum = "${intake.doelStartdata[index] ?: intake.startdatum}T00:00:00Z",
-                        status = status.registerStatus,
-                        hoofdDoel = hoofddoelUuid,
-                        resultaat = if (afgerond) doel.resultaat?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: "behaald" else null,
-                        einddatum = if (afgerond) "${LocalDate.now()}T00:00:00Z" else null
+                ?: openPlanGateway.createSubdoel(
+                    NewSubdoel(
+                        doelUuid = hoofddoel.uuid,
+                        subdoeltypeUuid = type.uuid,
+                        naam = intake.subdoelNamen[index],
+                        omschrijving = doel.beschrijving ?: "",
+                        status = if (nietBehaald) DoelStatus.AFGEBROKEN else status.registerStatus,
+                        beoogdeStartdatum = start.takeIf { status == IntakeStatus.GEPLAND },
+                        beoogdeEinddatum = intake.doelEinddata[index],
+                        startdatum = start.takeIf { status != IntakeStatus.GEPLAND },
+                        einddatum = vandaag.takeIf { status == IntakeStatus.AFGEROND && it.isAfter(start) },
+                        notitieExtern = doel.toelichting?.takeIf { it.isNotBlank() },
+                        toelichtingReden = NIET_BEHAALD.takeIf { nietBehaald }
                     )
                 ).uuid
             if (!doelDetailsRepository.existsById(uuid)) {
-                doelDetailsRepository.save(
-                    DoelDetails(
-                        doelUuid = uuid,
-                        planUuid = planUuid,
-                        uitvoeringsStatus = status.uitvoeringsStatus,
-                        externeNotitie = doel.toelichting,
-                        streefEinddatum = intake.doelEinddata[index],
-                        sortering = index
-                    )
-                )
+                doelDetailsRepository.save(DoelDetails(doelUuid = uuid, planUuid = planUuid, sortering = index))
             }
             uuid
         }
     }
 
     /**
-     * Contactmomenten (klantcontacten in Open Klant) + their overlay rows.
-     * Those an earlier attempt created are recognised by date and whether
-     * they took place, and counted per that key.
+     * Contactmomenten (klantcontacten in Open Klant) + their overlay rows
+     * and their evaluaties in Open Plan (gepland, or behaald for one that
+     * took place). Those an earlier attempt created are recognised by date
+     * and whether they took place, and counted per that key.
      */
     private fun ensureContactmomenten(intake: Intake, planUuid: UUID) {
         val request = intake.request
@@ -672,6 +704,7 @@ class PlanIntakeService(
                     )
                 )
             }
+            if (afgerond) evaluatieService.vastleggen(planUuid, uuid, datum) else evaluatieService.planIn(planUuid, uuid, datum)
         }
     }
 
@@ -694,8 +727,7 @@ class PlanIntakeService(
      * Every intake instrument row as an ingepland instrument, now that plan
      * and plan dossier exist, from the row's startdatum or else its
      * subdoel's (or the plan's). A row already covered — ingepland by an
-     * earlier attempt, or requested since (a plan the intake gave a display
-     * status past concept) — is not planned again, so a retry never plans
+     * earlier attempt, or requested since — is not planned again, so a retry never plans
      * twice. A row under an afgerond subdoel and a product the registers
      * refuse become a warning; a temporary failure fails the call, and the
      * retry plans what is missing. [renewClaim] renews the claim before each
@@ -735,5 +767,11 @@ class PlanIntakeService(
             }
         }
         return gedekt
+    }
+
+    /** Names for subdoelen of these types: the type's name, numbered " (2)", " (3)" when it repeats. */
+    private fun subdoelNamen(typeNamen: List<String>): List<String> {
+        val gebruikt = mutableListOf<String>()
+        return typeNamen.map { naam -> subdoelNaam(naam, gebruikt).also { gebruikt += it } }
     }
 }

@@ -19,9 +19,11 @@ package com.ritense.pdca.service
 import com.ritense.pdca.domain.Action
 import com.ritense.pdca.domain.ActionStatus
 import com.ritense.pdca.domain.Priority
-import com.ritense.pdca.registers.openplan.DoelRef
-import com.ritense.pdca.registers.openplan.Instrument
+import com.ritense.pdca.domain.PdcaUrn
+import com.ritense.pdca.registers.openplan.DoelStatus
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
+import com.ritense.pdca.registers.openplan.Subdoel
+import com.ritense.pdca.registers.openplan.UrnRef
 import com.ritense.pdca.repository.ActionRepository
 import com.ritense.pdca.repository.DoelDetailsRepository
 import org.junit.jupiter.api.Test
@@ -44,10 +46,15 @@ class ActionServiceTest {
     private val service = ActionService(acties.proxy(ActionRepository::class), mock(DoelDetailsRepository::class.java), openPlan, taken)
 
     private val doelUuid = UUID.randomUUID()
-    private val instrument = Instrument(uuid = UUID.randomUUID(), titel = "Jobcoaching", status = "actief", doelen = listOf(DoelRef(doelUuid, "actief")))
+    private val productUuid = UUID.randomUUID()
+    private val subdoel = Subdoel(
+        uuid = doelUuid,
+        status = DoelStatus.GESTART,
+        producten = listOf(UrnRef(PdcaUrn.product(productUuid).toString()))
+    )
 
     init {
-        `when`(openPlan.findInstrument(instrument.uuid)).thenReturn(instrument)
+        `when`(openPlan.findSubdoel(doelUuid)).thenReturn(subdoel)
         `when`(taken.start(anyValue())).thenAnswer { it.arguments[0] }
     }
 
@@ -81,16 +88,16 @@ class ActionServiceTest {
     }
 
     @Test
-    fun `an actie may support an instrument of its own doel`() {
-        val actie = service.create(Action(doelUuid = doelUuid, instrumentUuid = instrument.uuid, title = "Intakegesprek plannen"))
+    fun `an actie may support a product its subdoel lists`() {
+        val actie = service.create(Action(doelUuid = doelUuid, instrumentUuid = productUuid, title = "Intakegesprek plannen"))
 
-        assertEquals(instrument.uuid, acties.rows[actie.id]!!.instrumentUuid)
+        assertEquals(productUuid, acties.rows[actie.id]!!.instrumentUuid)
     }
 
     @Test
-    fun `an instrument of another doel or an unknown one is refused`() {
+    fun `a product of another subdoel or one the subdoel does not list is refused`() {
         listOf(
-            Action(doelUuid = UUID.randomUUID(), instrumentUuid = instrument.uuid, title = "Andere doel"),
+            Action(doelUuid = UUID.randomUUID(), instrumentUuid = productUuid, title = "Andere doel"),
             Action(doelUuid = doelUuid, instrumentUuid = UUID.randomUUID(), title = "Onbekend instrument")
         ).forEach { actie ->
             val fout = assertFailsWith<ResponseStatusException> { service.create(actie) }

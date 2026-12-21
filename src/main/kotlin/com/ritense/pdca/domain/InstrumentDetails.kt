@@ -18,40 +18,31 @@ package com.ritense.pdca.domain
 
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
-import jakarta.persistence.EnumType
-import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.LocalDateTime
 import java.util.UUID
 
 /**
- * PDCA voortgangsregistratie for an instrument in Open Plan
- * (pk = Open Plan instrument uuid): the fine-grained uitvoeringsstatus,
- * bestede uren, effectiviteit, the internal and external note and — when the
- * instrument is afgebroken — the mandatory reason. The register itself only
- * carries status/resultaat.
+ * PDCA registration for an instrument, a product in Open Product (pk =
+ * product uuid): the resultaat of an afgerond instrument, effectiviteit, the
+ * internal and external note and — when the instrument is afgebroken — the
+ * reason. The register carries the status, the dates and the hours spent.
  */
 @Entity
 @Table(name = "instrument_details")
 data class InstrumentDetails(
     @Id
-    @Column(name = "instrument_uuid")
+    /** The instrument: the uuid of its product in Open Product. */
+    @Column(name = "product_uuid")
     val instrumentUuid: UUID,
 
     @Column(name = "plan_uuid", nullable = false)
     val planUuid: UUID,
 
-    /**
-     * Refinement of the register status `actief`: gepland or al gestart. An
-     * actief instrument without a row is gestart as well.
-     */
-    @Enumerated(EnumType.STRING)
-    @Column(name = "uitvoerings_status", nullable = false)
-    var uitvoeringsStatus: UitvoeringsStatus = UitvoeringsStatus.GESTART,
-
-    @Column(name = "uren_besteed")
-    var urenBesteed: Int? = null,
+    /** The resultaat of an afgerond instrument: behaald or gefaald. */
+    @Column(name = "resultaat")
+    var resultaat: String? = null,
 
     /** Effectiviteit 1 (no effect) through 5 (very effective). */
     @Column(name = "effectiviteit_score")

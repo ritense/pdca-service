@@ -75,12 +75,12 @@ class DocumentGegevensService(
     fun bestandsnaam(session: EvaluationSession): String =
         "evaluatieverslag-${session.startedAt.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)}.pdf"
 
-    /** The plan's titel, and its subject and casemanager by name ([PlanNamenService]). */
+    /** The plan's naam (shown as its titel), and its subject and casemanager by name ([PlanNamenService]). */
     private fun plan(planUuid: UUID, dossierId: String): Map<String, String> {
         val plan = bestEffort("plan $planUuid") { openPlanGateway.findPlan(planUuid) }
         return linkedMapOf(
-            "titel" to plan?.titel.orEmpty(),
-            "inwoner" to planNamenService.subjectNaam(plan, dossierId).orEmpty(),
+            "titel" to plan?.naam.orEmpty(),
+            "inwoner" to planNamenService.subjectNaam(planUuid, dossierId).orEmpty(),
             "casemanager" to planNamenService.casemanagerNaam(planUuid).orEmpty()
         )
     }
@@ -139,7 +139,7 @@ class DocumentGegevensService(
         // tab do.
 
         private val SUBJECT_TYPE_LABELS = mapOf(
-            "PLAN" to "Plan", "HOOFDDOEL" to "Hoofddoel", "SUBDOEL" to "Subdoel", "INSTRUMENT" to "Instrument", "ACTIE" to "Actie"
+            "PLAN" to "Plan", "POSITIE" to "Positie", "HOOFDDOEL" to "Hoofddoel", "SUBDOEL" to "Subdoel", "INSTRUMENT" to "Instrument", "ACTIE" to "Actie"
         )
 
         private val WIJZIGING_LABELS = mapOf(
@@ -168,10 +168,8 @@ class DocumentGegevensService(
             "PRODUCT_FORMULIER_GEOPEND" to "Formulier geopend voor instrument",
             "INSTRUMENT_STARTDATUM" to "Startdatum instrument",
             "INGEPLAND_VERWIJDERD" to "Gepland instrument verwijderd",
-            "HOOFDDOEL_GEWISSELD" to "Hoofddoel gewisseld",
             "HOOFDDOEL_TOELICHTING" to "Toelichting bij hoofddoel",
             "PLAN_STATUS" to "Status plan",
-            "WEERGAVESTATUS" to "Planstatus",
             "POSITIE" to "Positie",
             "SUBDOELGROEP" to "Subdoelgroep",
             "CASEMANAGER" to "Casemanager",

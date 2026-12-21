@@ -8,7 +8,8 @@ error codes and installation are shared by the register plugins: see [`../README
 
 | Resource | Operations |
 |---|---|
-| `plan`, `positie`, `doel`, `evaluatie` | `list`, `get`, `create`, `update` |
+| `plan`, `positie`, `doel` | `list`, `get`, `create`, `update` |
+| `evaluatie` | `list`, `create`, `update` |
 | `subdoel` | `list`, `get`, `create`, `update`, `delete` |
 | `subject` | `get`, `create` |
 | `doeltype`, `subdoeltype`, `positietype`, `evaluatietype`, `configuratie` | `list` |

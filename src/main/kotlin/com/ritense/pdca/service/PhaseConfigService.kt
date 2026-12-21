@@ -73,21 +73,13 @@ class PhaseConfigService(
 
     fun updateByCaseDefinitionKey(caseDefinitionKey: String, updated: PhaseConfig): PhaseConfig {
         val existing = getByCaseDefinitionKey(caseDefinitionKey)
-        existing.planStatussen = updated.planStatussen
+        existing.configuratieNaam = updated.configuratieNaam
         existing.voortgangStatussen = normalizeVoortgangStatussen(updated.voortgangStatussen)
-        existing.positieTypen = updated.positieTypen
         existing.subdoelMapping = updated.subdoelMapping
         existing.prefillMapping = updated.prefillMapping
         existing.planCaseDefinitionKey = updated.planCaseDefinitionKey
         existing.updatedAt = LocalDateTime.now()
         return phaseConfigRepository.save(existing)
-    }
-
-    /** Configured plan display statuses, or null when unconfigured (any value allowed). */
-    fun getPlanStatussen(caseDefinitionKey: String): List<String>? {
-        val config = phaseConfigRepository.findByCaseDefinitionKey(caseDefinitionKey) ?: return null
-        val statussen = config.planStatussen?.takeIf { it.isNotBlank() } ?: return null
-        return parseJsonList(statussen).takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -149,13 +141,6 @@ class PhaseConfigService(
             .first { it !in bezet }
     }
 
-    /** Configured positietypen for the domein, or null when unconfigured (any value allowed). */
-    fun getPositieTypen(caseDefinitionKey: String): List<String>? {
-        val config = phaseConfigRepository.findByCaseDefinitionKey(caseDefinitionKey) ?: return null
-        val posities = config.positieTypen?.takeIf { it.isNotBlank() } ?: return null
-        return parseJsonList(posities).takeIf { it.isNotEmpty() }
-    }
-
     /**
      * Subdoeltypen allowed under a hoofddoeltype, by name. Null means
      * unscoped: no mapping configured, or no entry for this hoofddoel — all
@@ -166,9 +151,6 @@ class PhaseConfigService(
         val mapping = config.subdoelMapping?.takeIf { it.isNotBlank() } ?: return null
         return parseJsonMap(mapping)[hoofddoel]?.takeIf { it.isNotEmpty() }
     }
-
-    private fun parseJsonList(json: String): List<String> =
-        objectMapper.readValue(json, object : TypeReference<List<String>>() {})
 
     private fun parseVoortgangStatussen(json: String): List<VoortgangStatusOptie> =
         objectMapper.readValue(json, object : TypeReference<List<VoortgangStatusOptie>>() {})

@@ -18,10 +18,10 @@ package com.ritense.pdca.security
 
 import com.ritense.pdca.domain.EvaluationSession
 import com.ritense.pdca.domain.EvaluationSessionStatus
-import com.ritense.pdca.domain.PlanDetails
+import com.ritense.pdca.registers.openplan.OpenPlanGateway
+import com.ritense.pdca.registers.openplan.Plan
+import com.ritense.pdca.registers.openplan.PlanStatus
 import com.ritense.pdca.repository.EvaluationSessionRepository
-import com.ritense.pdca.repository.PlanDetailsRepository
-import com.ritense.pdca.service.PhaseConfigService
 import com.ritense.pdca.service.PlanConcept
 import com.ritense.pdca.service.anyValue
 import org.junit.jupiter.api.Test
@@ -40,20 +40,13 @@ import kotlin.test.assertNull
 class PlanSlotTest {
 
     private val planUuid = UUID.randomUUID()
-    private val planDetails = mock(PlanDetailsRepository::class.java)
+    private val openPlan = mock(OpenPlanGateway::class.java)
     private val sessions = mock(EvaluationSessionRepository::class.java)
-    private val phaseConfig = mock(PhaseConfigService::class.java)
-    private val slot = PlanSlot(PlanConcept(planDetails, phaseConfig), sessions)
+    private val slot = PlanSlot(PlanConcept(openPlan), sessions)
     private val wijziging = listOf(SlotWijziging(planUuid))
 
-    init {
-        `when`(phaseConfig.getPlanStatussen("inwonerplan")).thenReturn(listOf("Ontwerp", "Vastgesteld", "In uitvoering"))
-    }
-
-    private fun plan(weergaveStatus: String?, caseDefinitionKey: String? = "inwonerplan") {
-        `when`(planDetails.findById(planUuid)).thenReturn(
-            Optional.of(PlanDetails(planUuid, UUID.randomUUID(), caseDefinitionKey = caseDefinitionKey, weergaveStatus = weergaveStatus))
-        )
+    private fun plan(status: String, uuid: UUID = planUuid) {
+        `when`(openPlan.findPlan(uuid)).thenReturn(Plan(uuid = uuid, status = status))
     }
 
     /** [login] runs an evaluation of [plan], which records the locked changes it lets through. */
@@ -70,26 +63,23 @@ class PlanSlotTest {
     }
 
     @Test
-    fun `a plan in its concept status changes freely`() {
-        plan("Ontwerp")
-        slot.controleer("jan", wijziging)
+    fun `a plan in concept changes freely`() {
+        plan(PlanStatus.CONCEPT)
 
-        plan(null)
-        slot.controleer("jan", wijziging)
+        assertNull(slot.controleer("jan", wijziging))
     }
 
     @Test
-    fun `a case type without display statuses has Concept as concept status`() {
-        plan("Concept", caseDefinitionKey = "zonder-config")
-        slot.controleer("jan", wijziging)
-
-        plan("Vastgesteld", caseDefinitionKey = "zonder-config")
-        geweigerd("jan", wijziging)
+    fun `every status past concept locks the plan`() {
+        listOf(PlanStatus.VASTGESTELD, PlanStatus.PAUZE, PlanStatus.AFGEROND, PlanStatus.AFGEBROKEN).forEach {
+            plan(it)
+            geweigerd("jan", wijziging)
+        }
     }
 
     @Test
     fun `a plan past concept changes only in the user's own evaluation of it`() {
-        plan("Vastgesteld")
+        plan(PlanStatus.VASTGESTELD)
         geweigerd("jan", wijziging)
 
         evalueert("jan", UUID.randomUUID())
@@ -103,34 +93,25 @@ class PlanSlotTest {
     }
 
     @Test
-    fun `only moving the display status back to concept is locked`() {
-        plan("Vastgesteld")
-        slot.controleer("jan", listOf(SlotWijziging(planUuid, weergaveStatus = "In uitvoering")))
-        geweigerd("jan", listOf(SlotWijziging(planUuid, weergaveStatus = "ontwerp")))
-
+    fun `a call that changes several plans needs every locked one unlocked`() {
+        val ander = UUID.randomUUID()
+        plan(PlanStatus.VASTGESTELD)
+        plan(PlanStatus.CONCEPT, ander)
         evalueert("jan", planUuid)
-        slot.controleer("jan", listOf(SlotWijziging(planUuid, weergaveStatus = "Ontwerp")))
+
+        slot.controleer("jan", listOf(SlotWijziging(planUuid), SlotWijziging(ander)))
+
+        plan(PlanStatus.VASTGESTELD, ander)
+        geweigerd("jan", listOf(SlotWijziging(planUuid), SlotWijziging(ander)))
     }
 
     @Test
-    fun `a locked change the evaluation lets through is recorded on it, a free one is not`() {
-        plan("Vastgesteld")
-        val sessie = evalueert("jan", planUuid)
-
-        slot.controleer("jan", listOf(SlotWijziging(planUuid, weergaveStatus = "In uitvoering")))
-        verify(sessions, never()).markVastgesteldGewijzigd(sessie.id)
-
-        slot.controleer("jan", wijziging)
-        verify(sessions).markVastgesteldGewijzigd(sessie.id)
-    }
-
-    @Test
-    fun `the evaluation a call records its change on is returned for its release`() {
-        plan("Vastgesteld")
+    fun `a locked change the evaluation lets through is recorded on it and returned for its release`() {
+        plan(PlanStatus.VASTGESTELD)
         val sessie = evalueert("jan", planUuid)
 
         assertEquals(sessie.id, slot.controleer("jan", wijziging))
-        assertNull(slot.controleer("jan", listOf(SlotWijziging(planUuid, weergaveStatus = "In uitvoering"))))
+        verify(sessions).markVastgesteldGewijzigd(sessie.id)
 
         slot.release(sessie.id)
         verify(sessions).unmarkVastgesteldGewijzigd(sessie.id)
@@ -138,7 +119,7 @@ class PlanSlotTest {
 
     @Test
     fun `a locked change in an evaluation that recorded one already passes without its own record`() {
-        plan("Vastgesteld")
+        plan(PlanStatus.VASTGESTELD)
         val sessie = evalueert("jan", planUuid)
         `when`(sessions.markVastgesteldGewijzigd(sessie.id)).thenReturn(0)
         `when`(sessions.findById(sessie.id)).thenReturn(
@@ -150,7 +131,7 @@ class PlanSlotTest {
 
     @Test
     fun `a change in concept is not recorded on the evaluation`() {
-        plan("Ontwerp")
+        plan(PlanStatus.CONCEPT)
         evalueert("jan", planUuid)
 
         slot.controleer("jan", wijziging)
@@ -160,7 +141,7 @@ class PlanSlotTest {
 
     @Test
     fun `a locked change is refused when its evaluation ended just before`() {
-        plan("Vastgesteld")
+        plan(PlanStatus.VASTGESTELD)
         val sessie = evalueert("jan", planUuid)
         `when`(sessions.markVastgesteldGewijzigd(sessie.id)).thenReturn(0)
 
@@ -168,9 +149,10 @@ class PlanSlotTest {
     }
 
     @Test
-    fun `nothing to check without changes or without overlay row`() {
-        slot.controleer("jan", emptyList())
-        `when`(planDetails.findById(planUuid)).thenReturn(Optional.empty())
-        slot.controleer("jan", wijziging)
+    fun `nothing to check without changes or for a plan Open Plan does not know`() {
+        assertNull(slot.controleer("jan", emptyList()))
+        `when`(openPlan.findPlan(planUuid)).thenReturn(null)
+
+        assertNull(slot.controleer("jan", wijziging))
     }
 }

@@ -35,7 +35,10 @@ class IntakeServiceTest {
         `when`(gzacClient.getDocument("intake")).thenReturn(
             mapOf(
                 "definitionId" to mapOf("name" to "intake-werk-participatie"),
-                "content" to mapOf("bsn" to "999993653", "naam" to "Erika", "objectId" to "obj-1", "hoofddoel" to "Werken", "doelen" to emptyList<Any>())
+                "content" to mapOf(
+                    "bsn" to "999993653", "naam" to "Erika", "objectId" to "obj-1", "hoofddoel" to "Werken", "doelen" to emptyList<Any>(),
+                    "dienstverlening" to "Werk en inkomen", "weergaveStatus" to "Actief"
+                )
             )
         )
         `when`(phaseConfigService.findByCaseDefinitionKey("intake-werk-participatie")).thenReturn(
@@ -51,6 +54,9 @@ class IntakeServiceTest {
         // Empty lists and the object subject of a persoon intake are left out.
         assertNull(response.prefill["doelen"])
         assertNull(response.prefill["subjectIdObject"])
+        // Open Plan v1 has no plantype or display status: the plan form asks for neither.
+        assertNull(response.prefill["dienstverlening"])
+        assertNull(response.prefill["weergaveStatus"])
     }
 
     @Test

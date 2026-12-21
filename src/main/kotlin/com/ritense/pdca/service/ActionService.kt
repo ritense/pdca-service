@@ -62,16 +62,16 @@ class ActionService(
 
     /**
      * Saves a new actie and starts its GZAC task; the instrument it supports,
-     * when it names one, must be an instrument of its doel (400 otherwise).
+     * when it names one, must be a product its subdoel lists (400 otherwise).
      * When the task cannot be started the actie is removed again and the
      * failure stands. The register and GZAC calls run outside a transaction;
      * the save has its own.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     fun create(action: Action): Action {
-        action.instrumentUuid?.let { instrumentUuid ->
-            val instrument = openPlanGateway.findInstrument(instrumentUuid)
-            if (instrument == null || instrument.doelen.none { it.uuid == action.doelUuid }) {
+        action.instrumentUuid?.let { productUuid ->
+            val subdoel = openPlanGateway.findSubdoel(action.doelUuid)
+            if (subdoel == null || productUuid !in InstrumentLifecycleService.productUuids(subdoel)) {
                 throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Het gekozen instrument hoort niet bij het doel van de actie")
             }
         }

@@ -68,10 +68,8 @@ data class PlanIntakeRequest(
     @field:NotBlank(message = "Vul een titel voor het plan in")
     val titel: String,
     val notitie: String? = null,
-    val dienstverlening: String? = null,
     val hoofddoel: String? = null,
     val subdoelgroep: String? = null,
-    val weergaveStatus: String? = null,
     val beginPositie: String? = null,
     val startdatum: String? = null,
     val streefEinddatum: String? = null,

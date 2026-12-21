@@ -19,230 +19,314 @@ package com.ritense.pdca.registers.openplan
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
-import com.ritense.pdca.domain.PdcaUrn
+import java.time.LocalDate
 import java.util.UUID
 
 /*
- * Open Plan objects (Plannen API v0) as the app reads and writes them, in the
- * register's native camelCase. Dates and datetimes stay ISO strings, exactly
- * as the register sends and expects them. Read models cover every field the
- * register serializes, so a start recipe (ARCHITECTURE §6.2) can map any of them.
+ * Open Plan objects (Plannen API v1) as the app reads and writes them, in the
+ * register's native camelCase. Dates are `yyyy-MM-dd`. A plan holds one
+ * subject, the subject one positie, the positie one doel (the hoofddoel) and
+ * that doel its subdoelen; evaluaties hang under the plan.
  */
 
-@JsonIgnoreProperties(ignoreUnknown = true)
-data class Persoon(
-    val uuid: UUID,
-    val bsn: String? = null,
-    val klant: String? = null,
-    val persoonsprofiel: String? = null
-)
+/** Plan status in Open Plan. A plan is editable without an evaluation only while [CONCEPT]. */
+object PlanStatus {
+    const val CONCEPT = "concept"
+    const val VASTGESTELD = "vastgesteld"
+    const val PAUZE = "pauze"
+    const val AFGEROND = "afgerond"
+    const val AFGEBROKEN = "afgebroken"
 
-data class NewPersoon(
-    val bsn: String,
-    val klant: String,
-    val persoonsprofiel: String
-)
+    /** The end states: a plan in one of these is closed. */
+    val BEEINDIGD = setOf(AFGEROND, AFGEBROKEN)
+}
 
-@JsonIgnoreProperties(ignoreUnknown = true)
-data class PlanType(val uuid: UUID, val type: String? = null)
+/** Status of a doel, subdoel and evaluatie in Open Plan. "Niet behaald" is [AFGEBROKEN] with a toelichting. */
+object DoelStatus {
+    const val GEPLAND = "gepland"
+    const val GESTART = "gestart"
+    const val BEHAALD = "behaald"
+    const val AFGEBROKEN = "afgebroken"
 
+    /** The states in which a (sub)doel still runs. */
+    val LOPEND = setOf(GEPLAND, GESTART)
+}
+
+/** `redenWijziging` of a doel or subdoel changed after its registration. */
+const val REDEN_WIJZIGEN = "wijzigen"
+
+/** An element of a URN list (`zaken`, `contactmomenten`, `producten`, `facetten`). */
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class OverkoepelendPlan(
-    val urn: String? = null,
-    val uuid: UUID,
-    val titel: String? = null,
-    val status: String? = null,
-    val medewerker: String? = null
-)
+data class UrnRef(val urn: String)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Plan(
-    val urn: String? = null,
     val uuid: UUID,
+    val naam: String? = null,
+    val omschrijving: String? = null,
     val status: String? = null,
-    val titel: String? = null,
-    val notitie: String? = null,
-    val startdatum: String? = null,
-    val einddatum: String? = null,
-    val redenEinde: String? = null,
-    val plantype: PlanType? = null,
-    val overkoepelendPlan: OverkoepelendPlan? = null,
-    val zaak: String? = null,
-    /** The plan's subject as a URN (`PdcaUrn` persoon or object). */
-    val domeinregister: String? = null,
+    val startdatum: LocalDate? = null,
+    val einddatum: LocalDate? = null,
+    val beoogdeStartdatum: LocalDate? = null,
+    val beoogdeEinddatum: LocalDate? = null,
+    /** The plan dossier as a dossier URN (`PdcaUrn.dossier`). */
+    val tsaverwijzing: String? = null,
+    val zaken: List<UrnRef> = emptyList(),
+    /** The planned contactmomenten as contactmoment URNs. */
+    val contactmomenten: List<UrnRef> = emptyList(),
     /** The casemanager as a medewerker URN (`PdcaUrn.medewerker`); empty when there is none. */
-    val medewerker: String? = null
-)
-
-/** A plan as embedded in a doel (`doel.plannen`). */
-@JsonIgnoreProperties(ignoreUnknown = true)
-data class PlanRef(
-    val uuid: UUID,
-    val status: String? = null,
-    val titel: String? = null,
-    val notitie: String? = null,
-    val startdatum: String? = null,
-    val einddatum: String? = null,
-    val redenEinde: String? = null,
-    val zaak: String? = null,
-    val domeinregister: String? = null,
-    val medewerker: String? = null
-)
-
-data class NewPlan(
-    val titel: String,
-    val notitie: String,
-    val startdatum: String,
-    val plantypeUuid: UUID,
-    val overkoepelendPlanUuid: UUID,
-    val domeinregister: String,
-    val medewerker: String
-)
-
-data class PlanMedewerkerUpdate(val medewerker: String)
-
-/**
- * The status of a plan with its end: closed with an [einddatum] and the
- * explanation in [redenEinde], or reopened with both cleared (an explicit
- * null clears the einddatum, so nulls are sent).
- */
-@JsonInclude(JsonInclude.Include.ALWAYS)
-data class PlanStatusUpdate(val status: String, val einddatum: String?, val redenEinde: String) {
-    companion object {
-        fun einde(status: String, einddatum: String, reden: String) = PlanStatusUpdate(status, einddatum, reden)
-        fun heropend() = PlanStatusUpdate(STATUS_ACTIEF, null, "")
-    }
-}
-
-/** Register status of plannen, doelen and instrumenten. */
-const val STATUS_ACTIEF = "actief"
-const val STATUS_AFGEROND = "afgerond"
-const val STATUS_GEANNULEERD = "geannuleerd"
-
-@JsonIgnoreProperties(ignoreUnknown = true)
-data class DoelCategorie(val uuid: UUID? = null, val naam: String? = null)
-
-/**
- * A doeltype from the doeltype register. The category [HOOFDDOEL_CATEGORIE]
- * marks a hoofddoel type; every other category is a doelcategorie, matched
- * by name against the `doelcategorie` facet values of the producttypen
- * (ARCHITECTURE §6.2).
- */
-@JsonIgnoreProperties(ignoreUnknown = true)
-data class DoelType(
-    val uuid: UUID,
-    val doelType: String? = null,
-    val categorieen: List<DoelCategorie> = emptyList()
+    val eigenaar: String? = null,
+    val redenWijziging: String? = null,
+    val toelichtingReden: String? = null
 ) {
     @get:JsonIgnore
-    val isHoofddoelType: Boolean get() = categorieen.any { it.naam == HOOFDDOEL_CATEGORIE }
+    val isConcept: Boolean get() = status == PlanStatus.CONCEPT
 
-    companion object {
-        const val HOOFDDOEL_CATEGORIE = "Hoofddoel"
-    }
+    @get:JsonIgnore
+    val isBeeindigd: Boolean get() = status in PlanStatus.BEEINDIGD
 }
 
+/** A new plan; absent optional fields are left out of the request. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class NewPlan(
+    val naam: String,
+    val omschrijving: String,
+    val status: String,
+    val startdatum: LocalDate,
+    val beoogdeEinddatum: LocalDate? = null,
+    val eigenaar: String? = null,
+    val tsaverwijzing: String? = null
+)
+
+/** A partial plan update; absent fields stay as they are. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class PlanPatch(
+    val status: String? = null,
+    val einddatum: LocalDate? = null,
+    val beoogdeEinddatum: LocalDate? = null,
+    val omschrijving: String? = null,
+    val eigenaar: String? = null,
+    val tsaverwijzing: String? = null,
+    val contactmomenten: List<UrnRef>? = null,
+    val redenWijziging: String? = null,
+    val toelichtingReden: String? = null
+)
+
+/** Reopening a plan: back to [PlanStatus.VASTGESTELD] with the end cleared (an explicit null clears the einddatum). */
+@JsonInclude(JsonInclude.Include.ALWAYS)
+data class PlanHeropening(
+    val status: String = PlanStatus.VASTGESTELD,
+    val einddatum: LocalDate? = null,
+    val redenWijziging: String = "",
+    val toelichtingReden: String = ""
+)
+
+/** Subject types of Open Plan. */
+object SubjectType {
+    const val PERSOON = "persoon"
+    const val FYSIEK_OBJECT = "fysiek_object"
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Subject(
+    val uuid: UUID,
+    val plan: Plan? = null,
+    val subjecttype: String? = null,
+    val bsn: String? = null,
+    val klant: String? = null,
+    val ruimtelijkObject: String? = null
+)
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class NewSubject(
+    val planUuid: UUID,
+    val subjecttype: String,
+    val bsn: String? = null,
+    val klant: String? = null,
+    val ruimtelijkObject: String? = null
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Positietype(
+    val uuid: UUID,
+    val naam: String? = null,
+    val status: String? = null,
+    val configuraties: List<ConfiguratieRef> = emptyList()
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class ConfiguratieRef(val uuid: UUID, val naam: String? = null)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Configuratie(val uuid: UUID, val naam: String? = null, val status: String? = null)
+
+/** A subject as embedded in a positie (without its plan). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class SubjectRef(val uuid: UUID, val bsn: String? = null, val klant: String? = null, val ruimtelijkObject: String? = null)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Positie(
+    val uuid: UUID,
+    val subject: SubjectRef? = null,
+    val positietype: Positietype? = null,
+    val naam: String? = null
+)
+
+data class NewPositie(val subjectUuid: UUID, val positietypeUuid: UUID, val naam: String)
+
+data class PositiePatch(val positietypeUuid: UUID, val naam: String, val redenWijziging: String = REDEN_WIJZIGEN)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Doeltype(val uuid: UUID, val naam: String? = null, val status: String? = null)
+
+/**
+ * A subdoeltype. Its [facetten] are the `doelcategorie` facet values of Open
+ * Product as facetwaarde URNs: they scope the producttypen offered under a
+ * subdoel of this type (ARCHITECTURE §6.2).
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Subdoeltype(
+    val uuid: UUID,
+    val naam: String? = null,
+    val status: String? = null,
+    val facetten: List<UrnRef> = emptyList()
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Evaluatietype(val uuid: UUID, val naam: String? = null, val status: String? = null)
+
+/** A positie as embedded in a doel (without its subject). */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class PositieRef(val uuid: UUID, val naam: String? = null)
+
+/** The hoofddoel of a plan: the one doel under its positie. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Doel(
     val uuid: UUID,
-    val plannen: List<PlanRef> = emptyList(),
-    val doeltype: DoelType? = null,
-    val persoon: Persoon? = null,
+    val positie: PositieRef? = null,
+    val doeltype: Doeltype? = null,
+    val naam: String? = null,
+    val omschrijving: String? = null,
     val status: String? = null,
-    val titel: String? = null,
-    val beschrijving: String? = null,
-    val startdatum: String? = null,
-    val einddatum: String? = null,
-    val resultaat: String? = null,
-    val toelichtingResultaat: String? = null,
-    val hoofdDoel: UUID? = null
+    val notitieIntern: String? = null,
+    val notitieExtern: String? = null,
+    val startdatum: LocalDate? = null,
+    val einddatum: LocalDate? = null,
+    val beoogdeStartdatum: LocalDate? = null,
+    val beoogdeEinddatum: LocalDate? = null,
+    val toelichtingReden: String? = null
 )
 
-/** A status change of a doel: closing it (einddatum, resultaat, toelichting); absent fields stay as they are. */
-@JsonInclude(JsonInclude.Include.NON_NULL)
-data class DoelStatusUpdate(
-    val status: String,
-    val einddatum: String? = null,
-    val resultaat: String? = null,
-    val toelichtingResultaat: String? = null
-)
-
-data class DoelHoofddoelUpdate(val hoofdDoel: UUID)
-
-/** A new doel; absent optional fields are left out of the request. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 data class NewDoel(
-    val plannenUuids: List<UUID>,
-    val persoonUuid: UUID,
+    val positieUuid: UUID,
     val doeltypeUuid: UUID,
-    val titel: String,
-    val beschrijving: String,
-    val startdatum: String,
-    val status: String? = null,
-    val hoofdDoel: UUID? = null,
-    val resultaat: String? = null,
-    val einddatum: String? = null
+    val naam: String,
+    val omschrijving: String,
+    val status: String,
+    val startdatum: LocalDate? = null
 )
 
+/** A doel as embedded in a subdoel. */
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class InstrumentType(val uuid: UUID, val instrumentType: String? = null)
-
-/** A doel as embedded in an instrument (`instrument.doelen`). */
-@JsonIgnoreProperties(ignoreUnknown = true)
-data class DoelRef(
-    val uuid: UUID,
-    val status: String? = null,
-    val titel: String? = null,
-    val hoofdDoel: UUID? = null
-)
+data class DoelRef(val uuid: UUID, val naam: String? = null, val status: String? = null)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class Instrument(
+data class Subdoel(
     val uuid: UUID,
-    val titel: String? = null,
-    val startdatum: String? = null,
-    val einddatum: String? = null,
+    val doel: DoelRef? = null,
+    val subdoeltype: Subdoeltype? = null,
+    /** The instruments under this subdoel as product URNs (`PdcaUrn.product`). */
+    val producten: List<UrnRef> = emptyList(),
+    val naam: String? = null,
+    val omschrijving: String? = null,
     val status: String? = null,
-    /** The requested product as a producttype URN. */
-    val product: String? = null,
-    /** The instrument dossier that manages the instrument, as a dossier URN. */
-    val zaak: String? = null,
-    val resultaat: String? = null,
-    val doelen: List<DoelRef> = emptyList(),
-    val instrumenttype: InstrumentType? = null
+    val notitieIntern: String? = null,
+    val notitieExtern: String? = null,
+    val startdatum: LocalDate? = null,
+    val einddatum: LocalDate? = null,
+    val beoogdeStartdatum: LocalDate? = null,
+    val beoogdeEinddatum: LocalDate? = null,
+    val toelichtingReden: String? = null
 ) {
-    /**
-     * The instrument dossier that manages this instrument, from its `zaak`
-     * URN; null for an instrument without one. Such an instrument has one
-     * owner, its dossier: the plan page and the app's own endpoints do not
-     * close, cancel or delete it (ARCHITECTURE §6.2).
-     */
     @get:JsonIgnore
-    val dossier: Pair<String, String>? get() = PdcaUrn.parse(zaak)?.dossier()
-
-    @get:JsonIgnore
-    val isDossierManaged: Boolean get() = dossier != null
-
-    @get:JsonIgnore
-    val isActief: Boolean get() = status == STATUS_ACTIEF
+    val isLopend: Boolean get() = status in DoelStatus.LOPEND
 }
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
-data class NewInstrument(
-    val titel: String,
-    val startdatum: String,
-    val doelenUuids: List<UUID>,
-    val ontwikkelwensenUuids: List<UUID> = emptyList(),
-    val instrumenttypeUuid: UUID? = null,
-    val product: String? = null,
-    val zaak: String? = null,
-    val status: String
+data class NewSubdoel(
+    val doelUuid: UUID,
+    val subdoeltypeUuid: UUID,
+    val naam: String,
+    val omschrijving: String,
+    val status: String,
+    val beoogdeStartdatum: LocalDate? = null,
+    val beoogdeEinddatum: LocalDate? = null,
+    val startdatum: LocalDate? = null,
+    val einddatum: LocalDate? = null,
+    val notitieExtern: String? = null,
+    val toelichtingReden: String? = null
 )
 
-/** Closing an instrument: its end status, end date and (for afgerond) resultaat. */
+/**
+ * A partial doel or subdoel update; absent fields stay as they are. A status
+ * change after registration carries [REDEN_WIJZIGEN] and, for an abort or a
+ * subdoel that was not achieved, the explanation in [toelichtingReden].
+ */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-data class InstrumentEinde(
+data class DoelPatch(
+    val status: String? = null,
+    val startdatum: LocalDate? = null,
+    val einddatum: LocalDate? = null,
+    val omschrijving: String? = null,
+    val beoogdeStartdatum: LocalDate? = null,
+    val beoogdeEinddatum: LocalDate? = null,
+    val notitieIntern: String? = null,
+    val notitieExtern: String? = null,
+    val producten: List<UrnRef>? = null,
+    val redenWijziging: String? = null,
+    val toelichtingReden: String? = null
+)
+
+/** A uuid reference in an evaluatie's posities/doelen/subdoelen. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class UuidRef(val uuid: UUID)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class Evaluatie(
+    val uuid: UUID,
+    val naam: String? = null,
+    val omschrijving: String? = null,
+    val status: String? = null,
+    val datum: LocalDate? = null,
+    /** The contactmoment as a contactmoment URN (`PdcaUrn.contactmoment`). */
+    val contactmoment: String? = null,
+    val posities: List<UuidRef> = emptyList(),
+    val doelen: List<UuidRef> = emptyList(),
+    val subdoelen: List<UuidRef> = emptyList()
+)
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class NewEvaluatie(
+    val planUuid: UUID,
+    val evaluatietypeUuid: UUID,
+    val naam: String,
+    val datum: LocalDate,
     val status: String,
-    val einddatum: String,
-    val resultaat: String? = null
+    val contactmoment: String? = null,
+    val omschrijving: String? = null,
+    val positieUuids: List<UUID> = emptyList(),
+    val doelUuids: List<UUID> = emptyList(),
+    val subdoelUuids: List<UUID> = emptyList()
+)
+
+/** A partial evaluatie update; absent fields stay as they are. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+data class EvaluatiePatch(
+    val status: String? = null,
+    val datum: LocalDate? = null,
+    val omschrijving: String? = null,
+    val positieUuids: List<UUID>? = null,
+    val doelUuids: List<UUID>? = null,
+    val subdoelUuids: List<UUID>? = null
 )

@@ -17,18 +17,27 @@
 package com.ritense.pdca.service
 
 import com.ritense.pdca.domain.ContactmomentDetails
+import com.ritense.pdca.domain.EvaluationChange
 import com.ritense.pdca.domain.EvaluationSession
 import com.ritense.pdca.domain.EvaluationSessionStatus
+import com.ritense.pdca.domain.EvaluationSubjectType
+import com.ritense.pdca.registers.Register
+import com.ritense.pdca.registers.RegisterException
+import com.ritense.pdca.registers.RegisterFailure
 import com.ritense.pdca.registers.openklant.MaakKlantcontact
 import com.ritense.pdca.registers.openklant.OpenKlantGateway
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
 import com.ritense.pdca.registers.openplan.Plan
+import com.ritense.pdca.registers.openplan.PlanStatus
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
 import com.ritense.pdca.repository.EvaluationChangeRepository
 import com.ritense.pdca.repository.EvaluationSessionRepository
 import com.ritense.pdca.repository.PlanDetailsRepository
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.any
+import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
@@ -42,20 +51,22 @@ import com.ritense.pdca.registers.openklant.Klantcontact as OpenKlantKlantcontac
 
 /**
  * Completing an evaluation: the gespreksverslag (of any length) or the
- * toelichting why there is none, and what the klantcontact in Open Klant
- * gets as its inhoud.
+ * toelichting why there is none, what the klantcontact in Open Klant gets as
+ * its inhoud, and the evaluatie recorded in Open Plan.
  */
 class EvaluationSessionCompleteTest {
 
     private val sessions = InMemoryRepository(EvaluationSession::class, "id")
+    private val wijzigingen = InMemoryRepository(EvaluationChange::class, "id")
     private val contactmomenten = InMemoryRepository(ContactmomentDetails::class, "contactmomentUuid")
     private val openKlant = mock(OpenKlantGateway::class.java)
     private val openPlan = mock(OpenPlanGateway::class.java)
+    private val evaluaties = mock(EvaluatieService::class.java)
     private val service = EvaluationSessionService(
-        sessions.proxy(EvaluationSessionRepository::class), mock(EvaluationChangeRepository::class.java),
+        sessions.proxy(EvaluationSessionRepository::class), wijzigingen.proxy(EvaluationChangeRepository::class),
         mock(PlanDetailsRepository::class.java), contactmomenten.proxy(ContactmomentDetailsRepository::class),
-        KlantcontactService(openKlant, openPlan), mock(DocumentAanvraagService::class.java),
-        mock(PlanNamenService::class.java), noOpTransactions()
+        KlantcontactService(openKlant, openPlan, mock(PlanDetailsRepository::class.java)), mock(DocumentAanvraagService::class.java),
+        mock(PlanNamenService::class.java), evaluaties, noOpTransactions()
     )
 
     private val planUuid = UUID.randomUUID()
@@ -63,11 +74,14 @@ class EvaluationSessionCompleteTest {
     /** The inhoud of every klantcontact written to Open Klant. */
     private val geschreven = mutableListOf<String>()
 
+    /** The uuid of every klantcontact created in Open Klant. */
+    private val klantcontacten = mutableListOf<UUID>()
+
     init {
-        `when`(openPlan.getPlan(planUuid)).thenReturn(Plan(uuid = planUuid, status = "actief", titel = "Plan Erika"))
+        `when`(openPlan.getPlan(planUuid)).thenReturn(Plan(uuid = planUuid, naam = "Plan Erika", status = PlanStatus.VASTGESTELD))
         `when`(openKlant.maakKlantcontact(anyValue())).thenAnswer {
             geschreven += (it.arguments[0] as MaakKlantcontact).klantcontact.inhoud
-            OpenKlantKlantcontact(uuid = UUID.randomUUID())
+            OpenKlantKlantcontact(uuid = UUID.randomUUID()).also { k -> klantcontacten += k.uuid }
         }
     }
 
@@ -147,5 +161,67 @@ class EvaluationSessionCompleteTest {
 
         assertEquals("Goed gesprek.", afgerond.verslag)
         assertNull(afgerond.geenVerslagToelichting)
+    }
+
+    private fun wijziging(sessie: EvaluationSession, type: EvaluationSubjectType, uuid: UUID = UUID.randomUUID()) = uuid.also {
+        val change = EvaluationChange(sessionId = sessie.id, subjectType = type, subjectUuid = it, soort = "WIJZIGING")
+        wijzigingen.rows[change.id] = change
+    }
+
+    @Test
+    fun `the conversation is recorded in Open Plan as an evaluatie with the posities, doelen and subdoelen it changed`() {
+        val sessie = lopend(verslag = "Goed gesprek.")
+        val positie = wijziging(sessie, EvaluationSubjectType.POSITIE)
+        val hoofddoel = wijziging(sessie, EvaluationSubjectType.HOOFDDOEL)
+        val subdoel = wijziging(sessie, EvaluationSubjectType.SUBDOEL)
+        val anderSubdoel = wijziging(sessie, EvaluationSubjectType.SUBDOEL)
+        wijziging(sessie, EvaluationSubjectType.PLAN, planUuid)
+        wijziging(sessie, EvaluationSubjectType.INSTRUMENT)
+        wijziging(sessie, EvaluationSubjectType.ACTIE)
+        val andereSessie = EvaluationSession(dossierId = "ander", planUuid = planUuid, userLogin = "piet")
+        wijziging(andereSessie, EvaluationSubjectType.SUBDOEL)
+
+        service.complete("jan")
+
+        verify(evaluaties).vastleggen(
+            planUuid,
+            klantcontacten.single(),
+            sessie.startedAt.toLocalDate(),
+            EvaluatieService.Onderwerpen(
+                posities = listOf(positie),
+                doelen = listOf(hoofddoel),
+                subdoelen = listOf(subdoel, anderSubdoel)
+            ),
+            null
+        )
+    }
+
+    @Test
+    fun `an evaluatie without gespreksverslag carries the toelichting why`() {
+        lopend(geenVerslag = true, toelichting = " Inwoner wilde geen verslag ")
+
+        service.complete("jan")
+
+        verify(evaluaties).vastleggen(
+            planUuid,
+            klantcontacten.single(),
+            sessions.rows.values.single().startedAt.toLocalDate(),
+            EvaluatieService.Onderwerpen(),
+            "Geen gespreksverslag: Inwoner wilde geen verslag"
+        )
+    }
+
+    @Test
+    fun `an evaluatie Open Plan refuses does not undo the completion`() {
+        val sessie = lopend(verslag = "Goed gesprek.")
+        doThrow(RegisterException(Register.OPENPLAN, RegisterFailure.UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE, "Open Plan is niet bereikbaar"))
+            .`when`(evaluaties).vastleggen(anyValue(), anyValue(), anyValue(), anyValue(), any())
+
+        val afgerond = service.complete("jan")
+
+        assertEquals(EvaluationSessionStatus.COMPLETED, afgerond.status)
+        assertEquals(EvaluationSessionStatus.COMPLETED, sessions.rows[sessie.id]?.status)
+        assertEquals(klantcontacten.single(), afgerond.contactmomentUuid)
+        assertEquals(sessie.id, contactmomenten.rows.values.single().evaluationSessionId)
     }
 }

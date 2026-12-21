@@ -22,19 +22,17 @@ import java.util.Optional
 import java.util.UUID
 
 /**
- * PDCA case configuration: configurable plan display statuses, the
- * voortgangsstatussen of doelen ({code, naam, betekenis} objects), the
- * positietypen register (de positie per domein) —
- * all JSON arrays — plus two JSON objects: the subdoelmapping (hoofddoeltype
- * -> subdoeltypen that may be chosen under it) and the prefill mapping
- * (prefill-veld -> documentpad) that drives how the create-plan task form is
- * prefilled from the dossier document.
+ * PDCA case configuration: the name of the Open Plan configuratie of the
+ * case type's plans, the voortgangsstatussen of doelen (a JSON array of
+ * {code, naam, betekenis} objects) plus two JSON objects: the subdoelmapping
+ * (hoofddoeltype -> subdoeltypen that may be chosen under it) and the prefill
+ * mapping (prefill-veld -> documentpad) that drives how the create-plan task
+ * form is prefilled from the dossier document.
  */
 data class CreatePhaseConfigRequest(
     val caseDefinitionKey: String,
-    val planStatussen: String? = null,
+    val configuratieNaam: String? = null,
     val voortgangStatussen: String? = null,
-    val positieTypen: String? = null,
     val subdoelMapping: String? = null,
     val prefillMapping: String? = null,
     val planCaseDefinitionKey: String? = null
@@ -47,18 +45,16 @@ data class CreatePhaseConfigRequest(
  * plan case type.
  */
 data class UpdatePhaseConfigRequest(
-    val planStatussen: Optional<String>? = null,
+    val configuratieNaam: Optional<String>? = null,
     val voortgangStatussen: Optional<String>? = null,
-    val positieTypen: Optional<String>? = null,
     val subdoelMapping: Optional<String>? = null,
     val prefillMapping: Optional<String>? = null,
     val planCaseDefinitionKey: Optional<String>? = null
 ) {
     /** [existing] with this request's changes. */
     fun applyTo(existing: PhaseConfig): PhaseConfig = existing.copy(
-        planStatussen = planStatussen.patch(existing.planStatussen),
+        configuratieNaam = configuratieNaam.patch(existing.configuratieNaam)?.trim()?.takeIf { it.isNotBlank() },
         voortgangStatussen = voortgangStatussen.patch(existing.voortgangStatussen),
-        positieTypen = positieTypen.patch(existing.positieTypen),
         subdoelMapping = subdoelMapping.patch(existing.subdoelMapping),
         prefillMapping = prefillMapping.patch(existing.prefillMapping),
         planCaseDefinitionKey = planCaseDefinitionKey.patch(existing.planCaseDefinitionKey)?.takeIf { it.isNotBlank() }
@@ -68,9 +64,8 @@ data class UpdatePhaseConfigRequest(
 data class PhaseConfigResponse(
     val id: UUID,
     val caseDefinitionKey: String,
-    val planStatussen: String?,
+    val configuratieNaam: String?,
     val voortgangStatussen: String?,
-    val positieTypen: String?,
     val subdoelMapping: String?,
     val prefillMapping: String?,
     val planCaseDefinitionKey: String?,
@@ -80,9 +75,8 @@ data class PhaseConfigResponse(
     constructor(config: PhaseConfig) : this(
         id = config.id,
         caseDefinitionKey = config.caseDefinitionKey,
-        planStatussen = config.planStatussen,
+        configuratieNaam = config.configuratieNaam,
         voortgangStatussen = config.voortgangStatussen,
-        positieTypen = config.positieTypen,
         subdoelMapping = config.subdoelMapping,
         prefillMapping = config.prefillMapping,
         planCaseDefinitionKey = config.planCaseDefinitionKey,

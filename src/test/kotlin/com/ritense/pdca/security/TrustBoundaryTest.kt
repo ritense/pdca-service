@@ -23,6 +23,7 @@ import com.ritense.pdca.domain.DoelDetails
 import com.ritense.pdca.domain.EvaluationSession
 import com.ritense.pdca.domain.EvaluationSessionStatus
 import com.ritense.pdca.domain.PlanDetails
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.plugin.ConfigurationStore
 import com.ritense.pdca.plugin.GzacAccess
 import com.ritense.pdca.plugin.PluginActionController
@@ -31,21 +32,25 @@ import com.ritense.pdca.plugin.PluginDataController
 import com.ritense.pdca.plugin.PluginHostController
 import com.ritense.pdca.registers.RegisterProxyController
 import com.ritense.pdca.registers.openplan.OpenPlanGateway
+import com.ritense.pdca.registers.openplan.Plan
+import com.ritense.pdca.registers.openplan.PlanStatus
+import com.ritense.pdca.registers.openplan.Positie
+import com.ritense.pdca.registers.openplan.SubjectRef
 import com.ritense.pdca.repository.ActionRepository
 import com.ritense.pdca.repository.ContactmomentDetailsRepository
 import com.ritense.pdca.repository.DocumentAanvraagRepository
 import com.ritense.pdca.repository.IngeplandInstrumentRepository
 import com.ritense.pdca.repository.DoelDetailsRepository
 import com.ritense.pdca.repository.EvaluationSessionRepository
-import com.ritense.pdca.repository.InstrumentDetailsRepository
 import com.ritense.pdca.repository.InvolvedPartyRepository
 import com.ritense.pdca.repository.PlanDetailsRepository
 import com.ritense.pdca.service.ActieTaakService
 import com.ritense.pdca.service.DocumentAanvraagService
 import com.ritense.pdca.service.GzacClient
 import com.ritense.pdca.service.InstrumentActionService
-import com.ritense.pdca.service.PhaseConfigService
+import com.ritense.pdca.service.InstrumentLifecycleService
 import com.ritense.pdca.service.PlanConcept
+import com.ritense.pdca.service.PlanStructuur
 import com.ritense.pdca.web.rest.ErrorResponseAdvice
 import jakarta.servlet.http.HttpServletRequest
 import org.junit.jupiter.api.BeforeEach
@@ -119,7 +124,7 @@ class TrustBoundaryTest {
     )
     @EnableConfigurationProperties(PdcaProperties::class)
     @Import(
-        SecurityConfig::class, GzacInstances::class, UserVerifier::class, DataAccessPolicy::class, PlanScope::class, PlanSlot::class, PlanConcept::class, DataRateLimiter::class,
+        SecurityConfig::class, GzacInstances::class, UserVerifier::class, DataAccessPolicy::class, PlanScope::class, PlanSlot::class, PlanConcept::class, PlanStructuur::class, DataRateLimiter::class,
         PluginDataController::class, PluginHostController::class, PluginActionController::class,
         RegisterProxyController::class, ErrorResponseAdvice::class, TestHandlers::class
     )
@@ -142,10 +147,10 @@ class TrustBoundaryTest {
         @GetMapping("/api/v1/pdca/dossiers/{id}/plan")
         fun dossierPlan(@PathVariable id: String): Nothing = throw ResponseStatusException(HttpStatus.NOT_FOUND, "Geen plan bij dit dossier")
 
-        /** A locked change: refused (409) for doeltype "weigeren", made otherwise. */
-        @PutMapping("/api/v1/pdca/plannen/{uuid}/hoofddoel")
-        fun hoofddoel(@PathVariable uuid: UUID, @RequestBody body: Map<String, Any?>): Map<String, Any?> =
-            if (body["doeltypeUuid"] == "weigeren") throw ResponseStatusException(HttpStatus.CONFLICT, "Geweigerd") else body
+        /** A locked change: refused (409) for positietype "weigeren", made otherwise. */
+        @PutMapping("/api/v1/pdca/plannen/{uuid}/positie")
+        fun positie(@PathVariable uuid: UUID, @RequestBody body: Map<String, Any?>): Map<String, Any?> =
+            if (body["positietypeUuid"] == "weigeren") throw ResponseStatusException(HttpStatus.CONFLICT, "Geweigerd") else body
     }
 
     @LocalServerPort
@@ -159,11 +164,10 @@ class TrustBoundaryTest {
     @MockitoBean private lateinit var configurationStore: ConfigurationStore
     @MockitoBean private lateinit var instrumentActionService: InstrumentActionService
     @MockitoBean private lateinit var documentAanvraagService: DocumentAanvraagService
-    @MockitoBean private lateinit var phaseConfigService: PhaseConfigService
     @MockitoBean private lateinit var actieTaakService: ActieTaakService
     @MockitoBean private lateinit var planDetailsRepository: PlanDetailsRepository
     @MockitoBean private lateinit var doelDetailsRepository: DoelDetailsRepository
-    @MockitoBean private lateinit var instrumentDetailsRepository: InstrumentDetailsRepository
+    @MockitoBean private lateinit var instrumentLifecycleService: InstrumentLifecycleService
     @MockitoBean private lateinit var contactmomentDetailsRepository: ContactmomentDetailsRepository
     @MockitoBean private lateinit var actionRepository: ActionRepository
     @MockitoBean private lateinit var involvedPartyRepository: InvolvedPartyRepository
@@ -179,6 +183,7 @@ class TrustBoundaryTest {
     private val placeholder = PluginConfiguration("x", "x", emptyMap(), "", "")
     private val configId = "00000000-0000-4000-8000-00000000dca0"
     private val planUuid = UUID.randomUUID()
+    private val subjectUuid = UUID.randomUUID()
 
     @BeforeEach
     fun activeConfiguration() {
@@ -186,9 +191,12 @@ class TrustBoundaryTest {
         `when`(gzacAccess.resolve()).thenReturn(
             GzacAccess.Resolution.Available(GzacAccess.Access("http://gzac.test:8080", "service-token", configuration))
         )
-        `when`(planDetailsRepository.findById(planUuid)).thenReturn(
-            Optional.of(PlanDetails(planUuid = planUuid, persoonUuid = UUID.randomUUID(), dossierId = "plan-dossier"))
+        val details = PlanDetails(
+            planUuid = planUuid, subjectUuid = subjectUuid, subjectType = SubjectSoort.PERSON,
+            subjectSleutel = "999993653", dossierId = "plan-dossier"
         )
+        `when`(planDetailsRepository.findById(planUuid)).thenReturn(Optional.of(details))
+        `when`(planDetailsRepository.findBySubjectUuid(subjectUuid)).thenReturn(details)
     }
 
     // ------------------------------------------------------------ signed host calls
@@ -273,8 +281,8 @@ class TrustBoundaryTest {
     fun `the API, the register proxy and stray paths cannot be called directly`() {
         assertEquals(401, send("GET", "/api/v1/pdca/plannen/$planUuid/afsluitcheck").statusCode())
         assertEquals(401, send("GET", "/api/v1/admin/phase-configs").statusCode())
-        assertEquals(401, send("GET", "/openplan/plannen/api/v0/plan/$planUuid").statusCode())
-        assertEquals(401, send("DELETE", "/openplan/plannen/api/v0/instrument/$planUuid").statusCode())
+        assertEquals(401, send("GET", "/openplan/plannen/api/v1/plan/$planUuid").statusCode())
+        assertEquals(401, send("DELETE", "/openplan/plannen/api/v1/doel/$planUuid").statusCode())
         assertEquals(401, send("GET", "/bundles/react/plan-overview.html").statusCode())
         assertEquals(200, send("GET", "/health").statusCode())
     }
@@ -311,18 +319,16 @@ class TrustBoundaryTest {
     fun `a locked change the handler refuses takes its record on the evaluation back`() {
         val token = user("jan")
         `when`(gzacClient.userCanReadDocument(token, "plan-dossier")).thenReturn(true)
-        `when`(planDetailsRepository.findById(planUuid)).thenReturn(
-            Optional.of(PlanDetails(planUuid = planUuid, persoonUuid = UUID.randomUUID(), dossierId = "plan-dossier", weergaveStatus = "Vastgesteld"))
-        )
+        `when`(openPlanGateway.findPlan(planUuid)).thenReturn(Plan(uuid = planUuid, status = PlanStatus.VASTGESTELD))
         val sessie = EvaluationSession(dossierId = "plan-dossier", planUuid = planUuid, userLogin = "jan", status = EvaluationSessionStatus.RUNNING)
         `when`(evaluationSessionRepository.findByUserLoginAndStatus("jan", EvaluationSessionStatus.RUNNING)).thenReturn(sessie)
         `when`(evaluationSessionRepository.markVastgesteldGewijzigd(sessie.id)).thenReturn(1)
 
-        val geweigerd = data(token, "PUT", "/api/v1/pdca/plannen/$planUuid/hoofddoel", body = mapOf("doeltypeUuid" to "weigeren"))
+        val geweigerd = data(token, "PUT", "/api/v1/pdca/plannen/$planUuid/positie", body = mapOf("positietypeUuid" to "weigeren"))
         assertEquals(409, geweigerd.statusCode(), geweigerd.body())
         verify(evaluationSessionRepository).unmarkVastgesteldGewijzigd(sessie.id)
 
-        val gemaakt = data(token, "PUT", "/api/v1/pdca/plannen/$planUuid/hoofddoel", body = mapOf("doeltypeUuid" to "werk"))
+        val gemaakt = data(token, "PUT", "/api/v1/pdca/plannen/$planUuid/positie", body = mapOf("positietypeUuid" to "werk"))
         assertEquals(200, gemaakt.statusCode(), gemaakt.body())
         verify(evaluationSessionRepository, times(2)).markVastgesteldGewijzigd(sessie.id)
         verify(evaluationSessionRepository, times(1)).unmarkVastgesteldGewijzigd(sessie.id)
@@ -390,47 +396,48 @@ class TrustBoundaryTest {
     fun `the register proxy takes only its routes`() {
         val token = user("jan")
         `when`(gzacClient.userCanReadDocument(token, "plan-dossier")).thenReturn(true)
+        val hoofddoel = UUID.randomUUID()
+        `when`(doelDetailsRepository.findById(hoofddoel)).thenReturn(Optional.of(DoelDetails(doelUuid = hoofddoel, planUuid = planUuid)))
+        val openPlan = "/openplan/plannen/api/v1"
 
         // Allowed routes reach the proxy (its mocked register client answers 502 here).
-        assertEquals(502, data(token, "GET", "/openplan/plannen/api/v0/doeltype", query = mapOf("page" to "1")).statusCode())
-        assertEquals(502, data(token, "PATCH", "/openplan/plannen/api/v0/plan/$planUuid", body = mapOf("notitie" to "n")).statusCode())
+        assertEquals(502, data(token, "GET", "$openPlan/doeltype", query = mapOf("configuraties__uuid" to "${UUID.randomUUID()}")).statusCode())
+        assertEquals(502, data(token, "GET", "$openPlan/plan/$planUuid").statusCode())
+        assertEquals(502, data(token, "PATCH", "$openPlan/doel/$hoofddoel", body = mapOf("omschrijving" to "n", "redenWijziging" to "wijzigen")).statusCode())
 
         // Writes that are backend use cases, other resources and unknown filters are refused.
-        assertEquals(403, data(token, "PATCH", "/openplan/plannen/api/v0/plan/$planUuid", body = mapOf("status" to "afgerond")).statusCode())
-        assertEquals(403, data(token, "DELETE", "/openplan/plannen/api/v0/instrument/${UUID.randomUUID()}").statusCode())
-        assertEquals(403, data(token, "GET", "/openplan/plannen/api/v0/persoon").statusCode())
-        assertEquals(403, data(token, "GET", "/openplan/plannen/api/v0/doeltype", query = mapOf("bsn" to "1")).statusCode())
-        assertEquals(403, data(token, "GET", "/openplan/plannen/api/v0/doel").statusCode())
-        assertEquals(403, data(token, "GET", "/api/v1/pdca/../../openplan/plannen/api/v0/persoon").statusCode())
+        assertEquals(403, data(token, "PATCH", "$openPlan/doel/$hoofddoel", body = mapOf("status" to "behaald")).statusCode())
+        assertEquals(403, data(token, "PATCH", "$openPlan/plan/$planUuid", body = mapOf("omschrijving" to "n")).statusCode())
+        assertEquals(403, data(token, "POST", "$openPlan/subdoel", body = mapOf("doelUuid" to "$hoofddoel")).statusCode())
+        assertEquals(403, data(token, "DELETE", "$openPlan/doel/$hoofddoel").statusCode())
+        assertEquals(403, data(token, "GET", "$openPlan/subject").statusCode())
+        assertEquals(403, data(token, "GET", "$openPlan/plantype").statusCode())
+        assertEquals(403, data(token, "GET", "$openPlan/doeltype", query = mapOf("bsn" to "1")).statusCode())
+        assertEquals(403, data(token, "GET", "$openPlan/doel").statusCode())
+        assertEquals(403, data(token, "GET", "/openplan/plannen/api/v0/plan/$planUuid").statusCode())
+        assertEquals(403, data(token, "GET", "/api/v1/pdca/../../openplan/plannen/api/v1/subject").statusCode())
     }
 
     @Test
-    fun `a doel created through the proxy belongs to the plan in scope, its persoon and its doelen`() {
+    fun `a plan's positie and hoofddoel are read through its subject, for readers of the plan dossier only`() {
         val token = user("jan")
+        val ander = user("klaas")
         `when`(gzacClient.userCanReadDocument(token, "plan-dossier")).thenReturn(true)
-        val persoonUuid = planDetailsRepository.findById(planUuid).get().persoonUuid
-        val hoofddoel = UUID.randomUUID()
-        val vreemdDoel = UUID.randomUUID()
-        `when`(doelDetailsRepository.findById(hoofddoel)).thenReturn(Optional.of(DoelDetails(doelUuid = hoofddoel, planUuid = planUuid)))
-        `when`(doelDetailsRepository.findById(vreemdDoel)).thenReturn(Optional.of(DoelDetails(doelUuid = vreemdDoel, planUuid = UUID.randomUUID())))
-        val doel = { changes: Map<String, Any?> ->
-            mapOf(
-                "plannenUuids" to listOf(planUuid.toString()), "persoonUuid" to persoonUuid.toString(),
-                "doeltypeUuid" to UUID.randomUUID().toString(), "titel" to "Werk", "beschrijving" to "", "startdatum" to "2026-11-02",
-                "hoofdDoel" to hoofddoel.toString()
-            ) + changes
-        }
-        val create = { body: Map<String, Any?> -> data(token, "POST", "/openplan/plannen/api/v0/doel", body = body).statusCode() }
+        `when`(gzacClient.userCanReadDocument(ander, "plan-dossier")).thenReturn(false)
+        val positie = UUID.randomUUID()
+        `when`(openPlanGateway.findPositie(positie)).thenReturn(Positie(uuid = positie, subject = SubjectRef(subjectUuid)))
+        val openPlan = "/openplan/plannen/api/v1"
+        val read = { user: String, path: String, query: Map<String, String> -> data(user, "GET", path, query = query).statusCode() }
 
         // Allowed: reaches the proxy (its mocked register client answers 502 here).
-        assertEquals(502, create(doel(emptyMap())))
-        assertEquals(502, create(doel(mapOf("hoofdDoel" to null)).filterValues { it != null }))
+        assertEquals(502, read(token, "$openPlan/positie", mapOf("subject__uuid" to "$subjectUuid")))
+        assertEquals(502, read(token, "$openPlan/doel", mapOf("positie__uuid" to "$positie")))
+        assertEquals(502, read(token, "$openPlan/evaluatie", mapOf("plan__uuid" to "$planUuid")))
 
-        assertEquals(403, create(doel(mapOf("persoonUuid" to UUID.randomUUID().toString()))))
-        assertEquals(403, create(doel(mapOf("hoofdDoel" to vreemdDoel.toString()))))
-        assertEquals(403, create(doel(mapOf("plannenUuids" to listOf(planUuid.toString(), UUID.randomUUID().toString())))))
-        assertEquals(403, create(doel(mapOf("plannenUuids" to emptyList<String>()))))
-        assertEquals(403, create(doel(mapOf("status" to "afgerond"))))
+        assertEquals(403, read(ander, "$openPlan/positie", mapOf("subject__uuid" to "$subjectUuid")))
+        assertEquals(403, read(ander, "$openPlan/doel", mapOf("positie__uuid" to "$positie")))
+        assertEquals(403, read(token, "$openPlan/positie", mapOf("subject__uuid" to "${UUID.randomUUID()}")))
+        assertEquals(403, read(token, "$openPlan/doel", mapOf("positie__uuid" to "${UUID.randomUUID()}")))
     }
 
     // ------------------------------------------------------------ browser headers

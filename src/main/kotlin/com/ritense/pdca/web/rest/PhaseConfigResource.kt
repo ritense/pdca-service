@@ -63,9 +63,8 @@ class PhaseConfigResource(
         val config = phaseConfigService.create(
             PhaseConfig(
                 caseDefinitionKey = request.caseDefinitionKey,
-                planStatussen = request.planStatussen,
+                configuratieNaam = request.configuratieNaam?.trim()?.takeIf { it.isNotBlank() },
                 voortgangStatussen = request.voortgangStatussen,
-                positieTypen = request.positieTypen,
                 subdoelMapping = request.subdoelMapping,
                 prefillMapping = request.prefillMapping,
                 planCaseDefinitionKey = request.planCaseDefinitionKey

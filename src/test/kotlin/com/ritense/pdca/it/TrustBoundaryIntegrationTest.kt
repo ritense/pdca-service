@@ -19,6 +19,7 @@ package com.ritense.pdca.it
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.ritense.pdca.domain.DoelDetails
 import com.ritense.pdca.domain.PlanDetails
+import com.ritense.pdca.domain.SubjectSoort
 import com.ritense.pdca.plugin.ConfigurationStore
 import com.ritense.pdca.repository.DoelDetailsRepository
 import com.ritense.pdca.repository.PlanDetailsRepository
@@ -154,6 +155,21 @@ class TrustBoundaryIntegrationTest : PostgresIntegrationTest() {
     }
 
     @Test
+    fun `a register read of a plan's positie is authorized through the overlay's subject index`() {
+        val plan = seedPlan()
+        val insider = gzac.user("jan", dossiers = setOf(plan.dossierId!!))
+        val outsider = gzac.user("klaas", dossiers = emptySet())
+        val path = "/openplan/plannen/api/v1/positie"
+
+        // Authorized, so it reaches the register proxy; whatever the register answers here, it is not a refusal of the policy.
+        assertNotEquals(403, data(insider, "GET", path, query = mapOf("subject__uuid" to plan.subjectUuid.toString())).statusCode())
+        assertTrue(gzac.received("GET /api/v1/document/${plan.dossierId}", insider))
+
+        assertEquals(403, data(outsider, "GET", path, query = mapOf("subject__uuid" to plan.subjectUuid.toString())).statusCode())
+        assertEquals(403, data(insider, "GET", path, query = mapOf("subject__uuid" to UUID.randomUUID().toString())).statusCode())
+    }
+
+    @Test
     fun `case configuration management needs the GZAC admin role`() {
         val admin = gzac.user("beheerder", admin = true)
         val medewerker = gzac.user("medewerker")
@@ -172,7 +188,10 @@ class TrustBoundaryIntegrationTest : PostgresIntegrationTest() {
     /** A plan in the overlay with its plan dossier and two doelen. */
     private fun seedPlan(): PlanDetails {
         val plan = planDetailsRepository.save(
-            PlanDetails(planUuid = UUID.randomUUID(), persoonUuid = UUID.randomUUID(), dossierId = "dossier-${UUID.randomUUID()}")
+            PlanDetails(
+                planUuid = UUID.randomUUID(), subjectUuid = UUID.randomUUID(), subjectType = SubjectSoort.PERSON,
+                subjectSleutel = "999993653", dossierId = "dossier-${UUID.randomUUID()}"
+            )
         )
         repeat(2) { doelDetailsRepository.save(DoelDetails(doelUuid = UUID.randomUUID(), planUuid = plan.planUuid, sortering = it)) }
         return plan

@@ -29,7 +29,7 @@ import java.util.UUID
 /**
  * PDCA workflow item under a doel in Open Plan. Open Plan does not model
  * actions; they exist only in this app. [doelUuid] references an Open Plan
- * doel, [contactmomentUuid] the contactmoment (evaluation) it originated from.
+ * doel or subdoel, [contactmomentUuid] the contactmoment (evaluation) it originated from.
  * A new actie becomes a task in GZAC ([taakProcessInstanceId], ARCHITECTURE
  * §6.8), which then owns its status and the texts it shows.
  */
@@ -42,8 +42,8 @@ data class Action(
     @Column(name = "doel_uuid", nullable = false)
     val doelUuid: UUID,
 
-    /** Optional instrument this taak/opdracht supports (W&P: instrument -> 0..n taken). */
-    @Column(name = "instrument_uuid")
+    /** Optional instrument (product uuid) this taak/opdracht supports (W&P: instrument -> 0..n taken). */
+    @Column(name = "product_uuid")
     var instrumentUuid: UUID? = null,
 
     @Column(nullable = false)

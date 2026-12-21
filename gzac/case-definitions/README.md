@@ -8,9 +8,9 @@ tabs show the dossier's plan as soon as the app has created the dossier.
 |---|---|---|---|---|
 | `inwonerplan.zip` | 1.7.0 | Inwonerplan (PDCA) | Persoon (bsn) | Plan case type |
 | `binnenhof-renovatie.zip` | 1.7.0 | Binnenhof-renovatie (PDCA) | Object | Plan case type |
-| `intake-werk-participatie.zip` | 1.4.0 | Intake werk en participatie | Persoon (bsn) | Realistic W&P intake incl. DVKM decision table (see below) |
-| `renovatie-intake.zip` | 1.6.0 | Intake renovatie (PDCA) | Object | Minimal intake (start form → plan task) |
-| `instrument-verzoek.zip` | 1.3.0 | Instrumentaanvraag | — | Instrument dossier for every product requested for a plan, started by GZAC's Verzoek plugin (see below) |
+| `intake-werk-participatie.zip` | 1.5.0 | Intake werk en participatie | Persoon (bsn) | Realistic W&P intake incl. DVKM decision table (see below) |
+| `renovatie-intake.zip` | 1.7.0 | Intake renovatie (PDCA) | Object | Minimal intake (start form → plan task) |
+| `instrument-verzoek.zip` | 1.4.0 | Instrumentaanvraag | — | Instrument dossier for every product requested for a plan, started by GZAC's Verzoek plugin (see below) |
 
 Each zip contains everything the case needs: document definition (JSON
 schema), BPMN process, process-document link, case list columns, search
@@ -203,7 +203,7 @@ The app fills the dossier document on creation:
 | Field | Content |
 |---|---|
 | `onderwerp` | Subject line: name of the inwoner or the object (as entered in the intake, otherwise from the register, otherwise the plan titel) |
-| `bsn` + `naam` / `objectId` + `objectNaam` | Subject of the plan, from `plan.domeinregister` |
+| `bsn` + `naam` / `objectId` + `objectNaam` | Subject of the plan, from the plan's subject |
 | `planId`, `planTitel` | Reference to the plan in Open Plan |
 | `bouwblokStart` | Start data of the most recently started task building block — actie, title, description, deadline — (written by its start form, read by the building-block link) |
 
@@ -213,21 +213,19 @@ followed by BSN (`inwonerplan`) or Object-id (`binnenhof-renovatie`),
 
 ## The realistic intake: `intake-werk-participatie` with the DVKM decision table
 
-`intake-werk-participatie.zip` (1.4.0, "Intake werk en participatie")
+`intake-werk-participatie.zip` (1.5.0, "Intake werk en participatie")
 demonstrates a realistic W&P intake: a small start form and a user task per
 conversation instead of one big start form, and a first mock of the DVKM
 'algorithm' as a **DMN decision requirements graph** — inwonergegevens in,
 subdoelgroep + inwonerpositie + gekoppeld hoofddoel out. The intake
-deliberately carries **no planafspraken step** (titel, planstatus, looptijd
-and contactmomenten): the create-plan task form fills those with defaults
+deliberately carries **no planafspraken step** (titel, looptijd and
+contactmomenten): the create-plan task form fills those with defaults
 and keeps its contactmomenten grid, and `renovatie-intake.zip` stays the
 minimal variant that seeds a complete plan *including* contactmomenten from
 one start form. The flow (all tasks `ROLE_USER`; defaults walk the Erika de
 Goede demo):
 
-1. **Start: Aanmelding** — bsn, naam, dienstverlening (Terug naar werk /
-   Inburgering (PIP) / Inkomensondersteuning, values `werk`/`pip`/`inkomen`),
-   aanleiding.
+1. **Start: Aanmelding** — bsn, naam and aanleiding.
 2. **Intakegesprek voeren** — the eight DVKM questions (the
    *inwonergegevens*, in the document under `dvkm*`), gespreksnotitie and
    betrokkenen, one of them marked as casemanager.
@@ -333,7 +331,7 @@ input of the `create-plan` prefill:
   with a `StartInstrument` actie (`renovatie-intake` offers only the
   objectdomein ones); the demo defaults put each under a subdoel with a
   matching doelcategorie (a `doelcategorie` facet value of the producttype
-  equal to a category of the subdoel's doeltype), so the create-plan step
+  that the subdoel's subdoeltype lists in its `facetten`), so the create-plan step
   offers them as requestable.
 - **Casemanager**: a checkbox column in the betrokkenen grid. At most
   one betrokkene can be marked (custom validation on the grid); that
@@ -398,18 +396,20 @@ see "Making a product requestable"); this dossier knows no product.
 
 The flow: verzoek object created → Open Notificaties notifies GZAC → the
 Verzoek plugin creates the dossier with the verzoek data as its document and
-starts `instrument-verzoek` → **aanmaak-instrument** puts the instrument in
-the plan at once (titel, product URN, start status and startdatum from the
-document; the dossier's own URN lands in the instrument's `zaak` field in Open Plan, which
-gives the plan page its **Dossier** button; result mapping →
-`doc:/instrumentUuid`) → user task **Instrument uitvoeren en beëindigen**
+starts `instrument-verzoek` → **aanmaak-instrument** creates the instrument
+at once: a product in Open Product (naam, producttype, start status and
+startdatum from the document) listed under the subdoel (`doelUuid`) in Open
+Plan. The dossier's own URN and GZAC url land in the product's
+`aanvraag_zaak_urn` and `aanvraag_zaak_url`, which give the plan page its
+**Dossier** button; result mapping → `doc:/instrumentUuid` (the product
+uuid) → user task **Instrument uitvoeren en beëindigen**
 (form `instrument-afronden`: the afloop `instrumentAfloop`, *Afronden* or
 *Annuleren*; on afronden the `productResultaat` + `productToelichting`, on
 annuleren the required `annuleringsReden`) → gateway on
-`instrumentAfloop` → **update-instrument** with afgerond + resultaat (the
-toelichting goes to the PDCA overlay) or with geannuleerd (the reason
-becomes the instrument's afbreekreden) → end *Instrument afgerond* or
-*Instrument geannuleerd*.
+`instrumentAfloop` → **update-instrument** with afgerond (product verlopen;
+resultaat and toelichting go to the PDCA overlay) or with geannuleerd
+(product ingetrokken; the reason becomes the instrument's afbreekreden) →
+end *Instrument afgerond* or *Instrument geannuleerd*.
 
 This dossier is the instrument's **only owner**: the plan page shows its
 status and the **Dossier** button, but offers no Afronden or Afbreken for
@@ -428,8 +428,8 @@ once the job has run.
 
 The document schema is the verzoek data (copy strategy *full*): `planUuid`,
 `doelUuid`, `subjectId`, `productTypeUuid`, `productTypeCode`, `productTitel`,
-`productUrn`, `startStatus`, `instrumenttype`, `startdatum` (the planned
-start, which `aanmaak-instrument` gives the instrument), `aangevraagdOp`
+`productUrn`, `startStatus`, `startdatum` (the planned start, which
+`aanmaak-instrument` gives the product), `aangevraagdOp`
 and `ingeplandInstrumentId` (empty for a direct request), plus
 `instrumentUuid`, `instrumentAfloop`, `productResultaat`,
 `productToelichting` and `annuleringsReden`, written during the process.
@@ -492,9 +492,10 @@ parts: Objecten API on 8010, Objecttypen API on 8011, Open Notificaties on
 
 A producttype can be requested from the plan page when it carries an actie
 named **`StartInstrument`** in Open Product (1.10 or later) and a value of
-the facettype **`doelcategorie`** for each subdoel it is offered under (the
-category names of the doeltypen in Open Plan; the dev seed creates the
-facettype with those values). The actie is the start recipe: type **`api`**,
+the facettype **`doelcategorie`** for each subdoel it is offered under (a
+subdoeltype in Open Plan lists the facet values it offers as facetwaarde
+URNs in its `facetten`; the dev seed creates the facettype with those
+values). The actie is the start recipe: type **`api`**,
 method `post`, as url the Objecten API the verzoek lands in, and a mapping
 in the shape Open Product validates for an api actie:
 
@@ -510,14 +511,13 @@ default 1); every other static entry is copied into the verzoek data.
 `variabelen` maps, under the sources `plan`, `doel` or `producttype`, a field
 of the verzoek data onto a value of that register object (its path, e.g.
 `$.uuid`); the app fills the standard fields itself, so one variable is
-enough (a mapping, once given, needs at least one). The producttype parameter
-`startStatus` (`actief` or `gepland`) is the status the instrument starts
-with in the plan, the parameter `instrumenttype` (name or uuid of an Open
-Plan instrumenttype) its instrumenttype; without a matching one the
-instrument gets the register's first instrumenttype and the app logs a
-warning. The dev seed (`docker/openproduct/reference_data.py`) creates the
-actie, the facet values and both parameters for every producttype and takes
-the objecttype URL from `PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE`.
+enough (a mapping, once given, needs at least one); the source `doel` is
+the subdoel. The producttype parameter `startStatus` (`actief` or
+`gepland`) is the status the instrument starts with: an actief product, or
+a gereed one that Open Product starts on its startdatum. The dev seed
+(`docker/openproduct/reference_data.py`) creates the actie, the facet values
+and the parameter for every producttype and takes the objecttype URL from
+`PDCA_INSTRUMENT_VERZOEK_OBJECTTYPE`.
 
 ### Requesting a product through a form
 

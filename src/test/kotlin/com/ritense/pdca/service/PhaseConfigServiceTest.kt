@@ -69,4 +69,16 @@ class PhaseConfigServiceTest {
 
         assertTrue(fout.reason!!.contains("'Niet behaald' is al een status van het doel zelf"), fout.reason)
     }
+
+    @Test
+    fun `an update sets the Open Plan configuratie of the case type`() {
+        service.create(PhaseConfig(caseDefinitionKey = "plan"))
+
+        val updated = service.updateByCaseDefinitionKey(
+            "plan", PhaseConfig(caseDefinitionKey = "plan", configuratieNaam = "Werk en participatie", planCaseDefinitionKey = null)
+        )
+
+        assertEquals("Werk en participatie", updated.configuratieNaam)
+        assertEquals("Werk en participatie", service.findByCaseDefinitionKey("plan")?.configuratieNaam)
+    }
 }
