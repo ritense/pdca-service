@@ -24,14 +24,14 @@ import kotlin.test.assertNull
 
 class RegisterPagerTest {
 
-    private val first = URI.create("http://openplan.contract/plannen/api/v0/persoon")
+    private val first = URI.create("http://openplan.contract/plannen/api/v1/subdoel")
 
     @Test
     fun `follows the next links until there are none`() {
         val requested = mutableListOf<URI>()
         val pages = mapOf(
-            first to RegisterPage(next = "http://host.docker.internal:7501/plannen/api/v0/persoon?page=2", results = listOf(1, 2)),
-            URI.create("http://host.docker.internal:7501/plannen/api/v0/persoon?page=2") to RegisterPage(next = null, results = listOf(3))
+            first to RegisterPage(next = "http://host.docker.internal:7501/plannen/api/v1/subdoel?page=2", results = listOf(1, 2)),
+            URI.create("http://host.docker.internal:7501/plannen/api/v1/subdoel?page=2") to RegisterPage(next = null, results = listOf(3))
         )
 
         val results = RegisterPager(Register.OPENPLAN, 5).collect(first, "personen") { requested += it; pages.getValue(it) }
@@ -43,8 +43,8 @@ class RegisterPagerTest {
     @Test
     fun `a relative next link resolves against the register`() {
         val pages = mapOf(
-            first to RegisterPage(next = "/plannen/api/v0/persoon?page=2", results = listOf(1)),
-            URI.create("http://openplan.contract/plannen/api/v0/persoon?page=2") to RegisterPage<Int>(results = listOf(2))
+            first to RegisterPage(next = "/plannen/api/v1/subdoel?page=2", results = listOf(1)),
+            URI.create("http://openplan.contract/plannen/api/v1/subdoel?page=2") to RegisterPage<Int>(results = listOf(2))
         )
 
         assertEquals(listOf(1, 2), RegisterPager(Register.OPENPLAN, 5).collect(first, "personen") { pages.getValue(it) })

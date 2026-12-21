@@ -187,19 +187,23 @@ the resources and operations the app uses:
 
 | Register | Contract | Plugin | API path | Resource: operations |
 |---|---|---|---|---|
-| Open Plan | `nl.ritense.openplan@3` | `openplan` | `/plannen/api/v0` | `plan`: list, get, create, update; `doel`, `instrument`: list, get, create, update, delete; `persoon`: list, create; `doeltype`, `instrumenttype`, `plantype`, `overkoepelendplan`: list |
-| Open Product | `nl.ritense.openproduct@2` | `openproduct` | `/producttypen/api/v1` | `producttypen`: list, get; `acties`: list; `facettypen`: list |
+| Open Plan | `nl.ritense.openplan@4` | `openplan` | `/plannen/api/v1` | `plan`, `positie`, `doel`, `evaluatie`: list, get, create, update; `subdoel`: list, get, create, update, delete; `subject`: get, create; `doeltype`, `subdoeltype`, `positietype`, `evaluatietype`, `configuratie`: list |
+| Open Product | `nl.ritense.openproduct@3` | `openproduct` | `/producttypen/api/v1`; `producten` under `/producten/api/v1` | `producttypen`: list, get; `acties`: list; `facettypen`: list; `producten`: list, get, create, update |
 | Open Klant | `nl.ritense.openklant@2` | `openklant` | `/klantinteracties/api/v1` | `klantcontacten`: list, get, update; `maak-klantcontact`: create; `partijen`: list, create |
 | Open Organisatie | `nl.ritense.openorganisatie@1` | `openorganisatie` | `/organisatie/api/v0` | `medewerkers`: list, get; `organisatorische-eenheid`: list (read-only; listings take only `page` and `pageSize`) |
 | Objecten API | `nl.ritense.objecten@2` | `objecten` | `/api/v2` | `objects`: list (the configured verzoek objecttype), create (the verzoek objecttype and, when configured, the prefill objecttype) |
 
-The five plugins (`openplan` 3.0.0, `openproduct` and `objecten` 2.1.0, `openklant` 2.0.0, `openorganisatie` 1.0.0) share one core (`plugins/register-core/`):
+The five plugins (`openplan` 4.0.0, `openproduct` 3.0.0, `objecten` 2.1.0, `openklant` 2.0.0, `openorganisatie` 1.0.0) share one core (`plugins/register-core/`):
 the contract handler and the configuration screen. A plugin is its manifest
 plus a `RegisterSpec` (contract, API path, configuration properties and the
 allowlist), so a request outside the allowlist is refused in the plugin
-before it leaves the plugin host. A contract that loses a resource gets a
-new major, as `nl.ritense.openplan@3` did when the app stopped reading
-relatietypen. `RegisterContractFootprintTest` keeps the
+before it leaves the plugin host. A resource may live under another API of
+the same register (`ResourceRule.apiPath`, as the producten of Open
+Product): the plugin calls it there, and the app's `Register` names the
+same path per resource (`resourceApiPaths`), so a request reaches a
+resource only under its own API path. A contract that loses a resource gets a
+new major, as `nl.ritense.openplan@4` did when Open Plan replaced its model
+(Plannen API v1). `RegisterContractFootprintTest` keeps the
 allowlists exactly as wide as the app's use: it calls every public gateway
 method against a recording transport, translates the register proxy routes
 (§9.2) the same way, and fails when the app uses a resource, operation or

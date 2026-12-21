@@ -39,7 +39,7 @@ class RegisterGatewayErrorTest {
 
     private val objectMapper = jacksonObjectMapper()
     private val uuid = UUID.fromString("11111111-1111-1111-1111-111111111111")
-    private val planUrl = "http://openplan.contract/plannen/api/v0/plan/$uuid"
+    private val planUrl = "http://openplan.contract/plannen/api/v1/plan/$uuid"
     private lateinit var server: MockRestServiceServer
     private lateinit var gateway: OpenPlanGateway
 
@@ -124,7 +124,7 @@ class RegisterGatewayErrorTest {
             fun build() = uri("plan", "a b/c", query = mapOf("naam" to "a b+c&d", "leeg" to null))
         }.build()
 
-        assertEquals("http://openplan.contract/plannen/api/v0/plan/a%20b%2Fc?naam=a%20b%2Bc%26d", uri.toString())
+        assertEquals("http://openplan.contract/plannen/api/v1/plan/a%20b%2Fc?naam=a%20b%2Bc%26d", uri.toString())
     }
 
     private fun answer(status: HttpStatus, body: String) {

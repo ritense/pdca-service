@@ -79,8 +79,8 @@
                 {"method": "GET", "pattern": "/api/v1/admin-settings/accent-colors"}
             ],
             "contractBindings": [
-                {"contract": "nl.ritense.openplan@3", "pluginId": "openplan"},
-                {"contract": "nl.ritense.openproduct@2", "pluginId": "openproduct"},
+                {"contract": "nl.ritense.openplan@4", "pluginId": "openplan"},
+                {"contract": "nl.ritense.openproduct@3", "pluginId": "openproduct"},
                 {"contract": "nl.ritense.openklant@2", "pluginId": "openklant"},
                 {"contract": "nl.ritense.objecten@2", "pluginId": "objecten"},
                 {"contract": "nl.ritense.openorganisatie@1", "pluginId": "openorganisatie"}

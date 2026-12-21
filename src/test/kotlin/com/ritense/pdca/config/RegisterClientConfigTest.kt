@@ -48,7 +48,7 @@ class RegisterClientConfigTest {
     fun `every register goes through its contract`() {
         runner.run { context ->
             mapOf(
-                "openPlanRestClient" to "/plannen/api/v0/plan",
+                "openPlanRestClient" to "/plannen/api/v1/plan",
                 "openProductRestClient" to "/producttypen/api/v1/producttypen",
                 "openKlantRestClient" to "/klantinteracties/api/v1/klantcontacten",
                 "objectenRestClient" to "/api/v2/objects"

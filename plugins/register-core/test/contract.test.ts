@@ -40,6 +40,7 @@ const SPEC: RegisterSpec = {
     thing: {operations: ["list", "get", "create", "update", "delete"]},
     kind: {operations: ["list"]},
     filtered: {operations: ["list"], queryKeys: ["name", "page"]},
+    elsewhere: {operations: ["list", "get"], apiPath: "/other/api/v2"},
   },
   headers: {"X-Always": "1"},
   bodyHeaders: {"X-Body": "1"},
@@ -98,6 +99,17 @@ describe("request mapping", () => {
     expect(calls[1].headers).toMatchObject({"Content-Type": "application/json", "X-Body": "1", "X-Always": "1"});
     expect(calls[0].headers["X-Body"]).toBeUndefined();
     expect(calls[3].body).toBeUndefined();
+  });
+
+  it("calls a resource with an API path of its own under that path", () => {
+    const {calls, transport} = recorder(registerReply(200, {}));
+    handleOperation(SPEC, "list", {resource: "elsewhere", query: {page: 1}}, CONFIG, transport);
+    handleOperation(SPEC, "get", {resource: "elsewhere", uuid: UUID}, CONFIG, transport);
+
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "GET http://register.example:8000/other/api/v2/elsewhere?page=1",
+      `GET http://register.example:8000/other/api/v2/elsewhere/${UUID}`,
+    ]);
   });
 
   it("turns an empty answer into a null body", () => {

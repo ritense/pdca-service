@@ -17,25 +17,28 @@
 import type {RegisterSpec} from "../../register-core/src/contract";
 
 /**
- * The `nl.ritense.openplan@3` contract on the Open Plan Plannen API v0: exactly the resources and
- * operations the PDCA app uses. Reference data is read-only, plans are never deleted, personen only
- * listed and created.
+ * The `nl.ritense.openplan@4` contract on the Open Plan Plannen API v1: exactly the resources and
+ * operations the PDCA app uses. Reference data is read-only, plans are never deleted, a subject is
+ * only read and created, only a subdoel is ever deleted.
  */
 export const OPENPLAN: RegisterSpec = {
-  contract: "nl.ritense.openplan@3",
+  contract: "nl.ritense.openplan@4",
   registerName: "Open Plan",
-  apiPath: "/plannen/api/v0",
+  apiPath: "/plannen/api/v1",
   urlProperty: "openPlanUrl",
   tokenProperty: "openPlanToken",
   unreachableCode: "OPENPLAN_UNREACHABLE",
   resources: {
     plan: {operations: ["list", "get", "create", "update"]},
-    doel: {operations: ["list", "get", "create", "update", "delete"]},
-    instrument: {operations: ["list", "get", "create", "update", "delete"]},
-    persoon: {operations: ["list", "create"]},
+    subject: {operations: ["get", "create"]},
+    positie: {operations: ["list", "get", "create", "update"]},
+    doel: {operations: ["list", "get", "create", "update"]},
+    subdoel: {operations: ["list", "get", "create", "update", "delete"]},
+    evaluatie: {operations: ["list", "get", "create", "update"]},
     doeltype: {operations: ["list"]},
-    instrumenttype: {operations: ["list"]},
-    plantype: {operations: ["list"]},
-    overkoepelendplan: {operations: ["list"]},
+    subdoeltype: {operations: ["list"]},
+    positietype: {operations: ["list"]},
+    evaluatietype: {operations: ["list"]},
+    configuratie: {operations: ["list"]},
   },
 };

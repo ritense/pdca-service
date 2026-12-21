@@ -17,12 +17,13 @@
 import type {RegisterSpec} from "../../register-core/src/contract";
 
 /**
- * The `nl.ritense.openproduct@2` contract on the Open Product Producttypen API v1: read-only, and
- * only the producttypen, their acties (the start recipe of a product request) and the facettypen
- * (the facet that scopes the catalog to the subdoelen).
+ * The `nl.ritense.openproduct@3` contract on Open Product: read-only on the Producttypen API v1 (the
+ * producttypen, their acties — the start recipe of a product request — and the facettypen that scope
+ * the catalog to the subdoelen), and the producten of the Producten API v1, which the PDCA app
+ * creates and updates as the instruments of a plan. Nothing is deleted.
  */
 export const OPENPRODUCT: RegisterSpec = {
-  contract: "nl.ritense.openproduct@2",
+  contract: "nl.ritense.openproduct@3",
   registerName: "Open Product",
   apiPath: "/producttypen/api/v1",
   urlProperty: "openProductUrl",
@@ -32,5 +33,6 @@ export const OPENPRODUCT: RegisterSpec = {
     producttypen: {operations: ["list", "get"]},
     acties: {operations: ["list"]},
     facettypen: {operations: ["list"]},
+    producten: {operations: ["list", "get", "create", "update"], apiPath: "/producten/api/v1"},
   },
 };

@@ -50,7 +50,8 @@ import java.nio.charset.StandardCharsets.UTF_8
  *
  * Only the path and query of the request URI count — any base URL works,
  * including the register's own absolute `next` links:
- * `<apiPath>/<resource>[/<uuid>]` + method → operation (GET → list or get,
+ * `<apiPath>/<resource>[/<uuid>]` (the resource's own API path,
+ * [Register.apiPathOf]) + method → operation (GET → list or get,
  * POST → create, PATCH → update, DELETE → delete); a request the contract
  * has no operation for (PUT, or a method on the wrong path shape) is
  * answered 400 without calling GZAC. Which resources and operations a
@@ -75,7 +76,10 @@ class RegisterContractRequestFactory(
 
     private val log = LoggerFactory.getLogger(javaClass)
     private val gzac = restClientBuilder.clone().build()
-    private val path = Regex("""^(?:.*)?${Regex.escape(register.apiPath)}/([a-z][a-z-]*)(?:/([^/]+))?/?$""")
+    private val apiPaths = (listOf(register.apiPath) + register.resourceApiPaths.values).distinct()
+    private val path = Regex(
+        """^(?:.*)?(${apiPaths.joinToString("|") { Regex.escape(it) }})/([a-z][a-z-]*)(?:/([^/]+))?/?$"""
+    )
     private val name = register.displayName
 
     data class ContractCall(val operation: String, val payload: Map<String, Any>)
@@ -181,8 +185,10 @@ class RegisterContractRequestFactory(
     /** The contract operation and payload for a request to the register API, or null when the contract has none. */
     fun toContractCall(uri: URI, method: HttpMethod, body: JsonNode?): ContractCall? {
         val match = path.matchEntire(uri.rawPath ?: return null) ?: return null
-        val resource = match.groupValues[1]
-        val uuid = match.groupValues[2].takeIf { it.isNotEmpty() }?.let { UriUtils.decode(it, UTF_8) }
+        val resource = match.groupValues[2]
+        // A resource is reached only under its own API path.
+        if (register.apiPathOf(resource) != match.groupValues[1]) return null
+        val uuid = match.groupValues[3].takeIf { it.isNotEmpty() }?.let { UriUtils.decode(it, UTF_8) }
         val operation = when (method) {
             HttpMethod.GET -> if (uuid == null) "list" else "get"
             HttpMethod.POST -> "create".takeIf { uuid == null }

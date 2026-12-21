@@ -48,9 +48,13 @@ abstract class RegisterGateway(
 
     private class Answer(val status: Int, val headers: HttpHeaders, val body: ByteArray)
 
-    /** `<contract base><api path>/<segments...>?<query>`, every segment and query value encoded. */
+    /**
+     * `<contract base><api path>/<segments...>?<query>`, every segment and query value encoded; the API path is
+     * the one of the resource (the first segment).
+     */
     protected fun uri(vararg segments: Any, query: Map<String, Any?> = emptyMap()): URI {
-        val builder = UriComponentsBuilder.fromUriString(register.contractBaseUrl + register.apiPath)
+        val apiPath = segments.firstOrNull()?.let { register.apiPathOf(it.toString()) } ?: register.apiPath
+        val builder = UriComponentsBuilder.fromUriString(register.contractBaseUrl + apiPath)
         segments.forEach { builder.path("/" + UriUtils.encodePathSegment(it.toString(), UTF_8)) }
         query.forEach { (name, value) ->
             if (value != null) builder.queryParam(UriUtils.encode(name, UTF_8), UriUtils.encode(value.toString(), UTF_8))

@@ -139,8 +139,8 @@ never changed. In any order:
 A few steps in the GZAC admin; the PDCA side provisions itself.
 
 1. **Register plugins** — build them (`./gradlew buildPlugins`) and upload
-   `plugins/<name>/dist/<name>-<version>.zip` for `openplan` (3.0.0),
-   `openproduct` and `objecten` (2.1.0), `openklant` (2.0.0) and
+   `plugins/<name>/dist/<name>-<version>.zip` for `openplan` (4.0.0),
+   `openproduct` (3.0.0), `objecten` (2.1.0), `openklant` (2.0.0) and
    `openorganisatie` (1.0.0) onto a plugin host (*Admin → Plugins → Upload
    plugin*). Configure each with the register URL as the
    **plugin host** reaches it and its token, accepting `http_request` and
@@ -154,7 +154,7 @@ A few steps in the GZAC admin; the PDCA side provisions itself.
    in Docker) with `PDCA_HOST_SECRET` as its secret and the GZAC frontend
    origin as frontend origin. Create a configuration for the discovered
    "PDCA Planbeheer" plugin, accept its endpoints and capabilities, and bind
-   `nl.ritense.openplan@3`, `nl.ritense.openproduct@2`,
+   `nl.ritense.openplan@4`, `nl.ritense.openproduct@3`,
    `nl.ritense.openklant@2`, `nl.ritense.openorganisatie@1` and
    `nl.ritense.objecten@2` under *Required plugins*. For products requested through a form, enter the address of
    Open Formulieren as *Open Formulieren* (`formulierenUrl`): GZAC opens a
@@ -350,7 +350,12 @@ tags the seeded producttypen with the facettype `doelcategorie`. With
   existing plans are not carried over. Seed the new reference data in Open
   Plan and rerun the Open Product seed (the facet values get fixed uuids,
   the instrument producttypen their allowed statuses and verbruiksobject
-  schema).
+  schema). Upload `openplan` plugin 4.0.0 (contract `nl.ritense.openplan@4`
+  on Plannen API v1) and `openproduct` plugin 3.0.0
+  (`nl.ritense.openproduct@3`, which adds the producten of the Producten
+  API), accept the changed footprint of the PDCA manifest and check that the
+  bindings moved to the new contracts; the Open Product API user needs
+  `read_and_write` on the instrument producttypen.
 
 - **Signed host contract** — the app refuses unsigned calls from GZAC and
   direct browser calls. An existing GZAC registration keeps working only

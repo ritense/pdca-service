@@ -66,14 +66,19 @@ export interface ResourceRule {
   operations: readonly Operation[];
   /** When set, the only query parameters `list` accepts. */
   queryKeys?: readonly string[];
+  /**
+   * API path of this resource when it lives under another API of the register than [RegisterSpec.apiPath],
+   * e.g. `/producten/api/v1` next to `/producttypen/api/v1`.
+   */
+  apiPath?: string;
 }
 
 export interface RegisterSpec {
-  /** Contract id, e.g. `nl.ritense.openplan@2`. */
+  /** Contract id, e.g. `nl.ritense.openplan@4`. */
   contract: string;
   /** Register name in messages, e.g. `Open Plan`. */
   registerName: string;
-  /** API path under the configured base URL, e.g. `/plannen/api/v0`. */
+  /** API path under the configured base URL, e.g. `/plannen/api/v1`; a resource may name its own. */
   apiPath: string;
   /** Configuration properties with the base URL and the API token. */
   urlProperty: string;
@@ -223,7 +228,8 @@ function readQuery(query: unknown): Record<string, string> {
 const METHODS: Record<Operation, string> = {list: "GET", get: "GET", create: "POST", update: "PATCH", delete: "DELETE"};
 
 function buildCall(spec: RegisterSpec, request: ContractRequest, baseUrl: string, token: string): HttpCall {
-  const path = `${baseUrl}${spec.apiPath}/${request.resource}${request.uuid ? `/${request.uuid}` : ""}`;
+  const apiPath = spec.resources[request.resource].apiPath ?? spec.apiPath;
+  const path = `${baseUrl}${apiPath}/${request.resource}${request.uuid ? `/${request.uuid}` : ""}`;
   const queryString = Object.entries(request.query)
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
     .join("&");

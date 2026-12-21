@@ -31,7 +31,7 @@ function call(operation: Parameters<typeof handleOperation>[1], payload: unknown
   return {out, calls};
 }
 
-describe("nl.ritense.openproduct@2", () => {
+describe("nl.ritense.openproduct@3", () => {
   it("declares in its manifest exactly what it serves", () => {
     expectManifestMatchesSpec(manifest, OPENPRODUCT, pkg.version);
   });
@@ -47,14 +47,26 @@ describe("nl.ritense.openproduct@2", () => {
       .toBe("http://openproduct.example:7502/producttypen/api/v1/facettypen?naam__iexact=doelcategorie");
   });
 
-  it("is read-only and limited to producttypen, acties and facettypen", () => {
+  it("lists, reads, creates and updates producten on the Producten API v1", () => {
+    expect(call("list", {resource: "producten", query: {aanvraag_zaak_urn: "urn:x:y"}}).calls[0].url)
+      .toBe("http://openproduct.example:7502/producten/api/v1/producten?aanvraag_zaak_urn=urn%3Ax%3Ay");
+    expect(call("get", {resource: "producten", uuid: UUID}).calls[0].url)
+      .toBe(`http://openproduct.example:7502/producten/api/v1/producten/${UUID}`);
+    const created = call("create", {resource: "producten", body: {naam: "P"}}).calls[0];
+    expect(`${created.method} ${created.url}`).toBe("POST http://openproduct.example:7502/producten/api/v1/producten");
+    const updated = call("update", {resource: "producten", uuid: UUID, body: {status: "actief"}}).calls[0];
+    expect(`${updated.method} ${updated.url}`).toBe(`PATCH http://openproduct.example:7502/producten/api/v1/producten/${UUID}`);
+  });
+
+  it("keeps the catalog read-only and deletes nothing", () => {
     expect(call("create", {resource: "producttypen", body: {}}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("update", {resource: "producttypen", uuid: UUID, body: {}}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("delete", {resource: "producttypen", uuid: UUID}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("get", {resource: "acties", uuid: UUID}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("get", {resource: "facettypen", uuid: UUID}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
     expect(call("create", {resource: "facettypen", body: {}}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
-    for (const resource of ["prijzen", "content", "themas", "links", "schemas"]) {
+    expect(call("delete", {resource: "producten", uuid: UUID}).out).toMatchObject({errorCode: "OPERATION_NOT_ALLOWED"});
+    for (const resource of ["prijzen", "content", "themas", "links", "schemas", "eigenaren"]) {
       expect(call("list", {resource}).out).toMatchObject({errorCode: "UNKNOWN_RESOURCE"});
     }
   });
