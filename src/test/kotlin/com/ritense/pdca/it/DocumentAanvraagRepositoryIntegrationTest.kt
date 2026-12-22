@@ -34,11 +34,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The document requests (`document_aanvraag`) on PostgreSQL: a process
  * without a recorded request only claims a young unclaimed one and skips a
- * row another process holds; recording the process and failing an
+ * row another process holds, while the lock of a request waits for a start
+ * still recording its process; recording the process and failing an
  * unclaimed request are conditional; a request open too long is ended; and
  * the database keeps one open request per document and one request per
  * process.
@@ -102,6 +104,37 @@ class DocumentAanvraagRepositoryIntegrationTest : PostgresIntegrationTest() {
             release.countDown()
 
             assertNotEquals(first.get(10, TimeUnit.SECONDS), second)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `a process sees the request its start is recording once that start commits`() {
+        val dossier = dossier()
+        val request = aanvraag(dossier, aangevraagdOp = now().minusMinutes(1))
+        val process = "p-${UUID.randomUUID()}"
+        val recorded = CountDownLatch(1)
+        val commit = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val start = executor.submit {
+                transactions.execute {
+                    repository.recordProcess(request.id, process)
+                    recorded.countDown()
+                    commit.await(10, TimeUnit.SECONDS)
+                }
+            }
+            recorded.await(10, TimeUnit.SECONDS)
+            assertNull(transactions.execute { repository.findClaimable(dossier, now().minusMinutes(10)) }, "the held row is skipped")
+
+            val locked = executor.submit<List<DocumentAanvraag>> { transactions.execute { repository.lockRequested(dossier, process) } }
+            Thread.sleep(200)
+            assertTrue(!locked.isDone, "waits for the start")
+            commit.countDown()
+            start.get(10, TimeUnit.SECONDS)
+
+            assertEquals(listOf(process), locked.get(10, TimeUnit.SECONDS).map { it.processInstanceId })
         } finally {
             executor.shutdownNow()
         }

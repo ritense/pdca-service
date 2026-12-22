@@ -71,6 +71,24 @@ interface DocumentAanvraagRepository : JpaRepository<DocumentAanvraag, UUID> {
     )
     fun findClaimable(@Param("dossierId") dossierId: String, @Param("since") since: LocalDateTime): DocumentAanvraag?
 
+    /**
+     * The requested (not yet claimed) requests of [dossierId] that have no
+     * process or process [processInstanceId], oldest first, locked. Unlike
+     * [findClaimable] it waits for rows another transaction holds, so a
+     * start that is recording [processInstanceId] right now is seen once it
+     * commits.
+     */
+    @Query(
+        nativeQuery = true,
+        value = "SELECT * FROM document_aanvraag WHERE dossier_id = :dossierId AND status = 'AANGEVRAAGD' " +
+            "AND (process_instance_id IS NULL OR process_instance_id = :processInstanceId) " +
+            "ORDER BY aangevraagd_op FOR UPDATE"
+    )
+    fun lockRequested(
+        @Param("dossierId") dossierId: String,
+        @Param("processInstanceId") processInstanceId: String
+    ): List<DocumentAanvraag>
+
     /** The open request (AANGEVRAAGD or BEZIG) of a document, if any. */
     fun findFirstBySoortAndBronUuidAndStatusIn(
         soort: DocumentSoort,

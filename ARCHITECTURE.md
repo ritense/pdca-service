@@ -1368,7 +1368,11 @@ sequenceDiagram
   of its dossier that no process has**, younger than the ten-minute
   timeout (`documentId` of the action call, the process's business key;
   `FOR UPDATE SKIP LOCKED`, so two processes claiming at once each get
-  their own). The process id is unique on the requests, and a start's
+  their own). When the start is recording its answer at that very moment,
+  that row is held, so neither lookup finds it; the claim then locks the
+  dossier's unclaimed requests and its own without skipping, waits for the
+  start's commit and takes the request that now carries its process id.
+  The process id is unique on the requests, and a start's
   answer is not recorded on a request another process has. The request
   becomes BEZIG and the action answers with the process variables
   `pdcaAanvraagId`, `pdcaBestandsnaam` and `pdcaGegevens` (the `variables`

@@ -58,16 +58,26 @@ class DocumentAanvraagServiceTest {
     private val open = setOf(DocumentAanvraagStatus.AANGEVRAAGD, DocumentAanvraagStatus.BEZIG)
     private fun rows() = aanvragen.rows.values
 
+    /** Runs as the claimable lookup starts: what a concurrent start commits at that moment. */
+    private var concurrentStart: () -> Unit = {}
+
     /** The repository's conditional statements, answered from the in-memory rows like PostgreSQL would. */
     private val repository = aanvragen.proxy(
         DocumentAanvraagRepository::class,
         mapOf(
             "findForProcess" to { args -> rows().singleOrNull { it.processInstanceId == args[0] } },
             "findClaimable" to { args ->
+                concurrentStart()
                 rows().filter {
                     it.dossierId == args[0] && it.status == DocumentAanvraagStatus.AANGEVRAAGD &&
                         it.processInstanceId == null && it.aangevraagdOp.isAfter(args[1] as LocalDateTime)
                 }.minByOrNull { it.aangevraagdOp }
+            },
+            "lockRequested" to { args ->
+                rows().filter {
+                    it.dossierId == args[0] && it.status == DocumentAanvraagStatus.AANGEVRAAGD &&
+                        (it.processInstanceId == null || it.processInstanceId == args[1])
+                }.sortedBy { it.aangevraagdOp }
             },
             "findFirstBySoortAndBronUuidAndStatusIn" to { args ->
                 rows().firstOrNull { it.soort == args[0] && it.bronUuid == args[1] && it.status in (args[2] as Collection<*>) }
@@ -256,6 +266,15 @@ class DocumentAanvraagServiceTest {
 
         assertEquals("GEEN_AANVRAAG", assertFailsWith<PluginActionException> { service.claim(dossier, "proces-3") }.errorCode)
         assertEquals("GEEN_AANVRAAG", assertFailsWith<PluginActionException> { service.claim("ander-dossier", "proces-4") }.errorCode)
+    }
+
+    @Test
+    fun `a process claims its request when its start records the process id while it looks`() {
+        val eigen = aanvraag(DocumentAanvraagStatus.AANGEVRAAGD, LocalDateTime.now().minusMinutes(1))
+        concurrentStart = { eigen.processInstanceId = "proces-1" }
+
+        assertEquals(eigen.id.toString(), variables(service.claim(dossier, "proces-1"))["pdcaAanvraagId"])
+        assertEquals(DocumentAanvraagStatus.BEZIG, eigen.status)
     }
 
     @Test

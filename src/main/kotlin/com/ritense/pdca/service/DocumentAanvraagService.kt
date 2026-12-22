@@ -158,21 +158,21 @@ class DocumentAanvraagService(
      * [processInstanceId] on dossier [documentId], marked BEZIG, with its
      * data as process variables. That is the request whose start answered
      * with this process id, or else the oldest request of the dossier that
-     * no process has (younger than [OPEN_TIMEOUT]). A retry gets the same
-     * request. 422 GEEN_AANVRAAG when there is none.
+     * no process has (younger than [OPEN_TIMEOUT]), or else the request the
+     * start is recording this process id on while the process already runs.
+     * A retry gets the same request. 422 GEEN_AANVRAAG when there is none.
      */
     @Transactional
     fun claim(documentId: String?, processInstanceId: String?): Map<String, Any?> {
         if (documentId.isNullOrBlank() || processInstanceId.isNullOrBlank()) {
             throw PluginActionException("GEEN_AANVRAAG", "De aanroep noemt geen dossier of proces")
         }
-        val aanvraag = repository.findForProcess(processInstanceId)?.also { own ->
-            if (own.dossierId != documentId) throw notOfProcess(own)
-            if (own.status != DocumentAanvraagStatus.AANGEVRAAGD && own.status != DocumentAanvraagStatus.BEZIG) {
-                throw PluginActionException("GEEN_AANVRAAG", "De documentaanvraag van dit proces is al beëindigd")
-            }
-        } ?: repository.findClaimable(documentId, LocalDateTime.now().minus(OPEN_TIMEOUT))
-            ?.also { it.processInstanceId = processInstanceId }
+        val aanvraag = ownRequest(documentId, processInstanceId)
+            ?: repository.findClaimable(documentId, LocalDateTime.now().minus(OPEN_TIMEOUT))
+                ?.also { it.processInstanceId = processInstanceId }
+            // The process runs while its start is being answered: that start
+            // may be recording this process id on the request right now.
+            ?: repository.lockRequested(documentId, processInstanceId).firstOrNull { it.processInstanceId == processInstanceId }
             ?: throw PluginActionException("GEEN_AANVRAAG", "Er staat voor dossier $documentId geen document klaar om te maken")
         aanvraag.status = DocumentAanvraagStatus.BEZIG
         aanvraag.bijgewerktOp = LocalDateTime.now()
@@ -188,6 +188,15 @@ class DocumentAanvraagService(
             )
         )
     }
+
+    /** The open request recorded for process [processInstanceId], locked; null when there is none. */
+    private fun ownRequest(documentId: String, processInstanceId: String): DocumentAanvraag? =
+        repository.findForProcess(processInstanceId)?.also { own ->
+            if (own.dossierId != documentId) throw notOfProcess(own)
+            if (own.status != DocumentAanvraagStatus.AANGEVRAAGD && own.status != DocumentAanvraagStatus.BEZIG) {
+                throw PluginActionException("GEEN_AANVRAAG", "De documentaanvraag van dit proces is al beëindigd")
+            }
+        }
 
     /**
      * Plugin action `document-gereed`: the outcome of request `aanvraagId`,
