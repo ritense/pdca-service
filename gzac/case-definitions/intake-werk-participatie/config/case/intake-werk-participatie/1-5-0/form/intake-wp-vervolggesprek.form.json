@@ -1,0 +1,768 @@
+{
+  "display": "form",
+  "components": [
+    {
+      "label": "HTML",
+      "key": "intro",
+      "type": "htmlelement",
+      "tag": "div",
+      "input": false,
+      "tableView": false,
+      "content": "<h4>Vervolggesprek: positie, doelen en aanpak</h4><p>De DVKM-beslistabellen hebben uit de inwonergegevens de <strong>subdoelgroep</strong> bepaald, met de bijbehorende <strong>inwonerpositie</strong> en het daaraan <strong>gekoppelde hoofddoel</strong>. Bespreek het advies met de inwoner: neem het over of wijk <strong>beargumenteerd</strong> af (de professionele afweging staat boven het model; de reden wordt vastgelegd zodat het model ervan kan leren). Werk daarna de doelen en beoogde inzet uit.</p>",
+      "refreshOnChange": false
+    },
+    {
+      "label": "pv positie-advies (technisch)",
+      "key": "pv.inwonerpositieAdvies",
+      "type": "hidden",
+      "input": true,
+      "tableView": false
+    },
+    {
+      "label": "pv subdoelgroep-advies (technisch)",
+      "key": "pv.subdoelgroepAdvies",
+      "type": "hidden",
+      "input": true,
+      "tableView": false
+    },
+    {
+      "label": "pv hoofddoel-advies (technisch)",
+      "key": "pv.hoofddoelAdvies",
+      "type": "hidden",
+      "input": true,
+      "tableView": false
+    },
+    {
+      "label": "DVKM-advies subdoelgroep",
+      "description": "Uitkomst van de ruleset op basis van de DVKM-vragen",
+      "key": "subdoelgroepAdvies",
+      "type": "textfield",
+      "input": true,
+      "tableView": true,
+      "disabled": true,
+      "calculateValue": "value = (data.pv && data.pv.subdoelgroepAdvies) ? data.pv.subdoelgroepAdvies : value;"
+    },
+    {
+      "label": "DVKM-advies inwonerpositie",
+      "description": "De inwonerpositie is het aggregaat van de subdoelgroep (subdoelgroep-catalogus)",
+      "key": "inwonerpositieAdvies",
+      "type": "textfield",
+      "input": true,
+      "tableView": true,
+      "disabled": true,
+      "calculateValue": "value = (data.pv && data.pv.inwonerpositieAdvies) ? data.pv.inwonerpositieAdvies : value;"
+    },
+    {
+      "label": "DVKM-advies hoofddoel",
+      "description": "Aan een subdoelgroep is één hoofddoel gekoppeld",
+      "key": "hoofddoelAdvies",
+      "type": "textfield",
+      "input": true,
+      "tableView": true,
+      "disabled": true,
+      "calculateValue": "value = (data.pv && data.pv.hoofddoelAdvies) ? data.pv.hoofddoelAdvies : value;"
+    },
+    {
+      "label": "Subdoelgroep",
+      "description": "Volgt het DVKM-advies; kies een andere subdoelgroep om af te wijken",
+      "key": "subdoelgroep",
+      "type": "select",
+      "input": true,
+      "tableView": true,
+      "widget": "html5",
+      "data": {
+        "values": [
+          {
+            "label": "Crisis",
+            "value": "Crisis"
+          },
+          {
+            "label": "Ontheffing",
+            "value": "Ontheffing"
+          },
+          {
+            "label": "Meedoen voor stabiliteit",
+            "value": "Meedoen voor stabiliteit"
+          },
+          {
+            "label": "Meedoen als eerste stap naar werk",
+            "value": "Meedoen als eerste stap naar werk"
+          },
+          {
+            "label": "Ontwikkelen naar werk",
+            "value": "Ontwikkelen naar werk"
+          },
+          {
+            "label": "Ontwikkelen tijdens werk",
+            "value": "Ontwikkelen tijdens werk"
+          },
+          {
+            "label": "Snel aan het werk",
+            "value": "Snel aan het werk"
+          },
+          {
+            "label": "Aan het werk blijven",
+            "value": "Aan het werk blijven"
+          }
+        ]
+      },
+      "calculateValue": "value = (data.pv && data.pv.subdoelgroepAdvies) ? data.pv.subdoelgroepAdvies : value;",
+      "allowCalculateOverride": true,
+      "validate": {
+        "required": true
+      }
+    },
+    {
+      "label": "Positie (inwonerpositie)",
+      "description": "Volgt het DVKM-advies; kies een andere positie om af te wijken",
+      "key": "beginPositie",
+      "type": "select",
+      "input": true,
+      "tableView": true,
+      "widget": "html5",
+      "data": {
+        "values": [
+          {
+            "label": "1. Nog niet beschikbaar voor meedoen of werk",
+            "value": "1. Nog niet beschikbaar voor meedoen of werk"
+          },
+          {
+            "label": "2. Meedoen voor stabiliteit",
+            "value": "2. Meedoen voor stabiliteit"
+          },
+          {
+            "label": "3. Meedoen als eerste stap naar werk",
+            "value": "3. Meedoen als eerste stap naar werk"
+          },
+          {
+            "label": "4. Ontwikkelen richting werk",
+            "value": "4. Ontwikkelen richting werk"
+          },
+          {
+            "label": "5. Snel aan het werk",
+            "value": "5. Snel aan het werk"
+          },
+          {
+            "label": "6. Aan het werk blijven",
+            "value": "6. Aan het werk blijven"
+          }
+        ]
+      },
+      "calculateValue": "value = (data.pv && data.pv.inwonerpositieAdvies) ? data.pv.inwonerpositieAdvies : value;",
+      "allowCalculateOverride": true,
+      "validate": {
+        "required": true
+      }
+    },
+    {
+      "label": "Advies overgenomen?",
+      "key": "adviesOvergenomen",
+      "type": "select",
+      "input": true,
+      "tableView": true,
+      "widget": "html5",
+      "data": {
+        "values": [
+          {
+            "label": "Ja",
+            "value": "ja"
+          },
+          {
+            "label": "Nee, beargumenteerd afgeweken",
+            "value": "nee"
+          }
+        ]
+      },
+      "defaultValue": "ja",
+      "validate": {
+        "required": true
+      }
+    },
+    {
+      "label": "Grond voor afwijken van het advies",
+      "description": "De acht afwijkgronden uit het DVKM",
+      "key": "afwijkGrond",
+      "type": "select",
+      "input": true,
+      "tableView": true,
+      "widget": "html5",
+      "data": {
+        "values": [
+          {
+            "label": "De inwoner is het niet eens met de voorgestelde route",
+            "value": "De inwoner is het niet eens met de voorgestelde route"
+          },
+          {
+            "label": "Er speelt iets dat de vragenlijst niet uitvraagt",
+            "value": "Er speelt iets dat de vragenlijst niet uitvraagt"
+          },
+          {
+            "label": "Eerdere ervaring met deze inwoner wijst een andere kant op",
+            "value": "Eerdere ervaring met deze inwoner wijst een andere kant op"
+          },
+          {
+            "label": "Het geadviseerde aanbod is niet beschikbaar of heeft een wachtlijst",
+            "value": "Het geadviseerde aanbod is niet beschikbaar of heeft een wachtlijst"
+          },
+          {
+            "label": "Timing: nu niet passend, op een later moment wel",
+            "value": "Timing: nu niet passend, op een later moment wel"
+          },
+          {
+            "label": "Werkgever of ketenpartner vraagt iets anders",
+            "value": "Werkgever of ketenpartner vraagt iets anders"
+          },
+          {
+            "label": "Wettelijke verplichting of recht dwingt een andere route af",
+            "value": "Wettelijke verplichting of recht dwingt een andere route af"
+          },
+          {
+            "label": "Anders, zie toelichting",
+            "value": "Anders, zie toelichting"
+          }
+        ]
+      },
+      "conditional": {
+        "show": true,
+        "when": "adviesOvergenomen",
+        "eq": "nee"
+      }
+    },
+    {
+      "label": "Hoofddoel (uit het doeltype-register)",
+      "description": "Volgt het hoofddoel dat aan de subdoelgroep gekoppeld is; kies een ander hoofddoel om af te wijken",
+      "key": "hoofddoel",
+      "type": "select",
+      "input": true,
+      "tableView": true,
+      "widget": "html5",
+      "data": {
+        "values": [
+          {
+            "label": "Duurzaam aan het werk",
+            "value": "Duurzaam aan het werk"
+          },
+          {
+            "label": "Financieel zelfredzaam",
+            "value": "Financieel zelfredzaam"
+          },
+          {
+            "label": "Zelfstandig meedoen in de samenleving",
+            "value": "Zelfstandig meedoen in de samenleving"
+          },
+          {
+            "label": "Inzetbaarheid en perspectief op duurzaam werk",
+            "value": "Inzetbaarheid en perspectief op duurzaam werk"
+          }
+        ]
+      },
+      "calculateValue": "value = (data.pv && data.pv.hoofddoelAdvies) ? data.pv.hoofddoelAdvies : value;",
+      "allowCalculateOverride": true,
+      "validate": {
+        "required": true
+      }
+    },
+    {
+      "label": "Toelichting bij hoofddoel (t.b.v. de inwoner)",
+      "key": "planNotitie",
+      "type": "textarea",
+      "input": true,
+      "tableView": false,
+      "rows": 2,
+      "defaultValue": "Ik wil mijn inzetbaarheid vergroten en weer duurzaam aan het werk in een administratieve functie. We kiezen voor leren op een echte werkplek: first place, then train."
+    },
+    {
+      "label": "Doelen (uit het doeltype-register)",
+      "key": "doelen",
+      "type": "datagrid",
+      "input": true,
+      "tableView": false,
+      "reorder": false,
+      "addAnotherPosition": "bottom",
+      "defaultValue": [
+        {
+          "doelType": "Realistisch en uitgesproken beroepsbeeld",
+          "beschrijving": "Loopbaanoriëntatie: welke administratieve functies passen bij MBO-4 en zes jaar ervaring.",
+          "status": "gepland",
+          "startdatum": "2027-07-01",
+          "streefEinddatum": "2027-08-15"
+        },
+        {
+          "doelType": "Profiel en werkwensen zijn vastgelegd en vindbaar",
+          "beschrijving": "HalloWerk-profiel met werktesten, vindbaar voor werkgevers en accountmanagers.",
+          "status": "gepland",
+          "startdatum": "2027-07-08",
+          "streefEinddatum": "2027-08-31"
+        },
+        {
+          "doelType": "Kinderopvang is geregeld en betaalbaar",
+          "beschrijving": "Structurele kinderopvang voor Daan en Lisa zodat traject en werk mogelijk worden.",
+          "status": "gepland",
+          "startdatum": "2027-07-08",
+          "streefEinddatum": "2027-08-31"
+        },
+        {
+          "doelType": "Financiële belemmeringen voor deelname weggenomen",
+          "beschrijving": "Reis- en opvangkosten tijdens het traject gedekt; overzicht van toeslagen en lopende verplichtingen.",
+          "status": "gepland",
+          "startdatum": "2027-07-15",
+          "streefEinddatum": "2027-09-01"
+        },
+        {
+          "doelType": "Werknemersvaardigheden op niveau van de werkplek",
+          "beschrijving": "Werkritme, samenwerken en omgaan met feedback opbouwen in het Werkfit-traject.",
+          "status": "gepland",
+          "startdatum": "2027-08-02",
+          "streefEinddatum": "2027-10-29"
+        },
+        {
+          "doelType": "Sollicitatievaardigheden en presentatie op orde",
+          "beschrijving": "Cv, brieven en gesprekstraining bij het Sollicitatiecentrum.",
+          "status": "gepland",
+          "startdatum": "2027-09-01",
+          "streefEinddatum": "2027-11-12"
+        },
+        {
+          "doelType": "Bemiddeling naar betaald werk",
+          "beschrijving": "Proefplaatsing op een administratieve werkplek en bemiddeling naar een contract.",
+          "status": "gepland",
+          "startdatum": "2027-10-04",
+          "streefEinddatum": "2027-12-10"
+        }
+      ],
+      "components": [
+        {
+          "label": "Doel",
+          "key": "doelType",
+          "type": "select",
+          "input": true,
+          "tableView": true,
+          "widget": "html5",
+          "data": {
+            "custom": "var map = {\"Inzetbaarheid en perspectief op duurzaam werk\": [\"Realistisch en uitgesproken beroepsbeeld\", \"Leerbaarheid en haalbaar opleidingsniveau bekend\", \"Belastbaarheid is onderzocht en vastgelegd\", \"Profiel en werkwensen zijn vastgelegd en vindbaar\", \"Vervoer naar activiteit, traject of werk geregeld\", \"Kinderopvang is geregeld en betaalbaar\", \"Financiële belemmeringen voor deelname weggenomen\", \"Communicatie ondanks taal- of gehoorbarrière\", \"Werknemersvaardigheden op niveau van de werkplek\", \"Vakvaardigheden voor het beoogde beroep opgebouwd\", \"Diploma of certificaat behaald\", \"Taalvaardigheid vervolgstap behaald (A2 naar B1)\", \"Sollicitatievaardigheden en presentatie op orde\", \"Werkervaring opgedaan in een reële werkomgeving\", \"Leerwerkplek of opleidingsplaats gerealiseerd\", \"Bemiddeling naar betaald werk\"], \"Duurzaam aan het werk\": [\"Realistisch en uitgesproken beroepsbeeld\", \"Profiel en werkwensen zijn vastgelegd en vindbaar\", \"Vervoer naar activiteit, traject of werk geregeld\", \"Kinderopvang is geregeld en betaalbaar\", \"Financiële belemmeringen voor deelname weggenomen\", \"Communicatie ondanks taal- of gehoorbarrière\", \"Sollicitatievaardigheden en presentatie op orde\", \"Werkervaring opgedaan in een reële werkomgeving\", \"Leerwerkplek of opleidingsplaats gerealiseerd\", \"Bemiddeling naar betaald werk\"]};\nvar alle = [\"Realistisch en uitgesproken beroepsbeeld\", \"Leerbaarheid en haalbaar opleidingsniveau bekend\", \"Belastbaarheid is onderzocht en vastgelegd\", \"Profiel en werkwensen zijn vastgelegd en vindbaar\", \"Vervoer naar activiteit, traject of werk geregeld\", \"Kinderopvang is geregeld en betaalbaar\", \"Financiële belemmeringen voor deelname weggenomen\", \"Communicatie ondanks taal- of gehoorbarrière\", \"Werknemersvaardigheden op niveau van de werkplek\", \"Vakvaardigheden voor het beoogde beroep opgebouwd\", \"Diploma of certificaat behaald\", \"Taalvaardigheid vervolgstap behaald (A2 naar B1)\", \"Sollicitatievaardigheden en presentatie op orde\", \"Werkervaring opgedaan in een reële werkomgeving\", \"Leerwerkplek of opleidingsplaats gerealiseerd\", \"Bemiddeling naar betaald werk\"];\n// Subdoelen die bij het gekozen hoofddoel horen; geen hoofddoel of geen\n// invulling = alle subdoelen (zelfde conventie als de PDCA-app).\nvar toegestaan = (data.hoofddoel && map[data.hoofddoel]) || alle;\n// Een al gekozen waarde blijft kiesbaar, zodat wisselen van hoofddoel\n// een ingevulde regel niet stilletjes leegmaakt.\nif (row && row.doelType && toegestaan.indexOf(row.doelType) < 0) {\n  toegestaan = toegestaan.concat([row.doelType]);\n}\nvalues = toegestaan.map(function (n) { return { label: n, value: n }; });"
+          },
+          "dataSrc": "custom",
+          "valueProperty": "value",
+          "template": "<span>{{ item.label }}</span>",
+          "refreshOn": "hoofddoel",
+          "clearOnRefresh": false
+        },
+        {
+          "label": "Beschrijving",
+          "key": "beschrijving",
+          "type": "textfield",
+          "input": true,
+          "tableView": true
+        },
+        {
+          "label": "Status",
+          "key": "status",
+          "type": "select",
+          "input": true,
+          "tableView": true,
+          "widget": "html5",
+          "data": {
+            "values": [
+              {
+                "label": "Gepland",
+                "value": "gepland"
+              },
+              {
+                "label": "Gestart",
+                "value": "gestart"
+              },
+              {
+                "label": "Afgerond",
+                "value": "afgerond"
+              }
+            ]
+          },
+          "defaultValue": "gepland"
+        },
+        {
+          "label": "Startdatum",
+          "key": "startdatum",
+          "type": "datetime",
+          "input": true,
+          "tableView": true,
+          "format": "dd-MM-yyyy",
+          "enableDate": true,
+          "enableTime": false,
+          "datePicker": {
+            "disableWeekends": false,
+            "disableWeekdays": false
+          },
+          "widget": {
+            "type": "calendar",
+            "enableTime": false,
+            "format": "dd-MM-yyyy",
+            "allowInput": true,
+            "mode": "single"
+          },
+          "validate": {
+            "custom": "// A subdoel starts on or before its beoogde einddatum (the PDCA app\n// checks the same).\nvar d = input ? String(input).substring(0, 10) : '';\nvar eind = row.streefEinddatum ? String(row.streefEinddatum).substring(0, 10) : '';\nvalid = !d || !eind || d <= eind || 'De startdatum ligt na de beoogde einddatum';"
+          },
+          "description": "Optioneel; wanneer het werken aan dit subdoel begint."
+        },
+        {
+          "label": "Beoogde einddatum",
+          "key": "streefEinddatum",
+          "type": "datetime",
+          "input": true,
+          "tableView": true,
+          "format": "dd-MM-yyyy",
+          "enableDate": true,
+          "enableTime": false,
+          "datePicker": {
+            "disableWeekends": false,
+            "disableWeekdays": false
+          },
+          "widget": {
+            "type": "calendar",
+            "enableTime": false,
+            "format": "dd-MM-yyyy",
+            "allowInput": true,
+            "mode": "single"
+          },
+          "validate": {
+            "custom": "// Same rule as the PDCA app: a beoogde einddatum is not in the past\n// (an afgerond subdoel is history and is not checked).\nvar d = input ? String(input).substring(0, 10) : '';\nvalid = !d || row.status === 'afgerond' || d >= moment().format('YYYY-MM-DD')\n  || 'De beoogde einddatum kan niet in het verleden liggen';"
+          },
+          "description": "Optioneel; laat zien in welke volgorde de subdoelen aan bod komen."
+        }
+      ],
+      "addAnother": "Subdoel toevoegen",
+      "description": "Kies per regel een subdoel dat hoort bij het gekozen hoofddoel."
+    },
+    {
+      "label": "Aan te vragen instrumenten (uit de Open Product catalogus)",
+      "key": "instrumenten",
+      "type": "datagrid",
+      "input": true,
+      "tableView": false,
+      "reorder": false,
+      "addAnotherPosition": "bottom",
+      "defaultValue": [
+        {
+          "product": "DPA-DIAGNOSE",
+          "doel": "Realistisch en uitgesproken beroepsbeeld"
+        },
+        {
+          "product": "HALLOWERK-PROFIEL",
+          "doel": "Profiel en werkwensen zijn vastgelegd en vindbaar"
+        },
+        {
+          "product": "KINDEROPVANGMAKELAAR",
+          "doel": "Kinderopvang is geregeld en betaalbaar"
+        },
+        {
+          "product": "WERKFIT-WNV-WIO",
+          "doel": "Werknemersvaardigheden op niveau van de werkplek"
+        },
+        {
+          "product": "SOLLICITATIECENTRUM",
+          "doel": "Sollicitatievaardigheden en presentatie op orde"
+        },
+        {
+          "product": "PROEFPLAATSING",
+          "doel": "Bemiddeling naar betaald werk"
+        }
+      ],
+      "components": [
+        {
+          "label": "Product",
+          "key": "product",
+          "type": "select",
+          "input": true,
+          "tableView": true,
+          "widget": "html5",
+          "data": {
+            "values": [
+              {
+                "label": "DPA diagnose en loopbaanoriëntatie",
+                "value": "DPA-DIAGNOSE"
+              },
+              {
+                "label": "Leerbaarheidstoets",
+                "value": "LEERBAARHEIDSTOETS"
+              },
+              {
+                "label": "Sociaal Medische Advisering",
+                "value": "SOCIAAL-MEDISCHE-ADVISERING"
+              },
+              {
+                "label": "Psychische diagnose en hulpverlening",
+                "value": "PSYCHISCHE-DIAGNOSE"
+              },
+              {
+                "label": "Arbeidsdeskundig onderzoek",
+                "value": "ARBEIDSDESKUNDIG-ONDERZOEK"
+              },
+              {
+                "label": "HalloWerk profiel en werktesten",
+                "value": "HALLOWERK-PROFIEL"
+              },
+              {
+                "label": "Vervoersvoorziening fiets",
+                "value": "VERVOER-FIETS"
+              },
+              {
+                "label": "Vervoersvoorziening OV",
+                "value": "VERVOER-OV"
+              },
+              {
+                "label": "Reiskostenvergoeding Chipbizz",
+                "value": "REISKOSTEN-CHIPBIZZ"
+              },
+              {
+                "label": "Visuele voorziening",
+                "value": "VISUELE-VOORZIENING"
+              },
+              {
+                "label": "Fietslessen",
+                "value": "FIETSLESSEN"
+              },
+              {
+                "label": "Kinderopvangmakelaar",
+                "value": "KINDEROPVANGMAKELAAR"
+              },
+              {
+                "label": "Maatwerkbudget",
+                "value": "MAATWERKBUDGET"
+              },
+              {
+                "label": "TBX Werknemerscheque",
+                "value": "TBX-WERKNEMERSCHEQUE"
+              },
+              {
+                "label": "Omgaan met geld",
+                "value": "OMGAAN-MET-GELD"
+              },
+              {
+                "label": "AOW voorlichting",
+                "value": "AOW-VOORLICHTING"
+              },
+              {
+                "label": "Tolkendienst DHW",
+                "value": "TOLKENDIENST-DHW"
+              },
+              {
+                "label": "Tolkvoorziening (doventolk/schrijftolk)",
+                "value": "TOLKVOORZIENING"
+              },
+              {
+                "label": "Vrijwilligerswerk",
+                "value": "VRIJWILLIGERSWERK"
+              },
+              {
+                "label": "Maatschappelijk Fit — Instapeconomie (wijkpartners)",
+                "value": "MFIT-INSTAPECONOMIE"
+              },
+              {
+                "label": "Maatschappelijk Fit coaching — B&A",
+                "value": "MFIT-COACHING-BA"
+              },
+              {
+                "label": "Maatschappelijk Fit en Werkfit — Straat Consulaat D&T",
+                "value": "MFIT-WERKFIT-STRAAT-CONSULAAT"
+              },
+              {
+                "label": "Werkfit Werknemersvaardigheden — AlleHandenWerk",
+                "value": "WERKFIT-WNV-ALLEHANDENWERK"
+              },
+              {
+                "label": "Werkfit Werknemersvaardigheden — Dude Goed",
+                "value": "WERKFIT-WNV-DUDE-GOED"
+              },
+              {
+                "label": "Werkfit Werknemersvaardigheden — WIO",
+                "value": "WERKFIT-WNV-WIO"
+              },
+              {
+                "label": "STiP-baan",
+                "value": "STIP-BAAN"
+              },
+              {
+                "label": "Jobcoach (intern)",
+                "value": "JOBCOACH-INTERN"
+              },
+              {
+                "label": "Werkbegeleiding (intern)",
+                "value": "WERKBEGELEIDING-INTERN"
+              },
+              {
+                "label": "Scholing met behoud van uitkering",
+                "value": "SCHOLING-BEHOUD-UITKERING"
+              },
+              {
+                "label": "Cursus HACCP (Horeca)",
+                "value": "CURSUS-HACCP"
+              },
+              {
+                "label": "Leerbedrijf in de Wijk — Zorg",
+                "value": "LEERBEDRIJF-WIJK-ZORG"
+              },
+              {
+                "label": "Werkontwikkeltraject Vakvaardigheden — WIO",
+                "value": "WOT-VAKVAARDIGHEDEN-WIO"
+              },
+              {
+                "label": "Werkontwikkeltraject Zorg",
+                "value": "WOT-ZORG"
+              },
+              {
+                "label": "Werkontwikkeltraject Activiteitenbegeleider",
+                "value": "WOT-ACTIVITEITENBEGELEIDER"
+              },
+              {
+                "label": "Werkontwikkeltraject Huishoudelijke medewerker (thuiszorg)",
+                "value": "WOT-HUISHOUDELIJK-THUISZORG"
+              },
+              {
+                "label": "Werkontwikkeltraject Voedingsassistente",
+                "value": "WOT-VOEDINGSASSISTENTE"
+              },
+              {
+                "label": "Stagestoel Zorg",
+                "value": "STAGESTOEL-ZORG"
+              },
+              {
+                "label": "Ontwikkelbaan",
+                "value": "ONTWIKKELBAAN"
+              },
+              {
+                "label": "Taalactiviteiten SZW",
+                "value": "TAALACTIVITEITEN-SZW"
+              },
+              {
+                "label": "Mondriaan Taalopleiding",
+                "value": "MONDRIAAN-TAALOPLEIDING"
+              },
+              {
+                "label": "Taaltraining Capabel — Regulier A1-A2",
+                "value": "TAALTRAINING-CAPABEL-A1-A2"
+              },
+              {
+                "label": "Taaltraining Capabel — Flankerend A2-B1",
+                "value": "TAALTRAINING-CAPABEL-A2-B1"
+              },
+              {
+                "label": "Sollicitatiecentrum",
+                "value": "SOLLICITATIECENTRUM"
+              },
+              {
+                "label": "Bemiddeling naar werk",
+                "value": "BEMIDDELING-NAAR-WERK"
+              },
+              {
+                "label": "Herbemiddeling door accountmanager",
+                "value": "HERBEMIDDELING-ACCOUNTMANAGER"
+              },
+              {
+                "label": "IPS — bemiddeling vanuit GGZ",
+                "value": "IPS-GGZ"
+              },
+              {
+                "label": "Proefplaatsing",
+                "value": "PROEFPLAATSING"
+              },
+              {
+                "label": "Proefplaatsingspremie",
+                "value": "PROEFPLAATSINGSPREMIE"
+              },
+              {
+                "label": "TBX Werkgeverscheque",
+                "value": "TBX-WERKGEVERSCHEQUE"
+              }
+            ]
+          }
+        },
+        {
+          "label": "Bij doel",
+          "key": "doel",
+          "type": "select",
+          "input": true,
+          "tableView": true,
+          "widget": "html5",
+          "data": {
+            "values": [
+              {
+                "label": "Realistisch en uitgesproken beroepsbeeld",
+                "value": "Realistisch en uitgesproken beroepsbeeld"
+              },
+              {
+                "label": "Leerbaarheid en haalbaar opleidingsniveau bekend",
+                "value": "Leerbaarheid en haalbaar opleidingsniveau bekend"
+              },
+              {
+                "label": "Belastbaarheid is onderzocht en vastgelegd",
+                "value": "Belastbaarheid is onderzocht en vastgelegd"
+              },
+              {
+                "label": "Profiel en werkwensen zijn vastgelegd en vindbaar",
+                "value": "Profiel en werkwensen zijn vastgelegd en vindbaar"
+              },
+              {
+                "label": "Vervoer naar activiteit, traject of werk geregeld",
+                "value": "Vervoer naar activiteit, traject of werk geregeld"
+              },
+              {
+                "label": "Kinderopvang is geregeld en betaalbaar",
+                "value": "Kinderopvang is geregeld en betaalbaar"
+              },
+              {
+                "label": "Financiële belemmeringen voor deelname weggenomen",
+                "value": "Financiële belemmeringen voor deelname weggenomen"
+              },
+              {
+                "label": "Communicatie ondanks taal- of gehoorbarrière",
+                "value": "Communicatie ondanks taal- of gehoorbarrière"
+              },
+              {
+                "label": "Werknemersvaardigheden op niveau van de werkplek",
+                "value": "Werknemersvaardigheden op niveau van de werkplek"
+              },
+              {
+                "label": "Vakvaardigheden voor het beoogde beroep opgebouwd",
+                "value": "Vakvaardigheden voor het beoogde beroep opgebouwd"
+              },
+              {
+                "label": "Diploma of certificaat behaald",
+                "value": "Diploma of certificaat behaald"
+              },
+              {
+                "label": "Taalvaardigheid vervolgstap behaald (A2 naar B1)",
+                "value": "Taalvaardigheid vervolgstap behaald (A2 naar B1)"
+              },
+              {
+                "label": "Sollicitatievaardigheden en presentatie op orde",
+                "value": "Sollicitatievaardigheden en presentatie op orde"
+              },
+              {
+                "label": "Werkervaring opgedaan in een reële werkomgeving",
+                "value": "Werkervaring opgedaan in een reële werkomgeving"
+              },
+              {
+                "label": "Leerwerkplek of opleidingsplaats gerealiseerd",
+                "value": "Leerwerkplek of opleidingsplaats gerealiseerd"
+              },
+              {
+                "label": "Bemiddeling naar betaald werk",
+                "value": "Bemiddeling naar betaald werk"
+              }
+            ]
+          }
+        }
+      ],
+      "addAnother": "Instrument toevoegen",
+      "description": "Kies per regel een traject of instrument uit de catalogus en het subdoel waar het bij hoort; onder een subdoel zijn alleen de trajecten en instrumenten aan te vragen die het DVKM eraan koppelt. Deze instrumenten worden gepland: ze worden aangevraagd vanaf de startdatum van hun subdoel, zodra het plan is vastgesteld; elk instrument krijgt dan een eigen instrumentdossier. Een product dat via een formulier wordt aangevraagd (Maatwerkbudget) kan niet gepland worden; vraag het aan vanaf de planpagina."
+    },
+    {
+      "type": "button",
+      "label": "Gesprek vastleggen",
+      "key": "submit",
+      "disableOnInvalid": true,
+      "input": true,
+      "tableView": false
+    }
+  ]
+}

@@ -25,7 +25,7 @@ Local GZAC
   ✓ Docker is running
   ✓ host.docker.internal resolves
   ✗ GZAC backend is not running (http://localhost:8080)
-    → cd ../valtimo && ./gradlew :backend:apps:dev:bootRunWithDocker (the setup waits for it)
+    → cd ../valtimo && VALTIMO_EXTERNALPLUGIN_ADDITIONALALLOWEDHOSTORIGINS=http://localhost:7500 ./gradlew :backend:apps:dev:bootRunWithDocker (the setup waits for it)
   ✓ GZAC frontend: http://localhost:4200
   ? PDCA set up in GZAC: unknown (GZAC not running)
 Configure GZAC for PDCA? [y/n]
@@ -38,6 +38,14 @@ Configure GZAC for PDCA? [y/n]
   Otherwise it names the alternatives: Docker Desktop → Settings → General →
   "Add the \*.docker.internal names to the host's /etc/hosts file", or
   `sudo sh -c 'echo "127.0.0.1 host.docker.internal" >> /etc/hosts'`.
+- **GZAC's plugin host allowlist** — GZAC registers an external app only
+  when its origin is on `valtimo.external-plugin.allowed-host-origins` (the
+  dev app lists its own stack's plugin hosts, `localhost:8090` and `8095`)
+  or on `additional-allowed-host-origins`. The environment variable in the
+  start command above puts the app's origin on the latter; without it the
+  step *PDCA app as external app* fails with "not an allowed plugin host
+  address" and names the variable. A GZAC that is already running has to
+  be restarted with it.
 - **PDCA set up in GZAC** — while GZAC runs, the setup program's `--check`
   looks, without changing anything, for the register plugin configurations,
   the Verzoek plugin configuration and Notificaties API callback URL, the

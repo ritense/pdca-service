@@ -759,7 +759,12 @@ sequenceDiagram
   subdoel's doeltype (a doeltype without categories scopes nothing) and a
   **doelgroep** matching the plan's subject (persoon → `burgers`, object →
   `bedrijven_en_instellingen`; none fits everywhere). Categories and facet
-  values match by name; the dev seeds keep them equal.
+  values match by name; the dev seeds keep them equal. A category can be
+  as wide or as narrow as the register wants: the dev seed gives every W&P
+  subdoeltype its DVKM cluster and its own name as categories, and every
+  W&P producttype the names of the DVKM subdoelen it is linked to, so a
+  product is offered under exactly those subdoelen, while a product tagged
+  with a cluster name would be offered under every subdoel of that cluster.
 - **The start recipe** is the actie itself, typed as Open Product types its
   acties: an **`api`** actie with method `post` files a verzoek, a
   **`formulier`** actie opens a form; another type, or `api` without
@@ -889,7 +894,7 @@ sequenceDiagram
   management uses for it: the Objecten API writes object URLs on the host
   of the request, and GZAC only fetches an object whose URL starts with its
   configured Objecten API URL. The local compose stack runs such a form
-  (`docker/openforms/setup.py`) for `FINANCIELE-INTAKE`.
+  (`docker/openforms/setup.py`) for `MAATWERKBUDGET`.
 - **Nothing is requested before submission.** A prefill object is no
   verzoek and counts nowhere: a form that is never submitted leaves no open
   verzoek, and the product can be chosen again. Prefill objects are not
@@ -1565,6 +1570,13 @@ failure is never turned into an empty list (§13.2).
   exist on Valtimo's `feature/external-plugin-contracts` branch and are not
   in a released Valtimo version yet. Without them the app starts, but every
   register call and every `/data` call fails (503).
+- **GZAC's plugin host allowlist.** GZAC registers an external app only
+  when its origin is on `valtimo.external-plugin.allowed-host-origins` or
+  `additional-allowed-host-origins`; otherwise the registration is refused
+  (400, "not an allowed plugin host address"). The Valtimo dev app lists
+  only its stack's plugin hosts, so locally the app's origin goes on the
+  latter through an environment variable when GZAC starts (README, "Local
+  GZAC stack"); the dev setup names it when it runs into the refusal.
 - **Building block tasks and GZAC's Epistola plugin (pending upstream).**
   Completing the task of an actie (§6.8) — like any building block's user
   task — fails (500, the task stays open) while GZAC runs an Epistola

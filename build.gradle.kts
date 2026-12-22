@@ -695,7 +695,11 @@ fun gzacChecklist(): Boolean {
     if (gzacUp) {
         ok("GZAC backend: $gzacDevUrl")
     } else {
-        notOk("GZAC backend is not running ($gzacDevUrl)", "cd $shown && ./gradlew :backend:apps:dev:bootRunWithDocker (the setup waits for it)")
+        notOk(
+            "GZAC backend is not running ($gzacDevUrl)",
+            "cd $shown && VALTIMO_EXTERNALPLUGIN_ADDITIONALALLOWEDHOSTORIGINS=http://localhost:7500 " +
+                "./gradlew :backend:apps:dev:bootRunWithDocker (the setup waits for it; the variable lets GZAC accept the app as plugin host)",
+        )
     }
 
     if (httpStatus(gzacFrontendUrl) != null) {
